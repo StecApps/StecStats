@@ -22,11 +22,9 @@ export async function uploadVideoBlob(
     const xhr = new XMLHttpRequest();
     xhr.open("PUT", uploadURL);
     xhr.setRequestHeader("Content-Type", blob.type || "video/webm");
-    // 10 minutes is plenty for any game recording on a working connection.
-    // The old 90-minute value caused uploads to hang silently for 1.5 h when
-    // the gym network dropped. 10 min surfaces the failure quickly enough for
-    // the user to move somewhere with better signal and tap Retry.
-    xhr.timeout = 10 * 60 * 1000;
+    // A full-length 1080p game may need more than 10 minutes on a slow
+    // uplink. Keep a finite timeout so a dead connection does not hang forever.
+    xhr.timeout = 25 * 60 * 1000;
     xhr.upload.onprogress = (e) => {
       if (e.lengthComputable && onProgress) {
         onProgress(Math.round((e.loaded / e.total) * 100));
