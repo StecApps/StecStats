@@ -112,3 +112,4 @@
 - [Mobile product surface](mobile-product-surface.md) — browser WebRTC/local recording and iPad Daily/cloud recording are distinct coach paths; PWA still needs full-game device validation.
 - [Multi-game recording recovery](multi-game-recording-recovery.md) — unfinished iPad uploads need per-game recovery; the next game must not overwrite or clear earlier footage.
 - [Customer Live without YouTube setup](customer-live-no-youtube-auth.md) — customer games use Daily + StecStats links; YouTube relay is optional, never a coach prerequisite.
+- [iPad stat-card sharing](ipad-stat-card-share.md) — prepare the PNG first; iOS sharing needs a fresh user tap, and off-screen capture must not be transparent.

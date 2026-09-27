@@ -3050,6 +3050,11 @@ export default function RecordGame() {
   };
 
   const updateStat = (pid: number, field: keyof StatCounters, increment: number, timestampOffsetMs = 0) => {
+    // Made shots drive the scoreboard, like the mobile scorer. The scoreboard's
+    // +1/+2/+3 controls remain for points that weren't attributed to a player.
+    const shotPoints = field === "twoMade" ? 2 : field === "threeMade" ? 3 : field === "ftMade" ? 1 : 0;
+    if (shotPoints && increment < 0 && (stats[pid]?.[field] ?? 0) <= 0) return;
+    if (shotPoints) setTeamScore(score => Math.max(0, score + shotPoints * increment));
     setStats(prev => {
       const pStats = prev[pid] || initialStats(pid);
       const nextVal = Math.max(0, pStats[field] + increment);
@@ -3738,14 +3743,33 @@ export default function RecordGame() {
         </CardContent>
       </Card>
 
+      <div className="space-y-4">
+        <div className="flex items-center justify-between">
+          <h2 className="flex items-center gap-3 text-2xl font-display font-bold uppercase text-foreground"><span className="w-1.5 h-6 rounded-full bg-primary shadow-[0_0_12px_hsl(var(--primary)/0.6)]" />Choose players</h2>
+          <Dialog open={isAddPlayerOpen} onOpenChange={setIsAddPlayerOpen}>
+            <DialogTrigger asChild><Button variant="outline" size="sm" className="h-8"><UserPlus className="w-4 h-4 mr-2"/> New Player</Button></DialogTrigger>
+            <DialogContent>
+              <DialogHeader><DialogTitle>New Player</DialogTitle></DialogHeader>
+              <Input value={newPlayerName} onChange={e => setNewPlayerName(e.target.value)} placeholder="Player Name" />
+              <DialogFooter><Button onClick={handleCreatePlayer}>Add</Button></DialogFooter>
+            </DialogContent>
+          </Dialog>
+        </div>
+        <p className="text-sm text-muted-foreground">Select the players you will score before starting the camera.</p>
+        {rosterChips}
+      </div>
+
       <Card className="border-border/60 bg-card/40">
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-xl">
-            <Video className="w-5 h-5 text-primary" /> Game Video
+            <Video className="w-5 h-5 text-primary" /> Record &amp; go live
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
           {cameraError && <p className="text-sm text-destructive">{cameraError}</p>}
+          {!isEditing && !isRecording && !hasRecording && !recordedPreviewUrl && !existingVideoObjectPath && (
+            <p className="text-sm text-muted-foreground">1. Share the watch link if you want viewers. 2. Start recording. 3. Tap Go Live on the camera when ready. Save the game when it ends.</p>
+          )}
 
           {isRecording && (
             <div className={`flex items-center gap-2 text-sm font-semibold ${isRecordingPaused ? "text-amber-400" : "text-red-600"}`}>
@@ -3812,41 +3836,6 @@ export default function RecordGame() {
             </div>
           )}
 
-          {!isRecording && !hasRecording && !recordedPreviewUrl && !existingVideoObjectPath && (
-            <div className="space-y-2">
-              <div className="flex items-center gap-2">
-                <span className="text-xs text-muted-foreground">Recording quality:</span>
-                <div className="flex rounded-md border border-border overflow-hidden text-xs font-medium">
-                  <button
-                    type="button"
-                    onClick={() => { setRecordingQuality("standard"); localStorage.setItem("recordingQuality", "standard"); }}
-                    className={`px-3 py-1 transition-colors ${recordingQuality === "standard" ? "bg-primary text-primary-foreground" : "bg-background text-muted-foreground"}`}
-                  >
-                    Standard
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => { setRecordingQuality("high"); localStorage.setItem("recordingQuality", "high"); }}
-                    className={`px-3 py-1 transition-colors ${recordingQuality === "high" ? "bg-primary text-primary-foreground" : "bg-background text-muted-foreground"}`}
-                  >
-                    High (1080p)
-                  </button>
-                </div>
-              </div>
-              <p className="text-xs text-muted-foreground">
-                {recordingQuality === "standard"
-                  ? "720p · ~30 MB/min · highlight reels generate ~3× faster"
-                  : "1080p · ~45 MB/min · larger file, slower reel generation"}
-              </p>
-              <Button variant="outline" onClick={startRecording}>
-                <Circle className="w-4 h-4 mr-2 text-red-500" /> Start Recording
-              </Button>
-              <p className="text-xs text-muted-foreground">
-                Tip: hold your phone in the orientation you plan to film in (landscape is recommended) before you tap Start — rotating mid-recording will letterbox the video instead of filling the frame.
-              </p>
-            </div>
-          )}
-
           {!isRecording && (
             <div className="rounded-lg border border-primary/30 bg-primary/5 px-3 py-2.5 space-y-1.5">
               <p className="text-xs font-semibold uppercase tracking-wide text-primary flex items-center gap-1.5">
@@ -3882,6 +3871,27 @@ export default function RecordGame() {
                   <span>Streaming on limited network — viewers behind school or gym firewalls may not connect.</span>
                 </p>
               )}
+            </div>
+          )}
+
+          {!isRecording && !hasRecording && !recordedPreviewUrl && !existingVideoObjectPath && (
+            <div className="rounded-lg border border-primary/40 bg-primary/5 p-4 space-y-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-sm font-semibold">Recording quality</span>
+                <div className="flex rounded-md border border-border overflow-hidden text-xs font-medium">
+                  <button type="button" onClick={() => { setRecordingQuality("standard"); localStorage.setItem("recordingQuality", "standard"); }}
+                    className={`px-3 py-1.5 ${recordingQuality === "standard" ? "bg-primary text-primary-foreground" : "bg-background text-muted-foreground"}`}>Standard (720p)</button>
+                  <button type="button" onClick={() => { setRecordingQuality("high"); localStorage.setItem("recordingQuality", "high"); }}
+                    className={`px-3 py-1.5 ${recordingQuality === "high" ? "bg-primary text-primary-foreground" : "bg-background text-muted-foreground"}`}>High (1080p)</button>
+                </div>
+              </div>
+              <p className="text-xs text-muted-foreground">{recordingQuality === "standard"
+                ? "720p · ~30 MB/min · highlight reels generate ~3× faster"
+                : "1080p · ~45 MB/min · larger file, slower reel generation"}</p>
+              <Button size="lg" className="w-full sm:w-auto font-bold" onClick={startRecording}>
+                <Circle className="w-4 h-4 mr-2 fill-current" /> Start Recording
+              </Button>
+              <p className="text-xs text-muted-foreground">Hold the iPad in landscape before starting. Rotating mid-recording will letterbox the video.</p>
             </div>
           )}
 
@@ -4417,24 +4427,6 @@ export default function RecordGame() {
           )}
         </CardContent>
       </Card>
-
-      <div className="space-y-4">
-        <div className="flex items-center justify-between">
-          <h2 className="flex items-center gap-3 text-2xl font-display font-bold uppercase text-foreground"><span className="w-1.5 h-6 rounded-full bg-primary shadow-[0_0_12px_hsl(var(--primary)/0.6)]" />Roster</h2>
-          <Dialog open={isAddPlayerOpen} onOpenChange={setIsAddPlayerOpen}>
-            <DialogTrigger asChild>
-              <Button variant="outline" size="sm" className="h-8"><UserPlus className="w-4 h-4 mr-2"/> New Player</Button>
-            </DialogTrigger>
-            <DialogContent>
-              <DialogHeader><DialogTitle>New Player</DialogTitle></DialogHeader>
-              <Input value={newPlayerName} onChange={e => setNewPlayerName(e.target.value)} placeholder="Player Name" />
-              <DialogFooter><Button onClick={handleCreatePlayer}>Add</Button></DialogFooter>
-            </DialogContent>
-          </Dialog>
-        </div>
-        
-        {rosterChips}
-      </div>
 
       <div className="space-y-6">
         {statTrackerCards}

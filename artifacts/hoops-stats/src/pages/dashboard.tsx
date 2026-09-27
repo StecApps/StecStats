@@ -1110,6 +1110,7 @@ function TeamGamesAccordionItem({ team, playerId, isPro, selected, onToggleSelec
 
   const statCardRef = useRef<HTMLDivElement>(null);
   const [isExporting, setIsExporting] = useState(false);
+  const [exportPreview, setExportPreview] = useState<{ url: string; file: File } | null>(null);
   const [exportGame, setExportGame] = useState<{
     gameId: number;
     playerName: string;
@@ -1129,6 +1130,7 @@ function TeamGamesAccordionItem({ team, playerId, isPro, selected, onToggleSelec
   useEffect(() => {
     if (!exportGame || !statCardRef.current) return;
     let cancelled = false;
+    let previewUrl: string | null = null;
     const run = async () => {
       setIsExporting(true);
       try {
@@ -1137,27 +1139,48 @@ function TeamGamesAccordionItem({ team, playerId, isPro, selected, onToggleSelec
           scale: 2, useCORS: true, backgroundColor: null, logging: false,
         });
         const blob = await new Promise<Blob | null>((res) => canvas.toBlob(res, "image/png"));
-        if (!blob || cancelled) return;
+        if (!blob) throw new Error("Empty stat card");
+        if (cancelled) return;
         const safeName = (s: string) => s.replace(/[^a-z0-9]/gi, "-").toLowerCase();
         const filename = `${safeName(exportGame.playerName)}-vs-${safeName(exportGame.opponent)}.png`;
         const file = new File([blob], filename, { type: "image/png" });
-        if (typeof navigator.canShare === "function" && navigator.canShare({ files: [file] })) {
-          await navigator.share({ files: [file], title: `${exportGame.playerName} – Game Stats` });
-        } else {
-          const url = URL.createObjectURL(blob);
-          const a = document.createElement("a");
-          a.href = url; a.download = filename; a.click();
-          URL.revokeObjectURL(url);
-        }
+        previewUrl = URL.createObjectURL(blob);
+        setExportPreview({ url: previewUrl, file });
       } catch {
-        toast({ title: "Export failed", description: "Could not generate the stat card.", variant: "destructive" });
+        if (!cancelled) {
+          toast({ title: "Export failed", description: "Could not generate the stat card.", variant: "destructive" });
+          setExportGame(null);
+        }
       } finally {
-        if (!cancelled) { setIsExporting(false); setExportGame(null); }
+        if (!cancelled) setIsExporting(false);
       }
     };
     run();
-    return () => { cancelled = true; };
+    return () => { cancelled = true; if (previewUrl) URL.revokeObjectURL(previewUrl); };
   }, [exportGame]);
+
+  const closeStatCard = () => {
+    if (isExporting) return;
+    setExportPreview(null);
+    setExportGame(null);
+  };
+
+  const shareStatCard = async () => {
+    if (!exportPreview) return;
+    try {
+      if (navigator.share && navigator.canShare?.({ files: [exportPreview.file] })) {
+        // Called directly from the tap: iOS requires a live user gesture.
+        await navigator.share({ files: [exportPreview.file], title: "Game Stats" });
+      } else {
+        window.open(exportPreview.url, "_blank", "noopener,noreferrer");
+        toast({ title: "Image opened", description: "Use your browser's Share or Save Image option." });
+      }
+    } catch (err) {
+      if (!(err instanceof Error && err.name === "AbortError")) {
+        toast({ title: "Couldn't share stat card", description: "Try Download PNG instead.", variant: "destructive" });
+      }
+    }
+  };
 
   const playerGames = games?.filter(g => g.stats.some(s => s.playerId === playerId)) || [];
 
@@ -1204,8 +1227,28 @@ function TeamGamesAccordionItem({ team, playerId, isPro, selected, onToggleSelec
 
   return (
     <AccordionItem value={team.teamId.toString()} className="border rounded-lg bg-card overflow-hidden">
+      <Dialog open={!!exportGame} onOpenChange={(open) => { if (!open) closeStatCard(); }}>
+        <DialogContent className="max-w-xl">
+          <DialogHeader><DialogTitle>Share stat card</DialogTitle></DialogHeader>
+          {isExporting && <p className="flex items-center gap-2 text-sm"><Loader2 className="h-4 w-4 animate-spin" /> Preparing image…</p>}
+          {exportPreview && (
+            <>
+              <img src={exportPreview.url} alt={`${exportGame?.playerName} game stat card`} className="w-full rounded-lg" />
+              <div className="flex flex-wrap gap-2">
+                <Button type="button" onClick={shareStatCard}><Share2 className="h-4 w-4 mr-2" /> Share image</Button>
+                <Button variant="outline" asChild>
+                  <a href={exportPreview.url} download={exportPreview.file.name}>
+                    <Download className="h-4 w-4 mr-2" /> Download PNG
+                  </a>
+                </Button>
+              </div>
+              <p className="text-xs text-muted-foreground">On iPad, if Download opens the image, use Share image → Save Image or Save to Files.</p>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
       {/* Hidden stat card rendered off-screen for html2canvas capture */}
-      <div style={{ position: "fixed", top: -20000, left: -20000, pointerEvents: "none", opacity: 0 }}>
+      <div data-stat-card-export style={{ position: "fixed", top: -20000, left: -20000, pointerEvents: "none" }}>
         {exportGame && (
           <GameStatCard
             ref={statCardRef}
@@ -1402,7 +1445,7 @@ function TeamGamesAccordionItem({ team, playerId, isPro, selected, onToggleSelec
                             size="icon"
                             className="h-8 w-8 text-muted-foreground hover:text-foreground"
                             title="Share stat card"
-                            disabled={isExporting}
+                            disabled={!!exportGame}
                             onClick={() => {
                               if (!stat) return;
                               setExportGame({
