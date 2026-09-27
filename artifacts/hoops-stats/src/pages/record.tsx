@@ -607,6 +607,7 @@ export default function RecordGame() {
   const [existingVideoObjectPath, setExistingVideoObjectPath] = useState<string | null>(null);
   const [streamVideoUrl, setStreamVideoUrl] = useState<string | null>(null);
   const [streamProxySkipped, setStreamProxySkipped] = useState<boolean>(false);
+  const [streamVideoPreparing, setStreamVideoPreparing] = useState(false);
   // React-managed error surfaced when a stream-token re-mint fails (instead of
   // appending DOM banners, which can duplicate on repeated onError events).
   const [streamVideoError, setStreamVideoError] = useState<string | null>(null);
@@ -952,13 +953,14 @@ export default function RecordGame() {
   const [showShotUpgradeNudge, setShowShotUpgradeNudge] = useState(false);
   const [poseModelReady, setPoseModelReady] = useState(false);
 
-  // Mint a short-lived stream token so the browser can play the saved video
-  // via authenticated GCS range reads — same endpoint used by the mobile app.
-  // Browsers natively support VP9/WebM so games with proxySkipped=true still play.
+  // The server returns a placeholder token while it builds the playback proxy.
+  // Never hand that token to <video>: it is deliberately invalid and the 401
+  // can trigger Vite's runtime-error overlay in development Safari.
   useEffect(() => {
     if (!gameId || !existingVideoObjectPath) {
       setStreamVideoUrl(null);
       setStreamProxySkipped(false);
+      setStreamVideoPreparing(false);
       setStreamVideoError(null);
       streamTokenRefreshingRef.current = false;
       streamTokenPendingRestoreRef.current = null;
@@ -966,16 +968,39 @@ export default function RecordGame() {
       return;
     }
     let cancelled = false;
-    fetch(`/api/games/${gameId}/stream-token/video`)
-      .then(r => r.ok ? r.json() : null)
-      .then((data: { token: string; proxyReady: boolean; proxySkipped: boolean } | null) => {
-        if (!cancelled && data?.token) {
-          setStreamVideoUrl(`/api/games/${gameId}/stream/video?t=${encodeURIComponent(data.token)}`);
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    setStreamVideoUrl(null);
+    setStreamVideoError(null);
+    setStreamVideoPreparing(true);
+    const checkReady = async () => {
+      try {
+        const response = await fetch(`/api/games/${gameId}/stream-token/video`);
+        if (!response.ok) throw new Error(`Video unavailable (${response.status})`);
+        const data = await response.json() as {
+          token: string; proxyReady: boolean; proxySkipped?: boolean; proxyType?: string;
+        };
+        if (cancelled) return;
+        if (data.proxyReady && data.token) {
+          setStreamVideoUrl(data.proxyType === "hls"
+            ? `/api/games/${gameId}/hls/playlist.m3u8?t=${encodeURIComponent(data.token)}`
+            : `/api/games/${gameId}/stream/video?t=${encodeURIComponent(data.token)}`);
           setStreamProxySkipped(data.proxySkipped ?? false);
+          setStreamVideoPreparing(false);
+          setStreamVideoError(null);
+          return;
         }
-      })
-      .catch(() => {});
-    return () => { cancelled = true; };
+        setStreamVideoError(null);
+      } catch (error) {
+        if (cancelled) return;
+        setStreamVideoError(error instanceof Error ? error.message : "Video is temporarily unavailable.");
+      }
+      if (!cancelled) retry = setTimeout(() => void checkReady(), 4000);
+    };
+    void checkReady();
+    return () => {
+      cancelled = true;
+      if (retry) clearTimeout(retry);
+    };
   }, [gameId, existingVideoObjectPath]);
 
   // Centralized token-refresh routine used by both the proactive timer and the
@@ -993,13 +1018,20 @@ export default function RecordGame() {
     try {
       const r = await fetch(`/api/games/${gameId}/stream-token/video`);
       if (!r.ok) throw new Error(`token-mint ${r.status}`);
-      const data = await r.json() as { token: string; proxySkipped: boolean };
+      const data = await r.json() as {
+        token: string; proxyReady: boolean; proxySkipped: boolean; proxyType?: string;
+      };
+      if (!data.proxyReady || !data.token) {
+        throw new Error("Video is still being prepared");
+      }
       // Swap the src; onLoadedMetadata reads streamTokenPendingRestoreRef to seek
       // and resume. Release the guard immediately so that if the freshly-swapped
       // URL itself produces a network error (e.g. a transient fetch failure on the
       // new stream URL before loadedmetadata fires), onError can call us again for
       // a retry rather than being permanently blocked with a dark player.
-      setStreamVideoUrl(`/api/games/${gameId}/stream/video?t=${encodeURIComponent(data.token)}`);
+      setStreamVideoUrl(data.proxyType === "hls"
+        ? `/api/games/${gameId}/hls/playlist.m3u8?t=${encodeURIComponent(data.token)}`
+        : `/api/games/${gameId}/stream/video?t=${encodeURIComponent(data.token)}`);
       setStreamProxySkipped(data.proxySkipped ?? false);
       setStreamVideoError(null);
       streamTokenRefreshingRef.current = false;
@@ -3948,7 +3980,7 @@ export default function RecordGame() {
                       // (genuinely corrupt/unsupported asset), we fall through to the legacy
                       // banner after the budget is exhausted.
                       const MAX_TOKEN_REFRESH_ATTEMPTS = 2;
-                      if ((err?.code === 2 || err?.code === 4) && v.src.includes("/stream/") && gameId
+                      if ((err?.code === 2 || err?.code === 4) && (v.src.includes("/stream/") || v.src.includes("/hls/")) && gameId
                           && streamTokenRefreshAttemptsRef.current < MAX_TOKEN_REFRESH_ATTEMPTS) {
                         streamTokenRefreshAttemptsRef.current++;
                         doStreamTokenRefresh(v.currentTime, !v.paused && !v.ended);
@@ -3963,7 +3995,8 @@ export default function RecordGame() {
                   />
                 ) : (
                   <div className="flex items-center gap-2 py-8 text-sm text-muted-foreground justify-center">
-                    <Loader2 className="w-4 h-4 animate-spin" /> Loading video…
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    {streamVideoPreparing ? "Preparing video for playback…" : "Loading video…"}
                   </div>
                 )}
                 {streamVideoError && (
