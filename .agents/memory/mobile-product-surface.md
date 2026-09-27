@@ -3,7 +3,7 @@ name: Mobile product surface
 description: Coach media surfaces and the browser PWA's prior use
 ---
 
-The installed iPad app and browser PWA are distinct coach media workflows. The user reports successfully streaming basketball games through the PWA last season and wants the browser-delivered workflow available without App Store approval. A later built-in-camera live preview in development also seemed smooth to them. These reports are evidence of working preview/streaming, not proof that a saved recording survives a full game.
+The installed iPad app and browser PWA are distinct coach media workflows. The user reports successfully streaming basketball games through the PWA last season and wants the browser-delivered workflow available without App Store approval. In a later development PWA session with a built-in camera, they confirmed the live preview worked smoothly and the complete session video and stats saved. This establishes the short-session flow, not full-game durability.
 
 The desired PWA filming sources are the built-in rear cameras on the coach's iPhone or iPad, while scoring on that same device. Do not interpret "streaming camera" as a request for a separate Wi-Fi, RTMP, or USB camera without explicit clarification.
 
