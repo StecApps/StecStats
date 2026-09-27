@@ -642,6 +642,9 @@ export default function RecordGame() {
   const [uploadProgress, setUploadProgress] = useState(0);
   const [uploadStatusText, setUploadStatusText] = useState("Uploading video…");
   const [cameraError, setCameraError] = useState<string | null>(null);
+  const [cameraDevices, setCameraDevices] = useState<Array<{ id: string; label: string }>>([]);
+  const [selectedCameraId, setSelectedCameraId] = useState<string>("default");
+  const [isCheckingCameras, setIsCheckingCameras] = useState(false);
   const [isRepairing, setIsRepairing] = useState(false);
   const [repairError, setRepairError] = useState<string | null>(null);
   const [sidelineMode, setSidelineMode] = useState(false);
@@ -1192,6 +1195,49 @@ export default function RecordGame() {
       environmentLensesRef.current = [];
       setCanCycleLens(false);
       return null;
+    }
+  };
+
+  const checkAvailableCameras = async () => {
+    if (!navigator.mediaDevices?.enumerateDevices || !navigator.mediaDevices?.getUserMedia) {
+      setCameraError("This browser cannot access cameras. Open the PWA in Safari on your iPad.");
+      return;
+    }
+    setIsCheckingCameras(true);
+    setCameraError(null);
+    try {
+      let devices = await navigator.mediaDevices.enumerateDevices();
+      if (!devices.some(device => device.kind === "videoinput" && device.label && device.deviceId)) {
+        // Safari hides device labels until the coach explicitly grants camera
+        // permission. Release this temporary preview before recording begins.
+        const permissionStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+        try {
+          devices = await navigator.mediaDevices.enumerateDevices();
+        } finally {
+          permissionStream.getTracks().forEach(track => track.stop());
+        }
+      }
+      const cameras = devices
+        .filter(device => device.kind === "videoinput" && device.deviceId)
+        .map((device, index) => ({
+          id: device.deviceId,
+          label: device.label || `Camera ${index + 1}`,
+        }));
+      setCameraDevices(cameras);
+      if (selectedCameraId !== "default" && !cameras.some(camera => camera.id === selectedCameraId)) {
+        setSelectedCameraId("default");
+      }
+      if (!cameras.length) {
+        setCameraError("Safari does not see a camera. Check its camera permission and the camera connection.");
+      }
+    } catch (error) {
+      setCameraError(
+        error instanceof Error
+          ? `Could not list cameras: ${error.message}`
+          : "Could not list cameras. Check Safari's camera permission.",
+      );
+    } finally {
+      setIsCheckingCameras(false);
     }
   };
   const liveManualStopRef = useRef(false);
@@ -2116,12 +2162,18 @@ export default function RecordGame() {
     setCameraError(null);
     try {
       let rawStream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: "environment", ...IDEAL_VIDEO_CONSTRAINTS },
+        video: selectedCameraId === "default"
+          ? { facingMode: "environment", ...IDEAL_VIDEO_CONSTRAINTS }
+          : { deviceId: { exact: selectedCameraId }, ...IDEAL_VIDEO_CONSTRAINTS },
         audio: true,
       });
       currentDeviceIdRef.current = rawStream.getVideoTracks()[0]?.getSettings().deviceId ?? null;
 
-      const wideId = await refreshEnvironmentLensOptions(currentDeviceIdRef.current);
+      // A manually selected external camera must not be replaced with the
+      // iPad's ultra-wide lens during automatic camera setup.
+      const wideId = selectedCameraId === "default"
+        ? await refreshEnvironmentLensOptions(currentDeviceIdRef.current)
+        : null;
       if (wideId) {
         try {
           const wideStream = await navigator.mediaDevices.getUserMedia({
@@ -2138,7 +2190,13 @@ export default function RecordGame() {
           // Wide lens open failed; keep the default back camera stream.
         }
       }
-      syncLensLabel(currentDeviceIdRef.current);
+      if (selectedCameraId !== "default") {
+        environmentLensesRef.current = [];
+        setCanCycleLens(false);
+        setLensLabel("");
+      } else {
+        syncLensLabel(currentDeviceIdRef.current);
+      }
       rawStream.getVideoTracks().forEach(track =>
         track.addEventListener("ended", handleCameraTrackEnded)
       );
@@ -2261,7 +2319,11 @@ export default function RecordGame() {
     } catch (err) {
       stopMediaPipeline();
       setCanSwitchCamera(false);
-      setCameraError("Could not access camera/microphone. Check permissions and try again.");
+      setCameraError(
+        selectedCameraId !== "default"
+          ? "Safari could not open the selected camera. Check its connection, tap Check cameras, and try again."
+          : "Could not access camera/microphone. Check permissions and try again.",
+      );
     }
   };
 
@@ -3699,6 +3761,32 @@ export default function RecordGame() {
         </CardHeader>
         <CardContent className="space-y-4">
           {cameraError && <p className="text-sm text-destructive">{cameraError}</p>}
+
+          {!isRecording && (
+            <div className="space-y-2 rounded-lg border border-border/60 p-3">
+              <Label htmlFor="record-camera-source">Camera source</Label>
+              <div className="flex flex-wrap items-center gap-2">
+                <Select value={selectedCameraId} onValueChange={setSelectedCameraId}>
+                  <SelectTrigger id="record-camera-source" className="min-w-[190px] flex-1">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="default">Rear camera (automatic)</SelectItem>
+                    {cameraDevices.map(camera => (
+                      <SelectItem key={camera.id} value={camera.id}>{camera.label}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <Button type="button" variant="outline" onClick={() => void checkAvailableCameras()} disabled={isCheckingCameras}>
+                  {isCheckingCameras ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+                  Check cameras
+                </Button>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Select a camera before recording. Only cameras Safari can see appear here; Wi-Fi/RTMP feeds are not browser cameras.
+              </p>
+            </div>
+          )}
 
           {isRecording && (
             <div className={`flex items-center gap-2 text-sm font-semibold ${isRecordingPaused ? "text-amber-400" : "text-red-600"}`}>
