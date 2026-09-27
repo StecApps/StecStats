@@ -22,9 +22,9 @@ export async function uploadVideoBlob(
     const xhr = new XMLHttpRequest();
     xhr.open("PUT", uploadURL);
     xhr.setRequestHeader("Content-Type", blob.type || "video/webm");
-    // A full-length 1080p game may need more than 10 minutes on a slow
-    // uplink. Keep a finite timeout so a dead connection does not hang forever.
-    xhr.timeout = 25 * 60 * 1000;
+    // Fail a stalled upload promptly so the coach can move to a better
+    // connection and retry instead of waiting through a long dead transfer.
+    xhr.timeout = 10 * 60 * 1000;
     xhr.upload.onprogress = (e) => {
       if (e.lengthComputable && onProgress) {
         onProgress(Math.round((e.loaded / e.total) * 100));
