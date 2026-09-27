@@ -36,6 +36,9 @@ const objectStorageService = new ObjectStorageService();
 
 const DIRECT_MASTER_MAX_DURATION_MS = 5 * 60 * 1000;
 const DIRECT_MASTER_MAX_SIZE_BYTES = 120 * 1024 * 1024;
+// Long recordings can take hours to transcode into proxy chunks before a reel
+// can even start. Stream-copy only the event windows from the master instead.
+const LONG_GAME_DIRECT_EXTRACTION_MIN_MS = 30 * 60 * 1000;
 
 /**
  * Short MP4 masters are already seekable and can be rendered without the
@@ -3408,6 +3411,26 @@ export async function generateHighlight(gameId: number, musicTrackPath: string |
       } finally {
         release();
       }
+    } else if ((game.videoDurationMs ?? 0) >= LONG_GAME_DIRECT_EXTRACTION_MIN_MS) {
+      // The range server reads GCS through the SDK without downloading the
+      // entire master into tmpfs. renderGameSegments uses one linear stream-copy
+      // pass for URL inputs, then encodes only the small extracted windows.
+      logger.info({ gameId }, "Highlight: extracting windows directly from long master");
+      rendered = await withObjectRangeServer(game.videoObjectPath, ac.signal, (url) =>
+        renderGameSegments(
+          url, tmpDir!, "g", eligible, nameById,
+          game.videoOffsetMs ?? 0,
+          game.videoHalf2StartMs ?? undefined,
+          game.videoHalftimeGapMs ?? undefined,
+          game.videoDurationMs ?? undefined,
+          undefined,
+          (completed, total) =>
+            updateReelProgressIfOwner(gameId, "highlight", runToken, "clips", completed, total)
+              .then((owned) => {
+                if (!owned) ac.abort();
+              }),
+        ),
+      );
     } else {
       logger.info({ gameId }, "Highlight: preparing proxy chunks");
       // Compute the last proxy chunk that actually contains a highlight moment.
@@ -3695,6 +3718,23 @@ export async function generateLowlight(gameId: number, musicTrackPath: string | 
       } finally {
         release();
       }
+    } else if ((game.videoDurationMs ?? 0) >= LONG_GAME_DIRECT_EXTRACTION_MIN_MS) {
+      logger.info({ gameId }, "Lowlight: extracting windows directly from long master");
+      rendered = await withObjectRangeServer(game.videoObjectPath, ac.signal, (url) =>
+        renderGameSegments(
+          url, tmpDir!, "ll", eligible, nameById,
+          game.videoOffsetMs ?? 0,
+          game.videoHalf2StartMs ?? undefined,
+          game.videoHalftimeGapMs ?? undefined,
+          game.videoDurationMs ?? undefined,
+          undefined,
+          (completed, total) =>
+            updateReelProgressIfOwner(gameId, "lowlight", runToken, "clips", completed, total)
+              .then((owned) => {
+                if (!owned) ac.abort();
+              }),
+        ),
+      );
     } else {
       logger.info({ gameId }, "Lowlight: preparing proxy chunks");
       // Same early-termination optimization as generateHighlight: compute the
