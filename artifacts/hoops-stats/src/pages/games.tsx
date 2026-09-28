@@ -113,19 +113,20 @@ function StatItem({ icon: Icon, label, value }: {
   );
 }
 
-function SeasonStatItem({ icon: Icon, label, value, detail }: {
+function SeasonStatItem({ icon: Icon, label, value, detail, emphasized = false }: {
   icon: typeof Target;
   label: string;
   value: string | number;
   detail?: string;
+  emphasized?: boolean;
 }) {
   return (
-    <div className="flex min-w-0 items-center gap-2 bg-card/70 px-3 py-3 sm:px-4">
-      <Icon className="h-4 w-4 shrink-0 text-primary/75" strokeWidth={1.8} aria-hidden="true" />
+    <div className={`flex min-w-0 items-center gap-2 px-3 py-3 sm:px-4 ${emphasized ? "bg-primary/[0.09]" : "bg-card/70"}`}>
+      <Icon className={`h-4 w-4 shrink-0 ${emphasized ? "text-primary" : "text-primary/75"}`} strokeWidth={1.8} aria-hidden="true" />
       <div className="min-w-0">
-        <span className="block font-mono text-[9px] uppercase leading-tight tracking-[0.1em] text-muted-foreground sm:text-[10px]">{label}</span>
-        <span className="block font-display text-xl leading-none tabular-nums text-foreground">{value}</span>
-        {detail && <span className="block font-mono text-[9px] leading-tight text-muted-foreground">{detail}</span>}
+        <span className={`block font-mono text-[9px] uppercase leading-tight tracking-[0.1em] sm:text-[10px] ${emphasized ? "font-bold text-primary" : "text-muted-foreground"}`}>{label}</span>
+        <span className={`block font-display text-xl leading-none tabular-nums ${emphasized ? "font-bold text-primary" : "text-foreground"}`}>{value}</span>
+        {detail && <span className={`block font-mono text-[9px] leading-tight ${emphasized ? "text-primary/80" : "text-muted-foreground"}`}>{detail}</span>}
       </div>
     </div>
   );
@@ -190,7 +191,7 @@ function SeasonTotals({ season, selectedPlayerId, playerName, scopeLabel }: {
               <p className="mb-2 font-mono text-[10px] uppercase tracking-widest text-primary">{soccer ? "Soccer" : "Basketball"}</p>
             )}
             <div className="grid grid-cols-2 gap-px overflow-hidden rounded-md border border-border/60 bg-border/60 min-[390px]:grid-cols-3 md:grid-cols-3 lg:grid-cols-6">
-              {seasonStats.map((stat) => <SeasonStatItem key={stat.label} {...stat} />)}
+              {seasonStats.map((stat, index) => <SeasonStatItem key={stat.label} {...stat} emphasized={!soccer && index >= 6} />)}
             </div>
           </div>
         );
