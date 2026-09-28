@@ -113,3 +113,4 @@
 - [Multi-game recording recovery](multi-game-recording-recovery.md) — unfinished iPad uploads need per-game recovery; the next game must not overwrite or clear earlier footage.
 - [Customer Live without YouTube setup](customer-live-no-youtube-auth.md) — customer games use Daily + StecStats links; YouTube relay is optional, never a coach prerequisite.
 - [iPad stat-card sharing](ipad-stat-card-share.md) — prepare the PNG first; iOS sharing needs a fresh user tap, and off-screen capture must not be transparent.
+- [Google Ads Cloud-managed API access](google-ads-cloud-managed-access.md) — legacy API Center still shows a token, but Google now gates live API access by Cloud project; Explorer supports production reporting.
