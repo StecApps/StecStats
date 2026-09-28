@@ -125,13 +125,13 @@ export default function Dashboard() {
 
   return (
     <div className="flex flex-col space-y-6 pb-20 md:pb-0">
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+      <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
         <div>
           <h1 className="text-4xl font-display font-bold uppercase tracking-tight text-secondary">Dashboard</h1>
           <p className="text-muted-foreground">Select a player to view their career stats. Find every matchup in Games.</p>
         </div>
         
-        <div className="flex gap-2">
+        <div className="flex w-full flex-wrap gap-2 lg:w-auto lg:flex-nowrap">
           <Button variant="outline" asChild className="font-display text-lg uppercase tracking-wide">
             <Link href="/games"><Trophy className="w-4 h-4 mr-2" /> All Games</Link>
           </Button>
@@ -658,7 +658,7 @@ function SectionHeader({ title }: { title: string }) {
 
 function HeadlineStat({ label, value, sub, featured = false, className }: { label: string, value: string | number, sub?: string, featured?: boolean, className?: string }) {
   return (
-    <div className={`relative min-w-0 overflow-hidden border-r border-border/60 px-4 py-4 even:border-r-0 md:even:border-r md:last:border-r-0 md:px-6 md:py-6 ${featured ? "bg-primary/10" : ""} ${className ?? ""}`}>
+    <div className={`relative min-w-0 overflow-hidden border-r border-border/60 px-4 py-4 text-center even:border-r-0 md:even:border-r md:last:border-r-0 md:px-6 md:py-6 md:text-left ${featured ? "bg-primary/10" : ""} ${className ?? ""}`}>
       {featured && <div aria-hidden="true" className="absolute inset-y-0 left-0 w-1 bg-primary" />}
       <div className={`font-mono text-[9px] font-bold uppercase leading-tight tracking-[0.12em] sm:text-[10px] sm:tracking-[0.17em] ${featured ? "text-primary" : "text-muted-foreground"}`}>{label}</div>
       <div className={`mt-2 font-display text-[2.7rem] font-semibold leading-[0.8] tracking-tight tabular-nums sm:text-5xl lg:text-[3.5rem] ${featured ? "text-primary" : "text-secondary"}`} data-testid={`text-dashboard-${label.toLowerCase().replace(/[^a-z]+/g, "-")}`}>{value}</div>
