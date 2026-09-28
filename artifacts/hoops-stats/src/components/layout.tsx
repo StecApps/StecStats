@@ -39,11 +39,11 @@ function UserMenu() {
   const label = dbName || user.fullName || (user.primaryEmailAddress?.emailAddress ?? user.username ?? "Account");
 
   return (
-    <div className="flex items-center gap-2 md:gap-3">
+    <div className="flex shrink-0 items-center gap-2 xl:gap-3">
       <PlanBadge />
       <span
         data-testid="user-email-display"
-        className="hidden sm:inline text-xs text-foreground/60 truncate max-w-[160px]"
+        className="hidden xl:inline max-w-[120px] truncate text-xs text-foreground/60 2xl:max-w-[160px]"
       >
         {label}
       </span>
@@ -51,11 +51,11 @@ function UserMenu() {
       <button
         type="button"
         onClick={() => signOut({ redirectUrl: basePath || "/" })}
-        className="inline-flex items-center gap-1.5 rounded-md border border-border px-2 md:px-3 py-1.5 text-xs font-medium text-foreground/70 hover:text-foreground hover:bg-accent transition-colors"
+        className="inline-flex items-center gap-1.5 rounded-md border border-border px-2 py-1.5 text-xs font-medium text-foreground/70 hover:text-foreground hover:bg-accent transition-colors xl:px-3"
         aria-label="Log out"
       >
         <LogOut className="w-3.5 h-3.5" />
-        <span className="hidden md:inline">Log out</span>
+        <span className="hidden xl:inline">Log out</span>
       </button>
     </div>
   );
@@ -77,38 +77,36 @@ export default function Layout({ children }: { children: React.ReactNode }) {
   return (
     <div className="min-h-[100dvh] flex flex-col w-full">
       <header className="sticky top-0 z-50 w-full border-b border-border/40 bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60">
-        <div className="container flex h-14 md:h-24 max-w-screen-2xl items-center mx-auto px-4 md:px-8">
+        <div className="container mx-auto flex h-14 max-w-screen-2xl items-center px-4 md:min-h-24 md:h-auto md:py-3 xl:h-24 xl:px-8 xl:py-0">
           {/* Desktop nav */}
-          <div className="mr-4 hidden md:flex flex-1 items-center justify-between">
-            <div className="flex items-center">
-              <Link href="/dashboard" className="mr-6 flex items-center gap-3">
-                <img src="/logo.png" alt="StecStats" className="h-16 w-auto object-contain flex-shrink-0 drop-shadow-[0_0_12px_rgba(249,115,22,0.5)]" />
-                <span className="hidden lg:block text-xs font-medium uppercase tracking-widest text-primary/70 leading-none">Your all-in-one app</span>
-              </Link>
-              <nav className="flex items-center space-x-6 text-sm font-medium">
-                {navItems.map((item) => {
-                  const isActive = location === item.href;
-                  return (
-                    <Link
-                      key={item.href}
-                      href={item.href}
-                      className={cn(
-                        "transition-colors hover:text-foreground/80 flex items-center gap-2",
-                        isActive ? "text-foreground font-bold" : "text-foreground/60"
-                      )}
-                    >
-                      <item.icon className="w-4 h-4" />
-                      {item.label}
-                    </Link>
-                  );
-                })}
-              </nav>
-            </div>
-            <UserMenu />
+          <div className="hidden w-full flex-wrap items-center justify-between gap-y-2 md:flex xl:flex-nowrap xl:gap-x-4">
+            <Link href="/dashboard" className="order-1 flex shrink-0 items-center gap-3">
+              <img src="/logo.png" alt="StecStats" className="h-12 w-auto shrink-0 object-contain drop-shadow-[0_0_12px_rgba(249,115,22,0.5)] xl:h-16" />
+              <span className="hidden text-xs font-medium uppercase leading-none tracking-widest text-primary/70 2xl:block">Your all-in-one app</span>
+            </Link>
+            <nav className="order-3 flex w-full items-center justify-center gap-5 text-xs font-medium xl:order-2 xl:w-auto xl:gap-6 xl:text-sm">
+              {navItems.map((item) => {
+                const isActive = location === item.href;
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    className={cn(
+                      "flex items-center gap-1 whitespace-nowrap transition-colors hover:text-foreground/80 xl:gap-2",
+                      isActive ? "text-foreground font-bold" : "text-foreground/60"
+                    )}
+                  >
+                    <item.icon className="w-4 h-4" />
+                    {item.href === "/record" ? <><span className="xl:hidden">Record</span><span className="hidden xl:inline">Record Game</span></> : item.label}
+                  </Link>
+                );
+              })}
+            </nav>
+            <div className="order-2 shrink-0 xl:order-3"><UserMenu /></div>
           </div>
 
           {/* Mobile nav — logo left, plan badge + icon-only log out right */}
-          <div className="md:hidden flex w-full justify-between items-center">
+          <div className="flex w-full items-center justify-between md:hidden">
             <Link href="/dashboard">
               <img
                 src="/logo.png"
@@ -126,7 +124,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
       </main>
 
       {/* Mobile bottom nav */}
-      <div className="md:hidden fixed bottom-0 left-0 right-0 border-t border-border bg-background z-50" style={{ paddingBottom: "env(safe-area-inset-bottom)" }}>
+      <div className="fixed bottom-0 left-0 right-0 z-50 border-t border-border bg-background md:hidden" style={{ paddingBottom: "env(safe-area-inset-bottom)" }}>
         <nav className="flex h-16 items-center justify-around px-2">
           {mobileNavItems.map((item) => {
             const isActive = location === item.href;

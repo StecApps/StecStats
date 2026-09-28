@@ -21,6 +21,7 @@ export default function FeedbackButton() {
   const displayName = user?.fullName ?? user?.firstName ?? "";
   const displayEmail = user?.primaryEmailAddress?.emailAddress ?? "";
   const isWatchPage = location.startsWith("/watch/");
+  const isRecordPage = location === "/record" || location.startsWith("/record/");
 
   function handleOpen() {
     setDone(false);
@@ -57,14 +58,16 @@ export default function FeedbackButton() {
       <button
         onClick={handleOpen}
         aria-label="Report an issue"
-        className={`fixed z-40 flex items-center gap-2 bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-300 hover:text-white rounded-full px-3 py-2 text-xs font-medium shadow-lg transition-colors ${
+        className={`z-40 flex items-center gap-2 bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-300 hover:text-white rounded-full px-3 py-2 text-xs font-medium shadow-lg transition-colors ${
           isWatchPage
-            ? "top-[calc(env(safe-area-inset-top)+4.5rem)] right-3"
-            : "bottom-20 left-4 md:bottom-6 md:left-6"
+            ? "fixed top-[calc(env(safe-area-inset-top)+4.5rem)] right-3"
+            : isRecordPage
+              ? "absolute right-4 top-[calc(env(safe-area-inset-top)+4.5rem)] lg:right-8 lg:top-28"
+            : "fixed bottom-20 left-4 md:bottom-6 md:left-6"
         }`}
       >
         <MessageCircle className="w-3.5 h-3.5" />
-        <span className={isWatchPage ? "sr-only" : "hidden sm:inline"}>Report an issue</span>
+        <span className={isWatchPage ? "sr-only" : isRecordPage ? "sr-only lg:not-sr-only" : "hidden sm:inline"}>Report an issue</span>
       </button>
 
       <Dialog open={open} onOpenChange={setOpen}>
