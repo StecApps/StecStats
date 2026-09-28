@@ -669,13 +669,13 @@ function HeadlineStat({ label, value, sub, featured = false, className }: { labe
 
 function StatBox({ label, value, sub }: { label: string, value: string | number, sub?: string }) {
   return (
-    <div className="relative min-w-0 border-r border-border/60 px-4 py-4 even:border-r-0 md:even:border-r md:last:border-r-0 md:px-5 md:py-5 [&:nth-child(-n+2)]:border-b [&:nth-child(-n+2)]:border-border/60 md:[&:nth-child(-n+2)]:border-b-0">
-      <span className="font-mono text-[9px] font-bold uppercase leading-tight tracking-[0.11em] text-muted-foreground sm:text-[10px] sm:tracking-[0.16em]">{label}</span>
-      <div className="mt-2 flex items-baseline gap-2">
-        <span className="font-display text-[2.5rem] font-semibold leading-[0.85] tabular-nums text-secondary sm:text-5xl" data-testid={`text-dashboard-${label.toLowerCase().replace(/[^a-z]+/g, "-")}`}>{value}</span>
+    <div className="relative flex min-h-36 min-w-0 flex-col items-center justify-center border-r border-border/60 px-2 py-5 text-center even:border-r-0 md:even:border-r md:last:border-r-0 md:px-5 md:py-6 [&:nth-child(-n+2)]:border-b [&:nth-child(-n+2)]:border-border/60 md:[&:nth-child(-n+2)]:border-b-0">
+      <span className="font-mono text-[11px] font-bold uppercase leading-snug tracking-[0.08em] text-muted-foreground sm:text-xs sm:tracking-[0.12em]">{label}</span>
+      <div className="mt-2 flex items-baseline justify-center gap-1.5">
+        <span className="font-display text-[2.75rem] font-semibold leading-[0.85] tabular-nums text-secondary sm:text-5xl" data-testid={`text-dashboard-${label.toLowerCase().replace(/[^a-z]+/g, "-")}`}>{value}</span>
         <span aria-hidden="true" className="h-1 w-1 rounded-full bg-primary" />
       </div>
-      {sub && <span className="mt-2 block font-mono text-[9px] uppercase tracking-wide text-muted-foreground sm:text-[10px]">{sub}</span>}
+      {sub && <span className="mt-3 block font-mono text-[11px] uppercase tracking-wide text-muted-foreground sm:text-xs">{sub}</span>}
     </div>
   );
 }
@@ -704,7 +704,7 @@ function CircularGauge({ value }: { value: number }) {
       </svg>
       <div className="absolute inset-0 flex flex-col items-center justify-center">
         <span className="font-display text-[1.55rem] font-semibold leading-none tabular-nums text-secondary sm:text-[2.15rem]">{(pctVal * 100).toFixed(1)}</span>
-        <span className="font-mono text-[7px] font-bold uppercase tracking-[0.09em] text-muted-foreground sm:text-[8px]">Percent</span>
+        <span className="font-mono text-[9px] font-bold uppercase tracking-[0.05em] text-muted-foreground sm:text-[10px]">Percent</span>
       </div>
     </div>
   );
@@ -714,13 +714,13 @@ function GaugeCard({ label, value, made, attempted }: { label: string, value: nu
   return (
     <div className="flex min-w-0 items-center justify-between gap-3 border-b border-border/60 px-5 py-3 last:border-b-0 sm:relative sm:flex-col sm:items-center sm:justify-center sm:gap-2 sm:rounded-xl sm:border sm:border-border/70 sm:bg-card/50 sm:px-4 sm:py-5">
       <div className="flex min-w-0 flex-col sm:items-center">
-        <span className="font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-muted-foreground">{label}</span>
-        <span className="mt-1 font-mono text-[10px] text-muted-foreground sm:hidden"><span className="font-bold text-secondary">{made}</span> / {attempted}</span>
+        <span className="font-mono text-xs font-bold uppercase tracking-[0.12em] text-muted-foreground">{label}</span>
+        <span className="mt-1 font-mono text-sm text-muted-foreground sm:hidden"><span className="font-bold text-secondary">{made}</span> / {attempted}</span>
       </div>
       <div className="sm:my-1">
         <CircularGauge value={value} />
       </div>
-      <span className="hidden font-mono text-[11px] uppercase tracking-wide text-muted-foreground sm:block">
+      <span className="hidden font-mono text-sm uppercase tracking-wide text-muted-foreground sm:block">
         <span className="font-bold text-secondary">{made}</span> / {attempted}
       </span>
     </div>
