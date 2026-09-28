@@ -113,6 +113,24 @@ function StatItem({ icon: Icon, label, value }: {
   );
 }
 
+function SeasonStatItem({ icon: Icon, label, value, detail }: {
+  icon: typeof Target;
+  label: string;
+  value: string | number;
+  detail?: string;
+}) {
+  return (
+    <div className="flex min-w-0 items-center gap-2 bg-card/70 px-3 py-3 sm:px-4">
+      <Icon className="h-4 w-4 shrink-0 text-primary/75" strokeWidth={1.8} aria-hidden="true" />
+      <div className="min-w-0">
+        <span className="block font-mono text-[9px] uppercase leading-tight tracking-[0.1em] text-muted-foreground sm:text-[10px]">{label}</span>
+        <span className="block font-display text-xl leading-none tabular-nums text-foreground">{value}</span>
+        {detail && <span className="block font-mono text-[9px] leading-tight text-muted-foreground">{detail}</span>}
+      </div>
+    </div>
+  );
+}
+
 function SeasonTotals({ season, selectedPlayerId, playerName, scopeLabel }: {
   season: SeasonGroup;
   selectedPlayerId: string;
@@ -141,36 +159,42 @@ function SeasonTotals({ season, selectedPlayerId, playerName, scopeLabel }: {
       </p>
       {totals.length === 0 ? (
         <p className="mt-2 text-xs text-muted-foreground">No player stats recorded for these games.</p>
-      ) : totals.map(({ soccer, games, sum }) => (
-        <div key={soccer ? "soccer" : "basketball"} className="mt-2">
-          {totals.length > 1 && (
-            <p className="font-mono text-[10px] uppercase tracking-widest text-primary">{soccer ? "Soccer" : "Basketball"}</p>
-          )}
-          <div className="overflow-x-auto [scrollbar-width:thin] [scrollbar-color:hsl(var(--border))_transparent]">
-            <div className="flex w-max items-center">
-              {soccer ? (
-                <>
-                  <StatItem icon={Goal} label="Goals" value={sum("goals")} />
-                  <StatItem icon={Crosshair} label="Shots" value={sum("shots")} />
-                  <StatItem icon={Hand} label="Saves" value={sum("saves")} />
-                  <StatItem icon={Activity} label="Assists" value={sum("assists")} />
-                  <StatItem icon={Target} label="Goals/game" value={(sum("goals") / games).toFixed(1)} />
-                </>
-              ) : (
-                <>
-                  <StatItem icon={Target} label="Points" value={sum("points")} />
-                  <StatItem icon={CircleDot} label="Rebounds" value={sum("rebounds")} />
-                  <StatItem icon={Activity} label="Assists" value={sum("assists")} />
-                  <StatItem icon={Hand} label="Steals" value={sum("steals")} />
-                  <StatItem icon={Shield} label="Blocks" value={sum("blocks")} />
-                  <StatItem icon={Crosshair} label="3PT" value={`${sum("threeMade")}/${sum("threeAttempted")}`} />
-                  <StatItem icon={Trophy} label="Pts/game" value={(sum("points") / games).toFixed(1)} />
-                </>
-              )}
+      ) : totals.map(({ soccer, games, sum }) => {
+        const fieldGoalsMade = sum("twoMade") + sum("threeMade");
+        const fieldGoalsAttempted = sum("twoAttempted") + sum("threeAttempted");
+        const seasonStats = soccer
+          ? [
+              { icon: Goal, label: "Goals", value: sum("goals") },
+              { icon: Crosshair, label: "Shots", value: sum("shots") },
+              { icon: Hand, label: "Saves", value: sum("saves") },
+              { icon: Activity, label: "Assists", value: sum("assists") },
+              { icon: Target, label: "Goals/game", value: (sum("goals") / games).toFixed(1) },
+            ]
+          : [
+              { icon: Target, label: "Points", value: sum("points") },
+              { icon: CircleDot, label: "Rebounds", value: sum("rebounds") },
+              { icon: Activity, label: "Assists", value: sum("assists") },
+              { icon: Hand, label: "Steals", value: sum("steals") },
+              { icon: Shield, label: "Blocks", value: sum("blocks") },
+              { icon: Crosshair, label: "3PT", value: `${sum("threeMade")}/${sum("threeAttempted")}` },
+              { icon: Trophy, label: "Pts/game", value: (sum("points") / games).toFixed(1) },
+              { icon: CircleDot, label: "Reb/game", value: (sum("rebounds") / games).toFixed(1) },
+              { icon: Activity, label: "Ast/game", value: (sum("assists") / games).toFixed(1) },
+              { icon: Hand, label: "Stl/game", value: (sum("steals") / games).toFixed(1) },
+              { icon: Shield, label: "Blk/game", value: (sum("blocks") / games).toFixed(1) },
+              { icon: Crosshair, label: "Season FG%", value: fieldGoalsAttempted > 0 ? `${((fieldGoalsMade / fieldGoalsAttempted) * 100).toFixed(1)}%` : "—", detail: `${fieldGoalsMade}/${fieldGoalsAttempted} FG` },
+            ];
+        return (
+          <div key={soccer ? "soccer" : "basketball"} className="mt-2">
+            {totals.length > 1 && (
+              <p className="mb-2 font-mono text-[10px] uppercase tracking-widest text-primary">{soccer ? "Soccer" : "Basketball"}</p>
+            )}
+            <div className="grid grid-cols-2 gap-px overflow-hidden rounded-md border border-border/60 bg-border/60 min-[390px]:grid-cols-3 md:grid-cols-3 lg:grid-cols-6">
+              {seasonStats.map((stat) => <SeasonStatItem key={stat.label} {...stat} />)}
             </div>
           </div>
-        </div>
-      ))}
+        );
+      })}
     </div>
   );
 }
