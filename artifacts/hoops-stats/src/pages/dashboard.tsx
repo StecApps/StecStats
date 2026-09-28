@@ -284,7 +284,7 @@ function PlayerDashboard({ playerId, player, isPro, isPremium }: { playerId: num
   const winRate = summary.games > 0 ? (summary.wins / summary.games) * 100 : 0;
 
   return (
-    <div className="space-y-10 animate-in fade-in slide-in-from-bottom-4 duration-500">
+    <div className="space-y-7 md:space-y-9 animate-in fade-in slide-in-from-bottom-4 duration-500">
       {/* JUMBOTRON HERO */}
       <div className="relative overflow-hidden rounded-2xl border border-border/60 bg-card/40 px-4 py-10 md:py-14 text-center">
         <div className="pointer-events-none absolute inset-0 [background:radial-gradient(ellipse_55%_75%_at_50%_25%,hsl(var(--primary)/0.28),transparent_70%)]" />
@@ -455,24 +455,31 @@ function PlayerDashboard({ playerId, player, isPro, isPremium }: { playerId: num
       </div>
 
       {/* HEADLINE STAT PANEL */}
-      <div className="grid grid-cols-2 md:grid-cols-4 rounded-xl border border-border/60 bg-card/40 divide-x divide-border/60 overflow-hidden">
-        <HeadlineStat label="Points / GM" value={summary.ppg.toFixed(1)} sub={`${summary.points} total`} />
-        <HeadlineStat label="Games Played" value={summary.games} sub={`${summary.wins}W · ${summary.losses}L`} />
-        <HeadlineStat label="Win Record" value={`${summary.wins}-${summary.losses}`} sub={`${winRate.toFixed(0)}% win rate`} className="border-t md:border-t-0 border-border/60" />
-        <HeadlineStat label="Rebounds / GM" value={summary.rpg.toFixed(1)} sub={`${summary.rebounds} total`} className="border-t md:border-t-0 border-border/60" />
-      </div>
+      <section aria-label="Player headline stats" className="relative overflow-hidden rounded-xl border border-primary/25 bg-card/80">
+        <div aria-hidden="true" className="pointer-events-none absolute -right-12 -top-24 h-56 w-56 rounded-full border border-primary/10 md:h-72 md:w-72" />
+        <div className="relative flex items-center justify-between border-b border-border/70 bg-primary/5 px-4 py-2 sm:px-6">
+          <span className="font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-primary">The stat line</span>
+          <span className="font-mono text-[9px] uppercase tracking-[0.15em] text-muted-foreground">{summary.seasonScope === "career" ? "Career" : "Current season"} / at a glance</span>
+        </div>
+        <div className="relative grid grid-cols-2 md:grid-cols-4">
+          <HeadlineStat label="Points / GM" value={summary.ppg.toFixed(1)} sub={`${summary.points} total`} featured />
+          <HeadlineStat label="Games Played" value={summary.games} sub={`${summary.wins}W · ${summary.losses}L`} />
+          <HeadlineStat label="Win Record" value={`${summary.wins}-${summary.losses}`} sub={`${winRate.toFixed(0)}% win rate`} className="border-t border-border/60 md:border-t-0" />
+          <HeadlineStat label="Rebounds / GM" value={summary.rpg.toFixed(1)} sub={`${summary.rebounds} total`} className="border-t border-border/60 md:border-t-0" />
+        </div>
+      </section>
 
       {/* SHOOTING EFFICIENCY (Pro-only) */}
       <div>
         <SectionHeader title="Shooting Efficiency" />
         {isPro ? (
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div className="overflow-hidden rounded-xl border border-border/70 bg-card/50 sm:grid sm:grid-cols-3 sm:gap-3 sm:overflow-visible sm:border-0 sm:bg-transparent">
             <GaugeCard label="Field Goal" value={summary.fgPct ?? 0} made={summary.twoMade + summary.threeMade} attempted={summary.twoAttempted + summary.threeAttempted} />
             <GaugeCard label="3-Point" value={summary.threePct ?? 0} made={summary.threeMade} attempted={summary.threeAttempted} />
             <GaugeCard label="Free Throw" value={summary.ftPct ?? 0} made={summary.ftMade} attempted={summary.ftAttempted} />
           </div>
         ) : (
-          <Card className="border-dashed border-2 border-muted bg-transparent">
+          <Card className="border-dashed border-primary/30 bg-card/40">
             <CardContent className="flex flex-col items-center justify-center py-10 text-center gap-3">
               <div className="w-12 h-12 rounded-full bg-primary/10 flex items-center justify-center">
                 <Lock className="w-6 h-6 text-primary" />
@@ -492,7 +499,7 @@ function PlayerDashboard({ playerId, player, isPro, isPremium }: { playerId: num
       {/* PLAYMAKING & DEFENSE */}
       <div>
         <SectionHeader title="Playmaking & Defense" />
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+        <div className="grid grid-cols-2 overflow-hidden rounded-xl border border-border/70 bg-card/50 md:grid-cols-4">
           <StatBox label="Assists / GM" value={summary.apg.toFixed(1)} sub={`${summary.assists} total`} />
           <StatBox label="Steals / GM" value={summary.spg.toFixed(1)} sub={`${summary.steals} total`} />
           <StatBox label="Blocks / GM" value={summary.bpg.toFixed(1)} sub={`${summary.blocks} total`} />
@@ -641,48 +648,51 @@ function PlayerChip({ playerId, name, active, onClick, onDelete }: { playerId: n
 
 function SectionHeader({ title }: { title: string }) {
   return (
-    <div className="mb-4 flex items-center gap-3">
-      <h2 className="text-xl md:text-2xl font-display font-bold uppercase tracking-wide text-foreground whitespace-nowrap">{title}</h2>
-      <div className="h-px flex-1 bg-gradient-to-r from-primary/70 via-primary/20 to-transparent" />
+    <div className="mb-3 flex items-end gap-3 sm:mb-4">
+      <span aria-hidden="true" className="mb-1 h-5 w-1 shrink-0 rounded-sm bg-primary" />
+      <h2 className="font-display text-[1.65rem] font-bold uppercase leading-none tracking-wide text-secondary sm:text-3xl">{title}</h2>
+      <div aria-hidden="true" className="mb-1.5 h-px flex-1 bg-primary/35" />
     </div>
   );
 }
 
-function HeadlineStat({ label, value, sub, className }: { label: string, value: string | number, sub?: string, className?: string }) {
+function HeadlineStat({ label, value, sub, featured = false, className }: { label: string, value: string | number, sub?: string, featured?: boolean, className?: string }) {
   return (
-    <div className={`px-4 py-5 text-center ${className ?? ""}`}>
-      <div className="text-[0.6rem] md:text-xs font-bold text-muted-foreground font-display uppercase tracking-[0.2em]">{label}</div>
-      <div className="mt-1 text-3xl md:text-4xl font-display font-bold leading-none text-primary">{value}</div>
-      {sub && <div className="mt-1 text-[0.65rem] font-mono uppercase tracking-wide text-muted-foreground">{sub}</div>}
+    <div className={`relative min-w-0 overflow-hidden border-r border-border/60 px-4 py-4 even:border-r-0 md:even:border-r md:last:border-r-0 md:px-6 md:py-6 ${featured ? "bg-primary/10" : ""} ${className ?? ""}`}>
+      {featured && <div aria-hidden="true" className="absolute inset-y-0 left-0 w-1 bg-primary" />}
+      <div className={`font-mono text-[9px] font-bold uppercase leading-tight tracking-[0.12em] sm:text-[10px] sm:tracking-[0.17em] ${featured ? "text-primary" : "text-muted-foreground"}`}>{label}</div>
+      <div className={`mt-2 font-display text-[2.7rem] font-semibold leading-[0.8] tracking-tight tabular-nums sm:text-5xl lg:text-[3.5rem] ${featured ? "text-primary" : "text-secondary"}`} data-testid={`text-dashboard-${label.toLowerCase().replace(/[^a-z]+/g, "-")}`}>{value}</div>
+      {sub && <div className="mt-2 font-mono text-[9px] uppercase tracking-[0.08em] text-muted-foreground sm:text-[10px]">{sub}</div>}
     </div>
   );
 }
 
 function StatBox({ label, value, sub }: { label: string, value: string | number, sub?: string }) {
   return (
-    <Card className="border-border/60 bg-card/40 overflow-hidden">
-      <div className="bg-muted/60 px-4 py-1.5 border-b border-border/60">
-        <span className="text-[0.65rem] font-bold text-muted-foreground font-display uppercase tracking-[0.2em]">{label}</span>
+    <div className="relative min-w-0 border-r border-border/60 px-4 py-4 even:border-r-0 md:even:border-r md:last:border-r-0 md:px-5 md:py-5 [&:nth-child(-n+2)]:border-b [&:nth-child(-n+2)]:border-border/60 md:[&:nth-child(-n+2)]:border-b-0">
+      <span className="font-mono text-[9px] font-bold uppercase leading-tight tracking-[0.11em] text-muted-foreground sm:text-[10px] sm:tracking-[0.16em]">{label}</span>
+      <div className="mt-2 flex items-baseline gap-2">
+        <span className="font-display text-[2.5rem] font-semibold leading-[0.85] tabular-nums text-secondary sm:text-5xl" data-testid={`text-dashboard-${label.toLowerCase().replace(/[^a-z]+/g, "-")}`}>{value}</span>
+        <span aria-hidden="true" className="h-1 w-1 rounded-full bg-primary" />
       </div>
-      <CardContent className="p-4 flex items-end justify-between gap-2">
-        <span className="text-3xl font-display font-bold leading-none text-foreground">{value}</span>
-        {sub && <span className="text-[0.65rem] font-mono uppercase tracking-wide text-muted-foreground pb-0.5">{sub}</span>}
-      </CardContent>
-    </Card>
+      {sub && <span className="mt-2 block font-mono text-[9px] uppercase tracking-wide text-muted-foreground sm:text-[10px]">{sub}</span>}
+    </div>
   );
 }
 
-function CircularGauge({ value, size = 132, stroke = 11 }: { value: number, size?: number, stroke?: number }) {
+function CircularGauge({ value }: { value: number }) {
   const pctVal = Math.max(0, Math.min(1, value));
+  const size = 100;
+  const stroke = 8;
   const radius = (size - stroke) / 2;
   const circumference = 2 * Math.PI * radius;
   const offset = circumference * (1 - pctVal);
   return (
-    <div className="relative" style={{ width: size, height: size }}>
-      <svg width={size} height={size} className="-rotate-90">
+    <div className="relative h-[76px] w-[76px] shrink-0 sm:h-[112px] sm:w-[112px]" role="img" aria-label={`${(pctVal * 100).toFixed(1)} percent`}>
+      <svg viewBox={`0 0 ${size} ${size}`} className="h-full w-full -rotate-90" aria-hidden="true">
         <circle
           cx={size / 2} cy={size / 2} r={radius}
-          fill="none" stroke="hsl(var(--muted))" strokeWidth={stroke}
+          fill="none" stroke="hsl(var(--border))" strokeWidth={stroke}
         />
         <circle
           cx={size / 2} cy={size / 2} r={radius}
@@ -690,12 +700,11 @@ function CircularGauge({ value, size = 132, stroke = 11 }: { value: number, size
           strokeLinecap="round"
           strokeDasharray={circumference}
           strokeDashoffset={offset}
-          style={{ transition: "stroke-dashoffset 700ms ease-out", filter: "drop-shadow(0 0 6px hsl(var(--primary) / 0.5))" }}
         />
       </svg>
       <div className="absolute inset-0 flex flex-col items-center justify-center">
-        <span className="text-3xl font-display font-bold leading-none text-foreground">{(pctVal * 100).toFixed(1)}</span>
-        <span className="text-[0.6rem] font-bold text-muted-foreground uppercase tracking-widest">Percent</span>
+        <span className="font-display text-[1.55rem] font-semibold leading-none tabular-nums text-secondary sm:text-[2.15rem]">{(pctVal * 100).toFixed(1)}</span>
+        <span className="font-mono text-[7px] font-bold uppercase tracking-[0.09em] text-muted-foreground sm:text-[8px]">Percent</span>
       </div>
     </div>
   );
@@ -703,15 +712,18 @@ function CircularGauge({ value, size = 132, stroke = 11 }: { value: number, size
 
 function GaugeCard({ label, value, made, attempted }: { label: string, value: number, made: number, attempted: number }) {
   return (
-    <Card className="border-border/60 bg-card/40 overflow-hidden">
-      <CardContent className="flex flex-col items-center gap-3 p-6">
-        <span className="text-xs font-bold text-muted-foreground font-display uppercase tracking-[0.2em]">{label}</span>
+    <div className="flex min-w-0 items-center justify-between gap-3 border-b border-border/60 px-5 py-3 last:border-b-0 sm:relative sm:flex-col sm:items-center sm:justify-center sm:gap-2 sm:rounded-xl sm:border sm:border-border/70 sm:bg-card/50 sm:px-4 sm:py-5">
+      <div className="flex min-w-0 flex-col sm:items-center">
+        <span className="font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-muted-foreground">{label}</span>
+        <span className="mt-1 font-mono text-[10px] text-muted-foreground sm:hidden"><span className="font-bold text-secondary">{made}</span> / {attempted}</span>
+      </div>
+      <div className="sm:my-1">
         <CircularGauge value={value} />
-        <span className="font-mono text-sm text-muted-foreground">
-          <span className="text-foreground font-bold">{made}</span> / {attempted}
-        </span>
-      </CardContent>
-    </Card>
+      </div>
+      <span className="hidden font-mono text-[11px] uppercase tracking-wide text-muted-foreground sm:block">
+        <span className="font-bold text-secondary">{made}</span> / {attempted}
+      </span>
+    </div>
   );
 }
 
