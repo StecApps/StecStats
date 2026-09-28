@@ -33,7 +33,6 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import { Loader2, Plus, ArrowLeft, Minus, UserPlus, Check, X, CalendarDays, Video, Circle, Square, Play, Pause, Radio, Copy, Users, ZoomIn, ZoomOut, Aperture, Mic, MicOff, Sparkles, Download, Share2, Crosshair, Home, BarChart2, Music, Youtube } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter } from "@/components/ui/dialog";
-import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { useToast } from "@/hooks/use-toast";
 import { format } from "date-fns";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -3929,20 +3928,10 @@ export default function RecordGame() {
             </div>
           )}
 
-          {/* Saved-game tabbed view: Video tab (stream-token player) + Highlights tab */}
+          {/* Saved-game video, Film Room, and reels in one scrollable view */}
           {isEditing && existingVideoObjectPath && !recordedPreviewUrl && (
-            <Tabs defaultValue="video">
-              <TabsList>
-                <TabsTrigger value="video" className="gap-1.5">
-                  <Video className="w-4 h-4" /> Video
-                </TabsTrigger>
-                <TabsTrigger value="highlights" className="gap-1.5">
-                  <Sparkles className="w-4 h-4" /> Highlights
-                </TabsTrigger>
-              </TabsList>
-
-              {/* ── Video tab ─────────────────────────────────────────────── */}
-              <TabsContent value="video" className="space-y-3 mt-4">
+            <div className="space-y-5">
+              <div className="space-y-3">
                 {streamProxySkipped && (
                   <p className="rounded-md bg-blue-500/10 text-blue-400 px-3 py-2 text-sm">
                     This recording is too long for the iOS app to optimize — it plays natively here in your browser.
@@ -4026,93 +4015,9 @@ export default function RecordGame() {
                   videoHalf2StartMs={gameToEdit?.videoHalf2StartMs ?? null}
                   videoHalftimeGapMs={gameToEdit?.videoHalftimeGapMs ?? null}
                 />
-                <div className="max-w-md space-y-1">
-                  <Label className="text-xs text-muted-foreground">
-                    Video offset <span className="font-normal">(seconds to skip at start of recording clock)</span>
-                  </Label>
-                  <div className="flex items-center gap-2">
-                    <input
-                      type="number"
-                      min={0}
-                      step={1}
-                      value={videoOffsetMs > 0 ? Math.round(videoOffsetMs / 1000) : ""}
-                      placeholder="0"
-                      onChange={e => {
-                        const secs = parseInt(e.target.value, 10);
-                        setVideoOffsetMs(isNaN(secs) || secs <= 0 ? 0 : secs * 1000);
-                      }}
-                      className="w-28 h-8 rounded-md border border-input bg-background px-3 text-sm focus:outline-none focus:ring-1 focus:ring-ring"
-                    />
-                    <span className="text-xs text-muted-foreground">sec — use this when the video covers only part of the game</span>
-                  </div>
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <Button variant="outline" onClick={startRecording}>
-                    <Circle className="w-4 h-4 mr-2 text-red-500" /> Record New Video
-                  </Button>
-                  <Button variant="ghost" className="text-destructive hover:text-destructive" onClick={discardVideo}>
-                    <X className="w-4 h-4 mr-2" /> Discard Video
-                  </Button>
-                </div>
-                {gameId && (
-                  <div className="pt-1 space-y-1">
-                    <div className="flex items-center gap-3 flex-wrap">
-                      <p className="text-xs text-muted-foreground">
-                        Video not playing correctly?{" "}
-                        <button
-                          type="button"
-                          className="underline text-primary disabled:opacity-50"
-                          onClick={() => handleRepairVideo()}
-                          disabled={isRepairing}
-                        >
-                          {isRepairing ? "Repairing… (may take a few minutes)" : "Repair video"}
-                        </button>
-                      </p>
-                      <div className="flex rounded-md border border-border overflow-hidden text-xs font-medium">
-                        <button
-                          type="button"
-                          className={`px-2 py-0.5 ${repairQuality === "original" ? "bg-primary text-primary-foreground" : "text-muted-foreground"}`}
-                          onClick={() => setRepairQuality("original")}
-                        >
-                          Original quality
-                        </button>
-                        <button
-                          type="button"
-                          className={`px-2 py-0.5 ${repairQuality === "720p" ? "bg-primary text-primary-foreground" : "text-muted-foreground"}`}
-                          onClick={() => setRepairQuality("720p")}
-                        >
-                          720p
-                        </button>
-                      </div>
-                    </div>
-                    <details className="text-xs text-muted-foreground">
-                      <summary className="cursor-pointer select-none">Re-repair from original source</summary>
-                      <div className="mt-1 flex gap-2 items-center">
-                        <input
-                          type="text"
-                          value={repairSourcePath}
-                          onChange={e => setRepairSourcePath(e.target.value)}
-                          placeholder="/objects/uploads/1/original-uuid"
-                          className="flex-1 border border-border rounded px-2 py-0.5 bg-background text-xs font-mono"
-                        />
-                        <button
-                          type="button"
-                          className="underline text-primary disabled:opacity-50 whitespace-nowrap"
-                          disabled={isRepairing || !repairSourcePath.startsWith("/objects/")}
-                          onClick={() => handleRepairVideo(repairSourcePath)}
-                        >
-                          Re-repair
-                        </button>
-                      </div>
-                    </details>
-                    {repairError && <p className="text-xs text-destructive">{repairError}</p>}
-                  </div>
-                )}
-                <p className="text-xs text-muted-foreground">Keep this video to save it with the game, or discard it to save your stats only.</p>
-              </TabsContent>
+              </div>
 
-              {/* ── Highlights tab ────────────────────────────────────────── */}
-              <TabsContent value="highlights" className="space-y-3 mt-4">
+              <section aria-label="Game reels" className="space-y-3 border-t border-border/60 pt-5">
                 <div className="max-w-md rounded-lg border border-primary/30 bg-primary/5 p-4 space-y-3">
                   <div className="flex items-center gap-2">
                     <Sparkles className="w-5 h-5 text-primary" />
@@ -4422,8 +4327,93 @@ export default function RecordGame() {
                     )}
                   </div>
                 )}
-              </TabsContent>
-            </Tabs>
+              </section>
+              <div className="space-y-3 border-t border-border/60 pt-5">
+                <div className="max-w-md space-y-1">
+                  <Label className="text-xs text-muted-foreground">
+                    Video offset <span className="font-normal">(seconds to skip at start of recording clock)</span>
+                  </Label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="number"
+                      min={0}
+                      step={1}
+                      value={videoOffsetMs > 0 ? Math.round(videoOffsetMs / 1000) : ""}
+                      placeholder="0"
+                      onChange={e => {
+                        const secs = parseInt(e.target.value, 10);
+                        setVideoOffsetMs(isNaN(secs) || secs <= 0 ? 0 : secs * 1000);
+                      }}
+                      className="w-28 h-8 rounded-md border border-input bg-background px-3 text-sm focus:outline-none focus:ring-1 focus:ring-ring"
+                    />
+                    <span className="text-xs text-muted-foreground">sec — use this when the video covers only part of the game</span>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button variant="outline" onClick={startRecording}>
+                    <Circle className="w-4 h-4 mr-2 text-red-500" /> Record New Video
+                  </Button>
+                  <Button variant="ghost" className="text-destructive hover:text-destructive" onClick={discardVideo}>
+                    <X className="w-4 h-4 mr-2" /> Discard Video
+                  </Button>
+                </div>
+                {gameId && (
+                  <div className="pt-1 space-y-1">
+                    <div className="flex items-center gap-3 flex-wrap">
+                      <p className="text-xs text-muted-foreground">
+                        Video not playing correctly?{" "}
+                        <button
+                          type="button"
+                          className="underline text-primary disabled:opacity-50"
+                          onClick={() => handleRepairVideo()}
+                          disabled={isRepairing}
+                        >
+                          {isRepairing ? "Repairing… (may take a few minutes)" : "Repair video"}
+                        </button>
+                      </p>
+                      <div className="flex rounded-md border border-border overflow-hidden text-xs font-medium">
+                        <button
+                          type="button"
+                          className={`px-2 py-0.5 ${repairQuality === "original" ? "bg-primary text-primary-foreground" : "text-muted-foreground"}`}
+                          onClick={() => setRepairQuality("original")}
+                        >
+                          Original quality
+                        </button>
+                        <button
+                          type="button"
+                          className={`px-2 py-0.5 ${repairQuality === "720p" ? "bg-primary text-primary-foreground" : "text-muted-foreground"}`}
+                          onClick={() => setRepairQuality("720p")}
+                        >
+                          720p
+                        </button>
+                      </div>
+                    </div>
+                    <details className="text-xs text-muted-foreground">
+                      <summary className="cursor-pointer select-none">Re-repair from original source</summary>
+                      <div className="mt-1 flex gap-2 items-center">
+                        <input
+                          type="text"
+                          value={repairSourcePath}
+                          onChange={e => setRepairSourcePath(e.target.value)}
+                          placeholder="/objects/uploads/1/original-uuid"
+                          className="flex-1 border border-border rounded px-2 py-0.5 bg-background text-xs font-mono"
+                        />
+                        <button
+                          type="button"
+                          className="underline text-primary disabled:opacity-50 whitespace-nowrap"
+                          disabled={isRepairing || !repairSourcePath.startsWith("/objects/")}
+                          onClick={() => handleRepairVideo(repairSourcePath)}
+                        >
+                          Re-repair
+                        </button>
+                      </div>
+                    </details>
+                    {repairError && <p className="text-xs text-destructive">{repairError}</p>}
+                  </div>
+                )}
+                <p className="text-xs text-muted-foreground">Keep this video to save it with the game, or discard it to save your stats only.</p>
+              </div>
+            </div>
           )}
         </CardContent>
       </Card>
