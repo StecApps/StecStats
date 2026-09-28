@@ -1,5 +1,5 @@
 import { Link, useLocation } from "wouter";
-import { Trophy, FileUp, Activity, LogOut, Crown, CreditCard, Sparkles, Zap } from "lucide-react";
+import { Trophy, FileUp, Activity, LogOut, Crown, CreditCard, Sparkles, Zap, List } from "lucide-react";
 import { useUser, useClerk } from "@clerk/react";
 import { useGetBillingStatus, useGetMe } from "@workspace/api-client-react";
 import { Badge } from "@/components/ui/badge";
@@ -66,11 +66,13 @@ export default function Layout({ children }: { children: React.ReactNode }) {
 
   const navItems = [
     { href: "/dashboard", label: "Dashboard", icon: Trophy },
+    { href: "/games", label: "Games", icon: List },
     { href: "/record", label: "Record Game", icon: Activity },
     { href: "/import", label: "Import", icon: FileUp },
     { href: "/billing", label: "Billing", icon: CreditCard },
     { href: "/pricing", label: "Pricing", icon: Sparkles },
   ];
+  const mobileNavItems = navItems.filter(item => item.href !== "/pricing");
 
   return (
     <div className="min-h-[100dvh] flex flex-col w-full">
@@ -126,7 +128,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
       {/* Mobile bottom nav */}
       <div className="md:hidden fixed bottom-0 left-0 right-0 border-t border-border bg-background z-50" style={{ paddingBottom: "env(safe-area-inset-bottom)" }}>
         <nav className="flex h-16 items-center justify-around px-2">
-          {navItems.map((item) => {
+          {mobileNavItems.map((item) => {
             const isActive = location === item.href;
             return (
               <Link
@@ -138,7 +140,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                 )}
               >
                 <item.icon className="w-5 h-5" />
-                <span className="text-[10px] font-medium">{item.label}</span>
+                <span className="text-[10px] font-medium">{item.href === "/record" ? "Record" : item.label}</span>
               </Link>
             );
           })}

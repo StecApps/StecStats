@@ -21,6 +21,7 @@ import MarketLab from "@/pages/market-lab";
 import Pricing, { PENDING_CHECKOUT_KEY, FAILED_CHECKOUT_KEY, encodeCheckoutIntent, decodeCheckoutIntent } from "@/pages/pricing";
 import Onboarding from "@/pages/onboarding";
 import Dashboard from "@/pages/dashboard";
+import Games from "@/pages/games";
 import RecordGame from "@/pages/record";
 import ImportData from "@/pages/import";
 import Billing from "@/pages/billing";
@@ -615,6 +616,7 @@ function ProtectedApp() {
           <OnboardingGate>
             <Switch>
               <Route path="/dashboard" component={Dashboard} />
+              <Route path="/games" component={Games} />
               <Route path="/onboarding" component={Onboarding} />
               <Route path="/record" component={RecordGame} />
               <Route path="/record/:id" component={RecordGame} />

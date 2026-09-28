@@ -128,10 +128,13 @@ export default function Dashboard() {
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
         <div>
           <h1 className="text-4xl font-display font-bold uppercase tracking-tight text-secondary">Dashboard</h1>
-          <p className="text-muted-foreground">Select a player to view career and game-by-game stats.</p>
+          <p className="text-muted-foreground">Select a player to view their career stats. Find every matchup in Games.</p>
         </div>
         
         <div className="flex gap-2">
+          <Button variant="outline" asChild className="font-display text-lg uppercase tracking-wide">
+            <Link href="/games"><Trophy className="w-4 h-4 mr-2" /> All Games</Link>
+          </Button>
           <ManageTeamsDialog
             trigger={<Button variant="outline" className="font-display text-lg uppercase tracking-wide"><ListTree className="w-4 h-4 mr-2" /> Manage Teams</Button>}
           />
@@ -210,23 +213,12 @@ function PlayerDashboard({ playerId, player, isPro, isPremium }: { playerId: num
     query: { enabled: !!playerId, queryKey: getGetPlayerSummaryQueryKey(playerId) }
   });
 
-  const { data: teams, isLoading: teamsLoading } = useListPlayerTeamGroups(playerId, {
-    query: { enabled: !!playerId, queryKey: getListPlayerTeamGroupsQueryKey(playerId) }
-  });
-
   const updatePlayer = useUpdatePlayer();
   const deletePlayer = useDeletePlayer();
   const [isEditOpen, setIsEditOpen] = useState(false);
   const [editName, setEditName] = useState(player?.name || "");
   const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
   const photoInputRef = useRef<HTMLInputElement>(null);
-  const [selectedTeamIds, setSelectedTeamIds] = useState<number[]>([]);
-  const toggleTeamSelection = useCallback((teamId: number) => {
-    setSelectedTeamIds(prev =>
-      prev.includes(teamId) ? prev.filter(id => id !== teamId) : [...prev, teamId]
-    );
-  }, []);
-
   const photoStale = isPhotoStale(player?.photoUpdatedAt);
 
   const handleUpdate = async () => {
@@ -279,7 +271,7 @@ function PlayerDashboard({ playerId, player, isPro, isPremium }: { playerId: num
     }
   };
 
-  if (summaryLoading || teamsLoading) {
+  if (summaryLoading) {
     return (
       <div className="flex-1 flex items-center justify-center py-12">
         <Loader2 className="w-8 h-8 animate-spin text-primary" />
@@ -505,62 +497,64 @@ function PlayerDashboard({ playerId, player, isPro, isPremium }: { playerId: num
         </div>
       </div>
       
-      <div className="mt-8">
-        <div className="flex justify-between items-center mb-4 border-b-2 border-secondary/10 pb-2">
-          <div>
-            <h2 className="text-2xl font-display font-bold uppercase text-secondary">Teams & Seasons</h2>
-            {summary.seasonScope === "current" && (
-              <p className="text-xs text-muted-foreground mt-1">
-                Showing current season only.{" "}
-                <Link href="/billing" className="text-primary underline">Upgrade to Pro</Link> for full career history.
-              </p>
-            )}
-          </div>
-          <ManageTeamsDialog
-            trigger={<Button variant="outline" size="sm"><ListTree className="w-4 h-4 mr-2" /> Manage Teams</Button>}
-          />
+    </div>
+  );
+}
+
+/** Detailed per-player team tables, editing and season reels live on Games now. */
+export function PlayerTeamDetails() {
+  const { data: players } = useListPlayers();
+  const { data: billingStatus } = useGetBillingStatus();
+  const isPro = billingStatus?.plan === "pro" || billingStatus?.plan === "premium";
+  const [selectedPlayerId, setSelectedPlayerId] = useState<number | null>(null);
+  const playerId = players?.some(p => p.id === selectedPlayerId)
+    ? selectedPlayerId!
+    : players?.[0]?.id;
+  const { data: teams, isLoading } = useListPlayerTeamGroups(playerId ?? 0, {
+    query: { enabled: !!playerId, queryKey: getListPlayerTeamGroupsQueryKey(playerId ?? 0) }
+  });
+  const [selectedTeamIds, setSelectedTeamIds] = useState<number[]>([]);
+  const toggleTeamSelection = useCallback((teamId: number) => {
+    setSelectedTeamIds(prev =>
+      prev.includes(teamId) ? prev.filter(id => id !== teamId) : [...prev, teamId]
+    );
+  }, []);
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-2xl font-display font-bold uppercase text-secondary">Player & Team Details</h2>
+          <p className="text-sm text-muted-foreground">Per-game shooting stats, editing, merging and season reels.</p>
         </div>
-        
-        {!teams || teams.length === 0 ? (
-          <Card className="border-dashed border-2 border-muted bg-transparent">
-            <CardContent className="flex flex-col items-center justify-center py-12">
-              <Trophy className="w-8 h-8 text-muted-foreground mb-4" />
-              <h3 className="text-xl font-display font-bold uppercase mb-2">No Teams Yet</h3>
-              <p className="text-muted-foreground mb-4">Create a team, then record a game to see it here.</p>
-              <div className="flex gap-2">
-                <ManageTeamsDialog trigger={<Button variant="outline">Create Team</Button>} />
-                <Button asChild>
-                  <Link href="/record">Record Game</Link>
-                </Button>
-              </div>
-            </CardContent>
-          </Card>
-        ) : (
-          <>
-            {selectedTeamIds.length > 0 && (
-              <CombinedSeasonsSummary
-                selectedTeamIds={selectedTeamIds}
-                playerId={playerId}
-                allTeams={teams}
-                onClear={() => setSelectedTeamIds([])}
-                isPro={isPro}
-              />
-            )}
-            <Accordion type="multiple" className="space-y-4">
-              {teams.map(team => (
-                <TeamGamesAccordionItem
-                  key={team.teamId}
-                  team={team}
-                  playerId={playerId}
-                  isPro={isPro}
-                  selected={selectedTeamIds.includes(team.teamId)}
-                  onToggleSelect={() => toggleTeamSelection(team.teamId)}
-                />
-              ))}
-            </Accordion>
-          </>
-        )}
+        <ManageTeamsDialog trigger={<Button variant="outline" size="sm"><ListTree className="w-4 h-4 mr-2" /> Manage Teams</Button>} />
       </div>
+      {!!players?.length && (
+        <div className="flex gap-2 overflow-x-auto pb-1">
+          {players.map(p => (
+            <Button key={p.id} size="sm" variant={playerId === p.id ? "default" : "outline"}
+              onClick={() => { setSelectedPlayerId(p.id); setSelectedTeamIds([]); }}>
+              {p.name}
+            </Button>
+          ))}
+        </div>
+      )}
+      {isLoading ? <Loader2 className="w-6 h-6 animate-spin text-primary" />
+        : !playerId ? <p className="text-muted-foreground">Add a player to see their detailed stats.</p>
+        : !teams?.length ? <p className="text-muted-foreground">No teams with games for this player yet.</p>
+        : <>
+          {selectedTeamIds.length > 0 && (
+            <CombinedSeasonsSummary selectedTeamIds={selectedTeamIds} playerId={playerId}
+              allTeams={teams} onClear={() => setSelectedTeamIds([])} isPro={isPro} />
+          )}
+          <Accordion type="multiple" className="space-y-4">
+            {teams.map(team => (
+              <TeamGamesAccordionItem key={team.teamId} team={team} playerId={playerId}
+                isPro={isPro} selected={selectedTeamIds.includes(team.teamId)}
+                onToggleSelect={() => toggleTeamSelection(team.teamId)} />
+            ))}
+          </Accordion>
+        </>}
     </div>
   );
 }
