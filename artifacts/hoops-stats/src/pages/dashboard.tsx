@@ -292,6 +292,16 @@ function PlayerDashboard({ playerId, player, isPro, isPremium }: { playerId: num
           <p className="flex items-center gap-2 text-[0.65rem] md:text-xs font-bold uppercase tracking-[0.35em] text-primary">
             <Zap className="w-3.5 h-3.5 fill-primary" /> Live Player Stats <Zap className="w-3.5 h-3.5 fill-primary" />
           </p>
+          {isPremium && (
+            <input
+              ref={photoInputRef}
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={handlePhotoFileSelected}
+              aria-label="Upload player photo"
+            />
+          )}
           {/* Player tracking photo avatar — tappable for Premium users */}
           {isPremium ? (
             player?.photoObjectPath ? (
@@ -299,13 +309,13 @@ function PlayerDashboard({ playerId, player, isPro, isPremium }: { playerId: num
                 type="button"
                 onClick={() => photoInputRef.current?.click()}
                 disabled={isUploadingPhoto}
-                className="mt-4 relative group focus:outline-none"
+                className="mt-5 relative group focus:outline-none"
                 title={photoStale ? "Photo over 6 months old — tap to update" : "Tap to update photo"}
               >
                 <img
                   src={playerPhotoSrc(player.photoObjectPath)}
                   alt={player.name}
-                  className="w-24 h-24 rounded-full object-cover border-4 border-primary/40 shadow-lg"
+                  className="h-36 w-36 rounded-full border-[5px] border-primary object-cover ring-[6px] ring-primary/15 shadow-[0_0_36px_hsl(var(--primary)/0.45)] sm:h-40 sm:w-40"
                 />
                 <div className="absolute inset-0 rounded-full bg-black/55 opacity-0 group-hover:opacity-100 group-focus:opacity-100 flex items-center justify-center transition-opacity">
                   {isUploadingPhoto
@@ -323,7 +333,7 @@ function PlayerDashboard({ playerId, player, isPro, isPremium }: { playerId: num
                 type="button"
                 onClick={() => photoInputRef.current?.click()}
                 disabled={isUploadingPhoto}
-                className="mt-4 w-24 h-24 rounded-full border-2 border-dashed border-primary/50 bg-primary/5 flex flex-col items-center justify-center gap-1 hover:bg-primary/10 focus:outline-none focus:ring-2 focus:ring-primary/40 transition-colors"
+                className="mt-5 flex h-36 w-36 flex-col items-center justify-center gap-1 rounded-full border-[5px] border-dashed border-primary/60 bg-primary/10 shadow-[0_0_36px_hsl(var(--primary)/0.25)] transition-colors hover:bg-primary/20 focus:outline-none focus:ring-2 focus:ring-primary sm:h-40 sm:w-40"
                 title="Add a tracking photo for automatic player follow"
               >
                 {isUploadingPhoto
@@ -333,11 +343,11 @@ function PlayerDashboard({ playerId, player, isPro, isPremium }: { playerId: num
               </button>
             )
           ) : player?.photoObjectPath ? (
-            <div className="mt-4 relative">
+            <div className="mt-5 relative">
               <img
                 src={playerPhotoSrc(player.photoObjectPath)}
                 alt={player.name}
-                className="w-24 h-24 rounded-full object-cover border-4 border-primary/40 shadow-lg"
+                className="h-36 w-36 rounded-full border-[5px] border-primary object-cover ring-[6px] ring-primary/15 shadow-[0_0_36px_hsl(var(--primary)/0.45)] sm:h-40 sm:w-40"
               />
             </div>
           ) : null}
@@ -387,13 +397,6 @@ function PlayerDashboard({ playerId, player, isPro, isPremium }: { playerId: num
                           </div>
                         )}
                         <div className="flex flex-col gap-2">
-                          <input
-                            ref={photoInputRef}
-                            type="file"
-                            accept="image/*"
-                            className="hidden"
-                            onChange={handlePhotoFileSelected}
-                          />
                           <Button
                             type="button"
                             variant="outline"
@@ -595,7 +598,7 @@ function PlayerChip({ playerId, name, active, onClick, onDelete }: { playerId: n
 
   return (
     <div
-      className={`flex items-center rounded border transition-colors whitespace-nowrap font-medium text-sm ${
+      className={`flex shrink-0 items-center rounded border transition-colors whitespace-nowrap font-medium text-sm ${
         active
           ? "bg-primary text-primary-foreground border-primary shadow-[0_0_16px_hsl(var(--primary)/0.4)]"
           : "bg-muted/60 text-muted-foreground border-border/60 hover:bg-muted"
@@ -603,11 +606,11 @@ function PlayerChip({ playerId, name, active, onClick, onDelete }: { playerId: n
     >
       <button
         onClick={onClick}
-        className="flex items-center gap-2 px-4 py-2"
+        className="flex min-w-0 items-center gap-1.5 px-2.5 py-2 sm:gap-2 sm:px-4"
       >
         <span>{name}</span>
         {summary && (
-          <span className={`text-xs px-1.5 py-0.5 rounded font-mono ${active ? "bg-secondary-foreground/20" : "bg-foreground/10"}`}>
+          <span className={`hidden sm:inline-flex text-xs px-1.5 py-0.5 rounded font-mono ${active ? "bg-secondary-foreground/20" : "bg-foreground/10"}`}>
             {summary.games}GP · {summary.ppg.toFixed(1)}PPG
           </span>
         )}
@@ -616,7 +619,7 @@ function PlayerChip({ playerId, name, active, onClick, onDelete }: { playerId: n
       <button
         onClick={handleShareProfile}
         disabled={sharing}
-        className={`pl-1 pr-1.5 py-2 opacity-40 hover:opacity-100 transition-opacity ${active ? "hover:text-primary-foreground" : "hover:text-primary"}`}
+        className={`flex h-10 w-7 items-center justify-center opacity-60 hover:opacity-100 transition-opacity sm:w-auto sm:pl-1 sm:pr-1.5 ${active ? "hover:text-primary-foreground" : "hover:text-primary"}`}
         aria-label={`Share ${name}'s profile`}
         title={`Share ${name}'s stats page`}
       >
@@ -625,7 +628,7 @@ function PlayerChip({ playerId, name, active, onClick, onDelete }: { playerId: n
       {onDelete && (
         <button
           onClick={(e) => { e.stopPropagation(); onDelete(); }}
-          className={`pr-2.5 pl-1 py-2 opacity-50 hover:opacity-100 transition-opacity ${active ? "hover:text-primary-foreground" : "hover:text-destructive"}`}
+          className={`flex h-10 w-7 items-center justify-center opacity-60 hover:opacity-100 transition-opacity sm:w-auto sm:pr-2.5 sm:pl-1 ${active ? "hover:text-primary-foreground" : "hover:text-destructive"}`}
           aria-label={`Remove ${name}`}
           title={`Remove ${name}`}
         >

@@ -62,6 +62,11 @@ function record(games: Game[]) {
 type TeamGroup = { id: number; name: string; sport: string; games: Game[] };
 type SeasonGroup = { year: number; teams: TeamGroup[]; games: Game[] };
 
+function isSoccerGame(sport: string, lines: PlayerGameStatLine[]): boolean {
+  return sport.toLowerCase() === "soccer" ||
+    (sport === "basketball" && lines.some((stat) => (stat.goals ?? 0) > 0 || (stat.saves ?? 0) > 0));
+}
+
 function groupGames(games: Game[], teams: Team[]): SeasonGroup[] {
   const knownTeams = new Map(teams.map((team) => [team.id, team]));
   const seasons = new Map<number, Map<number, TeamGroup>>();
@@ -108,6 +113,68 @@ function StatItem({ icon: Icon, label, value }: {
   );
 }
 
+function SeasonTotals({ season, selectedPlayerId, playerName, scopeLabel }: {
+  season: SeasonGroup;
+  selectedPlayerId: string;
+  playerName: string;
+  scopeLabel: string;
+}) {
+  const totals = [false, true].map((soccer) => {
+    const linesByGame = season.teams
+      .flatMap((team) => team.games.map((game) => {
+        const lines = selectedPlayerId === "all"
+          ? game.stats ?? []
+          : (game.stats ?? []).filter((stat) => stat.playerId === Number(selectedPlayerId));
+        return { lines, soccer: isSoccerGame(team.sport, lines) };
+      }))
+      .filter((entry) => entry.soccer === soccer && entry.lines.length > 0);
+    const sum = (field: keyof PlayerGameStatLine) =>
+      linesByGame.reduce((value, entry) =>
+        value + entry.lines.reduce((gameTotal, line) => gameTotal + (Number(line[field]) || 0), 0), 0);
+    return { soccer, games: linesByGame.length, sum };
+  }).filter((item) => item.games > 0);
+
+  return (
+    <div className="pt-2">
+      <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground">
+        {scopeLabel} · {playerName}
+      </p>
+      {totals.length === 0 ? (
+        <p className="mt-2 text-xs text-muted-foreground">No player stats recorded for these games.</p>
+      ) : totals.map(({ soccer, games, sum }) => (
+        <div key={soccer ? "soccer" : "basketball"} className="mt-2">
+          {totals.length > 1 && (
+            <p className="font-mono text-[10px] uppercase tracking-widest text-primary">{soccer ? "Soccer" : "Basketball"}</p>
+          )}
+          <div className="overflow-x-auto [scrollbar-width:thin] [scrollbar-color:hsl(var(--border))_transparent]">
+            <div className="flex w-max items-center">
+              {soccer ? (
+                <>
+                  <StatItem icon={Goal} label="Goals" value={sum("goals")} />
+                  <StatItem icon={Crosshair} label="Shots" value={sum("shots")} />
+                  <StatItem icon={Hand} label="Saves" value={sum("saves")} />
+                  <StatItem icon={Activity} label="Assists" value={sum("assists")} />
+                  <StatItem icon={Target} label="Goals/game" value={(sum("goals") / games).toFixed(1)} />
+                </>
+              ) : (
+                <>
+                  <StatItem icon={Target} label="Points" value={sum("points")} />
+                  <StatItem icon={CircleDot} label="Rebounds" value={sum("rebounds")} />
+                  <StatItem icon={Activity} label="Assists" value={sum("assists")} />
+                  <StatItem icon={Hand} label="Steals" value={sum("steals")} />
+                  <StatItem icon={Shield} label="Blocks" value={sum("blocks")} />
+                  <StatItem icon={Crosshair} label="3PT" value={`${sum("threeMade")}/${sum("threeAttempted")}`} />
+                  <StatItem icon={Trophy} label="Pts/game" value={(sum("points") / games).toFixed(1)} />
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function GameRow({ game, sport, selectedPlayerId }: {
   game: Game;
   sport: string;
@@ -118,8 +185,7 @@ function GameRow({ game, sport, selectedPlayerId }: {
     : (game.stats ?? []).filter((stat) => stat.playerId === Number(selectedPlayerId));
   const total = (field: keyof PlayerGameStatLine) =>
     lines.reduce((sum, stat) => sum + (Number(stat[field]) || 0), 0);
-  const isSoccer = sport.toLowerCase() === "soccer" ||
-    (sport === "basketball" && lines.some((stat) => (stat.goals ?? 0) > 0 || (stat.saves ?? 0) > 0));
+  const isSoccer = isSoccerGame(sport, lines);
   const statItems = isSoccer
     ? [
         { icon: Goal, label: "Goals", value: total("goals") },
@@ -375,42 +441,58 @@ export default function Games() {
                 {grouped.map((season) => {
                   const seasonRecord = record(season.games);
                   return (
-                    <section key={season.year} aria-label={`${seasonLabel(season.year)} season`} data-testid={`section-season-${season.year}`} className="space-y-4">
-                      <div className="flex flex-wrap items-end justify-between gap-2 border-b border-primary/30 pb-2">
-                        <div className="flex items-baseline gap-3">
-                          <span className="font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-primary">Season</span>
-                          <h2 className="font-display text-4xl uppercase leading-none text-secondary">{seasonLabel(season.year)}</h2>
-                        </div>
-                        <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground">
-                          {season.games.length} {season.games.length === 1 ? "game" : "games"} <span className="mx-1 text-primary/60">/</span> {seasonRecord.wins}W–{seasonRecord.losses}L
-                        </span>
-                      </div>
-                      <div className="space-y-5">
-                        {season.teams.map((team) => {
-                          const teamRecord = record(team.games);
-                          return (
-                            <div key={team.id} className="overflow-hidden rounded-lg border border-border/70 bg-card/25">
-                              <div className="flex flex-wrap items-center justify-between gap-2 bg-muted/25 px-4 py-3 sm:px-5">
-                                <div className="flex min-w-0 items-center gap-2.5">
-                                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded border border-primary/30 bg-primary/10 text-primary">
-                                    {team.sport.toLowerCase() === "soccer" ? <Goal className="h-4 w-4" /> : <CircleDot className="h-4 w-4" />}
-                                  </span>
-                                  <h3 className="truncate font-display text-2xl uppercase leading-none tracking-wide text-foreground" data-testid={`text-season-team-${season.year}-${team.id}`}>{team.name}</h3>
-                                  <ChevronRight className="h-3.5 w-3.5 shrink-0 text-primary/60" aria-hidden="true" />
-                                </div>
-                                <span className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
-                                  {team.games.length} {team.games.length === 1 ? "game" : "games"} · {teamRecord.wins}W–{teamRecord.losses}L
-                                </span>
-                              </div>
-                              <div>
-                                {team.games.map((game) => (
-                                  <GameRow key={game.id} game={game} sport={team.sport} selectedPlayerId={playerId} />
-                                ))}
-                              </div>
+                    <section key={season.year} aria-label={`${seasonLabel(season.year)} season`} data-testid={`section-season-${season.year}`}>
+                      <details className="group">
+                        <summary
+                          data-testid={`toggle-season-${season.year}`}
+                          className="cursor-pointer list-none border-b border-primary/30 pb-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary [&::-webkit-details-marker]:hidden"
+                        >
+                          <div className="flex flex-wrap items-end justify-between gap-2">
+                            <div className="flex items-baseline gap-3">
+                              <span className="font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-primary">Season</span>
+                              <h2 className="font-display text-4xl uppercase leading-none text-secondary">{seasonLabel(season.year)}</h2>
+                              <ChevronRight className="h-4 w-4 self-center text-primary transition-transform group-open:rotate-90" aria-hidden="true" />
                             </div>
-                          );
-                        })}
-                      </div>
+                            <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground">
+                              {season.games.length} {season.games.length === 1 ? "game" : "games"} <span className="mx-1 text-primary/60">/</span> {seasonRecord.wins}W–{seasonRecord.losses}L
+                            </span>
+                          </div>
+                          <SeasonTotals
+                            season={season}
+                            selectedPlayerId={playerId}
+                            playerName={playerId === "all" ? "All players combined" : playerOptions.find(([id]) => id === Number(playerId))?.[1] ?? "Selected player"}
+                            scopeLabel={search.trim() ? "Matching games" : teamId !== "all" ? "Team season totals" : "Season totals"}
+                          />
+                          <span className="mt-2 block font-mono text-[10px] uppercase tracking-widest text-primary group-open:hidden">View games ↓</span>
+                          <span className="mt-2 hidden font-mono text-[10px] uppercase tracking-widest text-primary group-open:block">Hide games ↑</span>
+                        </summary>
+                        <div className="space-y-5 pt-4">
+                          {season.teams.map((team) => {
+                            const teamRecord = record(team.games);
+                            return (
+                              <div key={team.id} className="overflow-hidden rounded-lg border border-border/70 bg-card/25">
+                                <div className="flex flex-wrap items-center justify-between gap-2 bg-muted/25 px-4 py-3 sm:px-5">
+                                  <div className="flex min-w-0 items-center gap-2.5">
+                                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded border border-primary/30 bg-primary/10 text-primary">
+                                      {team.sport.toLowerCase() === "soccer" ? <Goal className="h-4 w-4" /> : <CircleDot className="h-4 w-4" />}
+                                    </span>
+                                    <h3 className="truncate font-display text-2xl uppercase leading-none tracking-wide text-foreground" data-testid={`text-season-team-${season.year}-${team.id}`}>{team.name}</h3>
+                                    <ChevronRight className="h-3.5 w-3.5 shrink-0 text-primary/60" aria-hidden="true" />
+                                  </div>
+                                  <span className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+                                    {team.games.length} {team.games.length === 1 ? "game" : "games"} · {teamRecord.wins}W–{teamRecord.losses}L
+                                  </span>
+                                </div>
+                                <div>
+                                  {team.games.map((game) => (
+                                    <GameRow key={game.id} game={game} sport={team.sport} selectedPlayerId={playerId} />
+                                  ))}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </details>
                     </section>
                   );
                 })}
