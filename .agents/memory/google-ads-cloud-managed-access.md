@@ -26,3 +26,9 @@ Google Ads' configured **Enabled** status does not mean a campaign is currently 
 **Why:** An earlier StecStats campaign remained Enabled in configuration after its end date, while the API reported its effective status as Ended and recent impressions as zero. A check of the configured status alone would have been misleading.
 
 **How to apply:** For "are ads running?" questions, confirm effective status and recent impressions for all non-removed campaigns in the specified customer account; do not mutate campaigns merely to verify.
+
+Do not optimize StecStats paid acquisition toward shared-account page-view or generic purchase conversions. The meaningful first conversion is a verified StecStats signup or trial start, with paid subscription as a later value signal.
+
+**Why:** The Ads account contains legacy conversions for several properties, while the website's signup tag and the existing campaign's chosen goals do not yet demonstrate that Google Ads can attribute an actual StecStats signup. Paying for traffic before that is verified risks optimizing toward unrelated or low-value actions.
+
+**How to apply:** Before enabling a new campaign or extending an ended one, verify a real landing-to-signup conversion in Google Ads, then set a limited budget and confirm the launch decision with the owner. Do not advertise iOS installs until a public App Store listing is verified.
