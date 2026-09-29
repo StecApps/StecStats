@@ -17,12 +17,12 @@ export default function Home() {
             </span>
 
             <h1 className="font-display font-bold uppercase leading-[0.95] tracking-tight text-5xl md:text-7xl text-secondary max-w-3xl">
-              One athlete. Every team & season. One place.
+              Youth basketball stats. Every team & season. One place.
             </h1>
 
             <p className="max-w-xl text-lg text-muted-foreground">
-              StecStats follows your player across every travel team, school season, and tournament —
-              live box scores, streaming, and highlight reels, all in one private dashboard.
+              Track your player's games across travel teams, school seasons, and tournaments —
+              with live box scores, video recording, and highlight reels in one private dashboard.
             </p>
 
             <div className="flex flex-col sm:flex-row items-center gap-3 pt-2">
@@ -30,7 +30,7 @@ export default function Home() {
                 href="/sign-up"
                 className="inline-flex items-center justify-center gap-2 rounded-md bg-primary text-primary-foreground px-8 py-3 text-sm font-bold uppercase tracking-wide hover:bg-primary/90 transition-colors"
               >
-                Start Free Trial <ArrowRight className="w-4 h-4" />
+                Get Started Free <ArrowRight className="w-4 h-4" />
               </Link>
               <Link
                 href="/pricing"
@@ -39,7 +39,10 @@ export default function Home() {
                 See Pricing
               </Link>
             </div>
-            <p className="text-xs text-muted-foreground">No credit card required to start. Free plan available forever.</p>
+            <p className="max-w-lg text-xs leading-relaxed text-muted-foreground">
+              Track stats free, no card required. Pro unlocks video and highlights.
+              {" "}Use StecStats in your phone, tablet, or computer browser — no app store download.
+            </p>
           </div>
         </section>
 

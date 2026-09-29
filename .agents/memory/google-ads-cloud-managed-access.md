@@ -27,8 +27,8 @@ Google Ads' configured **Enabled** status does not mean a campaign is currently 
 
 **How to apply:** For "are ads running?" questions, confirm effective status and recent impressions for all non-removed campaigns in the specified customer account; do not mutate campaigns merely to verify.
 
-Do not optimize StecStats paid acquisition toward shared-account page-view or generic purchase conversions. The meaningful first conversion is a verified StecStats signup or trial start, with paid subscription as a later value signal.
+Do not optimize StecStats paid acquisition toward shared-account page-view or generic purchase conversions. The meaningful first conversion is a verified StecStats signup or trial start, with paid subscription as a later value signal. The old website "signup" event was actually sending to an Ads action named Page view; a dedicated StecStats web-signup action has since been created as a secondary goal.
 
-**Why:** The Ads account contains legacy conversions for several properties, while the website's signup tag and the existing campaign's chosen goals do not yet demonstrate that Google Ads can attribute an actual StecStats signup. Paying for traffic before that is verified risks optimizing toward unrelated or low-value actions.
+**Why:** The Ads account contains legacy conversions for several properties. The old hardcoded send_to label mapped to Page view despite the site's signup event name, so the label itself is not proof of the outcome being measured. The new action is intentionally secondary to avoid affecting unrelated campaigns before validation.
 
-**How to apply:** Before enabling a new campaign or extending an ended one, verify a real landing-to-signup conversion in Google Ads, then set a limited budget and confirm the launch decision with the owner. Do not advertise iOS installs until a public App Store listing is verified.
+**How to apply:** After publishing the updated site, verify a real landing-to-signup conversion appears in the dedicated action. Only then choose campaign-specific goals, set a limited budget, and confirm launch with the owner. The owner has chosen web/PWA acquisition instead of app-store installs; do not advertise native installs.

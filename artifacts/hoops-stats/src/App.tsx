@@ -4,7 +4,7 @@ import CardRender from "./pages/card-render";
 import type { ReactNode, ErrorInfo } from "react";
 import { Switch, Route, Redirect, useLocation, Router as WouterRouter } from "wouter";
 import { QueryClient, QueryClientProvider, useQueryClient } from "@tanstack/react-query";
-import { ClerkProvider, SignIn, SignUp, Show, useClerk } from "@clerk/react";
+import { ClerkProvider, SignIn, SignUp, Show, useClerk, useUser } from "@clerk/react";
 import { publishableKeyFromHost } from "@clerk/react/internal";
 import { shadcn } from "@clerk/themes";
 import { useListPlayers, useCreateCheckoutSession } from "@workspace/api-client-react";
@@ -455,29 +455,34 @@ function VideoUploadBanner() {
 const PENDING_VIDEO_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
 declare function gtag(...args: unknown[]): void;
-const ADS_CONVERSION_KEY = "stec:ads-conversion-fired";
+const SIGNUP_STARTED_KEY = "stec:signup-started-at";
+const ADS_SIGNUP_SEND_TO = "AW-11081270024/mCeNCLGi_IkdEIiG-6Mp";
 
 function SignupConversionTracker() {
-  const { data: players, isLoading } = useListPlayers();
+  const { user, isLoaded } = useUser();
 
   useEffect(() => {
-    if (isLoading) return;
+    if (!isLoaded || !user) return;
+    // Having no players is not proof of a new signup. Only count an account
+    // created after this browser session opened the signup form.
+    let startedAt: number;
+    try { startedAt = Number(sessionStorage.getItem(SIGNUP_STARTED_KEY)); } catch { return; }
+    const createdAt = user.createdAt?.getTime();
+    if (!startedAt || !Number.isFinite(startedAt) || !createdAt ||
+        createdAt < startedAt - 60_000 || createdAt > Date.now() ||
+        Date.now() - createdAt > 24 * 60 * 60 * 1000) return;
+    const recordedKey = `stec:signup-completed:${user.id}`;
     try {
-      if (localStorage.getItem(ADS_CONVERSION_KEY)) return;
+      if (localStorage.getItem(recordedKey)) return;
     } catch { return; }
 
-    const isNewUser = (players?.length ?? 0) === 0;
-    if (!isNewUser) {
-      try { localStorage.setItem(ADS_CONVERSION_KEY, "1"); } catch {}
-      return;
-    }
-
-    try {
-      gtag("event", "conversion", { send_to: "AW-11081270024/OET1CPKO9vUYEIiG-6Mp" });
-    } catch {}
     trackEvent("signup_completed", { entry_path: "/sign-up" });
-    try { localStorage.setItem(ADS_CONVERSION_KEY, "1"); } catch {}
-  }, [isLoading, players]);
+    try { gtag("event", "conversion", { send_to: ADS_SIGNUP_SEND_TO }); } catch {}
+    try {
+      localStorage.setItem(recordedKey, "1");
+      sessionStorage.removeItem(SIGNUP_STARTED_KEY);
+    } catch {}
+  }, [isLoaded, user]);
 
   return null;
 }
@@ -645,6 +650,10 @@ function SignInPage() {
 }
 
 function SignUpPage() {
+  useEffect(() => {
+    try { sessionStorage.setItem(SIGNUP_STARTED_KEY, String(Date.now())); } catch {}
+  }, []);
+
   return (
     <div className="flex min-h-[100dvh] flex-col items-center justify-center bg-background px-4 gap-6">
       <img src="/logo.png" alt="StecStats" className="h-12 w-auto object-contain drop-shadow-[0_0_12px_rgba(249,115,22,0.5)]" />
