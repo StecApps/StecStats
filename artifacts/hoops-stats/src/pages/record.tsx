@@ -127,6 +127,8 @@ export default function RecordGame() {
   const { getToken, isLoaded: authLoaded } = useAuth();
   const params = useParams();
   const search = useSearch();
+  const playerIdParam = Number(new URLSearchParams(search).get("playerId"));
+  const requestedPlayerId = Number.isInteger(playerIdParam) && playerIdParam > 0 ? playerIdParam : null;
   const gameId = params.id ? parseInt(params.id, 10) : undefined;
   const isEditing = !!gameId;
   const [, navigate] = useLocation();
@@ -146,6 +148,9 @@ export default function RecordGame() {
   const { data: gameToEdit, isLoading: gameLoading } = useGetGame(gameId as number, {
     query: { enabled: isEditing, queryKey: getGetGameQueryKey(gameId as number) }
   });
+  const initialFilmPlayerId = requestedPlayerId !== null &&
+    gameToEdit?.stats.some(s => s.playerId === requestedPlayerId)
+    ? requestedPlayerId : null;
 
   const { data: billingStatus } = useGetBillingStatus();
   const isPro = billingStatus?.plan === "pro" || billingStatus?.plan === "premium";
@@ -1248,6 +1253,8 @@ export default function RecordGame() {
       
       const ids = gameToEdit.stats.map(s => s.playerId);
       setSelectedPlayerIds(ids);
+      setFocusPlayerId(requestedPlayerId !== null && ids.includes(requestedPlayerId)
+        ? requestedPlayerId : ids[0] ?? null);
       
       const statsObj: Record<number, StatCounters> = {};
       gameToEdit.stats.forEach(s => {
@@ -1268,7 +1275,7 @@ export default function RecordGame() {
       setVideoOffsetMs(gameToEdit.videoOffsetMs ?? 0);
       setEvents(gameToEdit.events ?? []);
     }
-  }, [isEditing, gameToEdit]);
+  }, [isEditing, gameToEdit, requestedPlayerId]);
 
   // Check once, on mount, for a draft left behind by a crash/close during a
   // previous unsaved recording session. Editing an existing game never has a
@@ -3803,6 +3810,7 @@ export default function RecordGame() {
                 videoRef={playbackRef}
                 events={events}
                 players={players ?? []}
+                initialPlayerId={initialFilmPlayerId}
                 videoOffsetMs={videoOffsetMs}
                 videoDurationMs={gameToEdit?.videoDurationMs ?? null}
                 videoHalf2StartMs={gameToEdit?.videoHalf2StartMs ?? null}
@@ -4007,9 +4015,11 @@ export default function RecordGame() {
                   </p>
                 )}
                 <FilmRoom
+                  key={`${gameId}:${initialFilmPlayerId ?? "all"}`}
                   videoRef={playbackRef}
                   events={events}
                   players={players ?? []}
+                  initialPlayerId={initialFilmPlayerId}
                   videoOffsetMs={videoOffsetMs}
                   videoDurationMs={gameToEdit?.videoDurationMs ?? null}
                   videoHalf2StartMs={gameToEdit?.videoHalf2StartMs ?? null}

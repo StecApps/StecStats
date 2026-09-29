@@ -17,6 +17,7 @@ interface FilmRoomProps {
   videoRef: RefObject<HTMLVideoElement | null>;
   events: FilmRoomEvent[];
   players: FilmRoomPlayer[];
+  initialPlayerId?: number | null;
   videoOffsetMs?: number;
   /** True length of the stored video file in ms (server-probed). Used to
    *  flag stats that happened after the recording stopped and as a duration
@@ -62,10 +63,15 @@ function fmtSec(sec: number): string {
   return `${m}:${s.toString().padStart(2, "0")}`;
 }
 
-export default function FilmRoom({ videoRef, events, players, videoOffsetMs = 0, videoDurationMs = null, videoHalf2StartMs = null, videoHalftimeGapMs = null }: FilmRoomProps) {
+export function eventsForPlayer<T extends { playerId: number }>(events: T[], playerId: number | null): T[] {
+  return playerId === null ? events : events.filter(ev => ev.playerId === playerId);
+}
+
+export default function FilmRoom({ videoRef, events, players, initialPlayerId = null, videoOffsetMs = 0, videoDurationMs = null, videoHalf2StartMs = null, videoHalftimeGapMs = null }: FilmRoomProps) {
   const [mediaDuration, setMediaDuration] = useState(0);
   const [currentTime, setCurrentTime] = useState(0);
   const [activeFilter, setActiveFilter] = useState("all");
+  const [activePlayerId, setActivePlayerId] = useState<number | null>(initialPlayerId);
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const activeRowRef = useRef<HTMLButtonElement | null>(null);
@@ -124,11 +130,21 @@ export default function FilmRoom({ videoRef, events, players, videoOffsetMs = 0,
     .filter(ev => ev.videoTimestampMs != null && toVideoSec(ev.videoTimestampMs) >= 0)
     .sort((a, b) => (a.videoTimestampMs! - b.videoTimestampMs!));
 
-  const offFilmCount = validEvents.filter(isOffFilm).length;
+  useEffect(() => {
+    setActivePlayerId(initialPlayerId);
+    setActiveFilter("all");
+  }, [initialPlayerId]);
+
+  const eventPlayerIds = [...new Set(validEvents.map(ev => ev.playerId))];
+  const selectedPlayerId = activePlayerId !== null && eventPlayerIds.includes(activePlayerId)
+    ? activePlayerId
+    : null;
+  const playerEvents = eventsForPlayer(validEvents, selectedPlayerId);
+  const offFilmCount = playerEvents.filter(isOffFilm).length;
 
   const filteredEvents = activeFilter === "all"
-    ? validEvents
-    : validEvents.filter(ev => {
+    ? playerEvents
+    : playerEvents.filter(ev => {
         const cat = CATEGORIES.find(c => c.key === activeFilter);
         return cat ? (cat.fields as readonly string[]).includes(ev.statField) : true;
       });
@@ -172,10 +188,31 @@ export default function FilmRoom({ videoRef, events, players, videoOffsetMs = 0,
         <span className="font-semibold text-sm">Film Room</span>
         <span className="ml-auto text-xs text-muted-foreground">
           {offFilmCount > 0
-            ? `${validEvents.length - offFilmCount} of ${validEvents.length} events on film`
-            : `${validEvents.length} events`}
+            ? `${playerEvents.length - offFilmCount} of ${playerEvents.length} events on film`
+            : `${playerEvents.length} events`}
         </span>
       </div>
+
+      {eventPlayerIds.length > 1 && (
+        <div className="flex items-center gap-3 px-4 py-2.5 border-b border-border/40">
+          <label htmlFor="film-room-player" className="text-xs font-medium text-muted-foreground">Player</label>
+          <select
+            id="film-room-player"
+            data-testid="select-film-room-player"
+            value={selectedPlayerId ?? "all"}
+            onChange={e => {
+              setActivePlayerId(e.target.value === "all" ? null : Number(e.target.value));
+              setActiveFilter("all");
+            }}
+            className="min-w-0 flex-1 rounded-md border border-border bg-background px-2 py-2 text-sm text-foreground"
+          >
+            <option value="all">All players</option>
+            {eventPlayerIds.map(id => (
+              <option key={id} value={id}>{players.find(p => p.id === id)?.name ?? `Player #${id}`}</option>
+            ))}
+          </select>
+        </div>
+      )}
 
       {/* Missing-footage notice */}
       {offFilmCount > 0 && (
@@ -206,7 +243,7 @@ export default function FilmRoom({ videoRef, events, players, videoOffsetMs = 0,
           />
 
           {/* Category-colored markers */}
-          {validEvents.map((ev, i) => {
+          {playerEvents.map((ev, i) => {
             const sec = toVideoSec(ev.videoTimestampMs!);
             const pct = duration > 0 ? (sec / duration) * 100 : 0;
             if (pct < 0 || pct > 100) return null;
@@ -242,7 +279,7 @@ export default function FilmRoom({ videoRef, events, players, videoOffsetMs = 0,
         {/* Color legend */}
         <div className="flex flex-wrap gap-x-4 gap-y-1 mt-2">
           {CATEGORIES.slice(1).map(cat => {
-            const count = validEvents.filter(ev => (cat.fields as readonly string[]).includes(ev.statField)).length;
+            const count = playerEvents.filter(ev => (cat.fields as readonly string[]).includes(ev.statField)).length;
             if (count === 0) return null;
             return (
               <div key={cat.key} className="flex items-center gap-1">
@@ -261,8 +298,8 @@ export default function FilmRoom({ videoRef, events, players, videoOffsetMs = 0,
           <Filter className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
           {CATEGORIES.map(cat => {
             const count = cat.key === "all"
-              ? validEvents.length
-              : validEvents.filter(ev => (cat.fields as readonly string[]).includes(ev.statField)).length;
+              ? playerEvents.length
+              : playerEvents.filter(ev => (cat.fields as readonly string[]).includes(ev.statField)).length;
             if (count === 0 && cat.key !== "all") return null;
             const isActive = activeFilter === cat.key;
             return (

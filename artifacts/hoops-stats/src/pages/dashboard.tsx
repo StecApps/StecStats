@@ -1487,7 +1487,7 @@ function TeamGamesAccordionItem({ team, playerId, isPro, selected, onToggleSelec
                           )}
                           {isPro ? (
                             <Button variant="ghost" size="icon" className="h-8 w-8 text-primary" title="Game Highlight Reel" asChild>
-                              <Link href={`/record/${game.id}`}><Film className="h-4 w-4" /></Link>
+                              <Link href={`/record/${game.id}?playerId=${stat.playerId}`}><Film className="h-4 w-4" /></Link>
                             </Button>
                           ) : (
                             <Button variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground/40" title="Game Highlight Reel (Pro)" asChild>

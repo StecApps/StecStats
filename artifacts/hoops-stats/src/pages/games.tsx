@@ -281,7 +281,7 @@ function GameRow({ game, sport, selectedPlayerId }: {
         </div>
 
         <Link
-          href={`/record/${game.id}`}
+          href={`/record/${game.id}${selectedPlayerId === "all" ? "" : `?playerId=${encodeURIComponent(selectedPlayerId)}`}`}
           data-testid={`link-game-${game.id}`}
           aria-label={`View ${game.opponent} game details and reels`}
           className="inline-flex shrink-0 items-center justify-center gap-2 self-start rounded-md border border-border bg-background/50 px-3 py-2 text-xs font-semibold uppercase tracking-wider text-foreground transition-colors hover:border-primary/60 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary lg:self-auto"
