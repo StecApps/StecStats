@@ -15,8 +15,8 @@ For StecStats, the owner wants the marketing console to create and run campaigns
 
 **How to apply:** Keep spending controls explicit in the app and obtain a campaign budget/launch decision before activating live spend.
 
-The Cloud organization for the existing Explorer-access project enforces `iam.disableServiceAccountKeyCreation`. Do not weaken the organization policy for this integration; use user OAuth authorization from the owner's Google Ads account instead of a JSON service-account key. The service account's Ads access alone cannot authenticate it without a suitable keyless workload identity.
+The Cloud organization showed `iam.disableServiceAccountKeyCreation` when creating a new key in the UI. Do not weaken the organization policy for this integration. A valid service-account JSON key was subsequently supplied through Replit Secrets and authenticated successfully for a read-only Ads API query; the key's provenance was not established, so do not assume new key creation is possible or that OAuth is still required.
 
-**Why:** Key creation was blocked at the organization level during setup, and OAuth is a supported keyless path for a server-side Google Ads connection.
+**Why:** The UI restriction initially suggested OAuth was mandatory, but a working key later became available. Treat the live credential check as stronger evidence of connectivity than the failed key-creation attempt.
 
-**How to apply:** Offer an owner-only Connect Google Ads OAuth flow with offline access; secure its client secret and refresh token, ensure the OAuth Cloud project has Explorer access, and eventually remove unused service-account Ads access once the new path works.
+**How to apply:** Use the existing Replit Secret at runtime without printing its contents or embedding it in code. Restrict access to the specific Ads customer and obtain budget/launch approval before write operations. If the key is revoked or rotated and new creation remains blocked, offer an owner-only OAuth flow with offline access rather than disabling the organization policy.
