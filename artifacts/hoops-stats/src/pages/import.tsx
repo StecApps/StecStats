@@ -348,7 +348,7 @@ export default function ImportData() {
     <div className="flex flex-col space-y-6 max-w-5xl mx-auto w-full pb-20 md:pb-0">
       <div>
         <h1 className="text-4xl font-display font-bold uppercase tracking-tight text-secondary">Import Data</h1>
-        <p className="text-muted-foreground">Upload your Monday.com CSV or Excel export, map the columns, then preview before committing.</p>
+        <p className="text-muted-foreground">Upload game stats from a CSV or Excel (.xlsx) file, map the columns, then preview before importing.</p>
       </div>
 
       {step === "done" && importResult && (
@@ -390,7 +390,7 @@ export default function ImportData() {
         <Card>
           <CardHeader>
             <CardTitle>Upload File</CardTitle>
-            <CardDescription>Drop a .csv or .xlsx export from Monday.com, one row per player per game.</CardDescription>
+            <CardDescription>Drop a .csv or .xlsx file of game stats, one row per player per game.</CardDescription>
           </CardHeader>
           <CardContent>
             <div
@@ -401,11 +401,11 @@ export default function ImportData() {
             >
               <FileSpreadsheet className="w-10 h-10 text-muted-foreground" />
               <p className="font-medium">Click to browse or drag a file here</p>
-              <p className="text-xs text-muted-foreground">Supports .csv, .xlsx, .xls</p>
+              <p className="text-xs text-muted-foreground">Supports .csv and .xlsx</p>
               <input
                 ref={fileInputRef}
                 type="file"
-                accept=".csv,.xlsx,.xls,text/csv,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
                 className="hidden"
                 onChange={onFileInputChange}
               />

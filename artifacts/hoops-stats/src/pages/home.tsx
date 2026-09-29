@@ -22,7 +22,8 @@ export default function Home() {
 
             <p className="max-w-xl text-lg text-muted-foreground">
               Track your player's games across travel teams, school seasons, and tournaments —
-              with live box scores, video recording, and highlight reels in one private dashboard.
+              import existing CSV or Excel (.xlsx) game stats, then add live box scores,
+              video recording, and highlight reels in one private dashboard.
             </p>
 
             <div className="flex flex-col sm:flex-row items-center gap-3 pt-2">
@@ -81,7 +82,7 @@ export default function Home() {
               <Users className="w-6 h-6 text-primary" />
               <h3 className="font-display text-xl font-bold uppercase">One player, every team</h3>
               <p className="text-sm text-muted-foreground">
-                Travel team in the spring, school team in the winter — see career totals in one dashboard, not scattered spreadsheets.
+                Travel team in the spring, school team in the winter — upload CSV or Excel (.xlsx) game stats and see career totals in one dashboard.
               </p>
             </div>
             <div className="rounded-lg border border-border bg-card p-6 flex flex-col gap-3">
