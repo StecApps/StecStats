@@ -20,3 +20,9 @@ The Cloud organization showed `iam.disableServiceAccountKeyCreation` when creati
 **Why:** The UI restriction initially suggested OAuth was mandatory, but a working key later became available. Treat the live credential check as stronger evidence of connectivity than the failed key-creation attempt.
 
 **How to apply:** Use the existing Replit Secret at runtime without printing its contents or embedding it in code. Restrict access to the specific Ads customer and obtain budget/launch approval before write operations. If the key is revoked or rotated and new creation remains blocked, offer an owner-only OAuth flow with offline access rather than disabling the organization policy.
+
+Google Ads' configured **Enabled** status does not mean a campaign is currently serving; inspect the effective primary/serving status and schedule before telling the owner ads are live. In the current API version, the campaign schedule uses datetime fields rather than the older date-only names.
+
+**Why:** An earlier StecStats campaign remained Enabled in configuration after its end date, while the API reported its effective status as Ended and recent impressions as zero. A check of the configured status alone would have been misleading.
+
+**How to apply:** For "are ads running?" questions, confirm effective status and recent impressions for all non-removed campaigns in the specified customer account; do not mutate campaigns merely to verify.
