@@ -44,3 +44,9 @@ The owner chose verified web signups as the initial acquisition goal while first
 **Why:** The shared Ads account has unrelated app-download, checkout, and contact category goals from other products. Making signup primary account-wide or inheriting those goals would contaminate reporting and optimization for both StecStats and the other campaigns.
 
 **How to apply:** Recheck live campaign goals and statuses before further budget or bidding changes. Tag Assistant recorded the dedicated signup label on the published site's sign-up-to-dashboard transition. Its two Google conversion destinations shared one transaction ID and timestamp, so they were one signup event, not two separate signups. Zero attributed Ads conversions immediately afterward did not imply a broken tag—Ads conversion counts require an attributable ad interaction. Do not treat checkout success during the 14-day trial as a paid sale.
+
+The first paid StecStats subscription is a separate, secondary Google Ads offline-click conversion, not part of the Search campaign's signup-only goal. Its source is a verified, nonzero Stripe subscription payment invoice linked to a first-party ad click identifier; a 14-day trial start is never revenue. The connected service account successfully created the offline conversion action through the Cloud-managed Ads API without a developer-token header, so generic legacy-token requirements do not apply to this account.
+
+**Why:** The account has unrelated purchase goals and live signup optimization. Mixing trial activation or unrelated products into paid ROI would report revenue that has not occurred and alter bidding signals.
+
+**How to apply:** Keep paid reporting and Ads upload distinct from browser signup and checkout-return events. Verify actual Ads upload only after a genuine charge, and recheck current API access rather than requesting a legacy developer token on assumption.

@@ -16,11 +16,13 @@ import {
   applyVideoOffsetFixes,
   applyReelLeaseSchemaAdditions,
   applySchemaAdditions,
+  applyPaidSubscriptionsSchemaAdditions,
 } from "./lib/seed";
 import { PROXY_VERSION, buildGameProxyNow } from "./lib/highlightGenerator";
 import { startDailyRecordingImportWorker } from "./lib/dailyRecordingImport";
 import { startLivePublicEventWorker } from "./lib/livePublicEvents";
 import { startLiveFinalizerWorker } from "./lib/liveFinalizer";
+import { startPaidAdsUploadRetries } from "./lib/paidAdsConversions";
 
 const rawPort = process.env["PORT"];
 
@@ -581,6 +583,11 @@ async function boot() {
   // Unlike legacy additive fixes, failure here is fatal: accepting traffic
   // would turn every claim/status request into a runtime SQL error.
   await applyReelLeaseSchemaAdditions();
+
+  // First-paid Stripe events are persisted by the webhook handler. This
+  // idempotent schema migration must succeed before startup can serve traffic.
+  await applyPaidSubscriptionsSchemaAdditions();
+  startPaidAdsUploadRetries();
 
   await applySchemaAdditions().catch((err) => {
     logger.error({ err }, "Error applying schema additions — column may be missing");

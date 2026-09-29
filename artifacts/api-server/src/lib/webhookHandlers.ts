@@ -1,11 +1,11 @@
-import { getStripeSync } from "./stripeClient";
+import Stripe from "stripe";
+import { getStripeCredentials, getStripeSync } from "./stripeClient";
+import { recordFirstPaidSubscriptionInvoice } from "./paidSubscriptionTracking";
 
 /**
- * Minimal webhook entrypoint. All subscription/customer state lives in the
- * `stripe.*` schema that stripe-replit-sync manages — this handler's only
- * job is to hand the raw payload + signature to processWebhook() so that
- * schema stays in sync. This is the source of truth for plan entitlements;
- * never infer plan state from a client-side checkout redirect.
+ * Keep StripeSync's managed mirror current for every verified webhook, and
+ * separately record the first successful paid subscription invoice. Plan
+ * entitlements continue to come from the `stripe.*` schema, never a redirect.
  */
 export class WebhookHandlers {
   static async processWebhook(payload: Buffer, signature: string): Promise<void> {
@@ -20,7 +20,29 @@ export class WebhookHandlers {
       );
     }
 
+    const credentials = await getStripeCredentials();
+    const webhookSecret =
+      process.env.STRIPE_WEBHOOK_SECRET || credentials.webhookSecret;
+    if (!webhookSecret) {
+      throw new Error("STRIPE_WEBHOOK_SECRET is required to verify Stripe webhooks");
+    }
+    const stripe = new Stripe(credentials.secretKey);
+    const event = stripe.webhooks.constructEvent(
+      payload,
+      signature,
+      webhookSecret,
+    );
+
+    // Keep stripe-replit-sync's subscription/customer mirror in lockstep for
+    // every signed event. Paid-event tracking is additive and invoice-only.
     const sync = await getStripeSync();
     await sync.processWebhook(payload, signature);
+    if (event.type === "invoice.payment_succeeded") {
+      await recordFirstPaidSubscriptionInvoice(
+        event.data.object as unknown as Parameters<
+          typeof recordFirstPaidSubscriptionInvoice
+        >[0],
+      );
+    }
   }
 }

@@ -16,6 +16,57 @@ export async function seedDatabase(): Promise<void> {
 }
 
 /**
+ * Idempotently creates first-paid subscription tracking tables on deployments.
+ *
+ * The workspace's Drizzle push is not part of production boot, so this
+ * additive DDL must run before the HTTP server starts. Keep definitions in
+ * sync with lib/db/src/schema/paid-subscriptions.ts.
+ */
+export async function applyPaidSubscriptionsSchemaAdditions(): Promise<void> {
+  await db.transaction(async (tx) => {
+    await tx.execute(sql`
+      CREATE TABLE IF NOT EXISTS public.ads_attributions (
+        id SERIAL PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES public.users(id),
+        gclid TEXT,
+        gbraid TEXT,
+        wbraid TEXT,
+        clicked_at TIMESTAMP NOT NULL,
+        created_at TIMESTAMP NOT NULL DEFAULT NOW()
+      )
+    `);
+    await tx.execute(sql`
+      CREATE UNIQUE INDEX IF NOT EXISTS ads_attributions_user_id_unique
+      ON public.ads_attributions (user_id)
+    `);
+
+    await tx.execute(sql`
+      CREATE TABLE IF NOT EXISTS public.paid_subscription_events (
+        id SERIAL PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES public.users(id),
+        stripe_invoice_id TEXT NOT NULL,
+        amount_paid_cents INTEGER NOT NULL,
+        currency TEXT NOT NULL,
+        paid_at TIMESTAMP NOT NULL,
+        ads_upload_status TEXT NOT NULL DEFAULT 'no_click',
+        ads_upload_attempts INTEGER NOT NULL DEFAULT 0,
+        ads_retry_at TIMESTAMP,
+        ads_updated_at TIMESTAMP NOT NULL DEFAULT NOW(),
+        created_at TIMESTAMP NOT NULL DEFAULT NOW()
+      )
+    `);
+    await tx.execute(sql`
+      CREATE UNIQUE INDEX IF NOT EXISTS paid_subscription_events_user_id_unique
+      ON public.paid_subscription_events (user_id)
+    `);
+    await tx.execute(sql`
+      CREATE UNIQUE INDEX IF NOT EXISTS paid_subscription_events_invoice_id_unique
+      ON public.paid_subscription_events (stripe_invoice_id)
+    `);
+  });
+}
+
+/**
  * One-time data fixes for games whose video only covers part of the game.
  * Events were recorded with a running stat clock, so when the footage starts
  * mid-game the event timestamps must be shifted by videoOffsetMs to land on

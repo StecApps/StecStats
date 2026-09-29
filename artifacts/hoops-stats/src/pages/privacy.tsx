@@ -46,6 +46,13 @@ export default function PrivacyPolicy() {
                 version, app version, and general usage patterns (such as which features you use).
               </li>
               <li>
+                <strong className="text-foreground">Advertising click attribution:</strong> If you arrive from a
+                Google Ads click, we may collect one Google click identifier (gclid, gbraid, or wbraid) and the
+                time of that click to measure whether an ad led to an account signup. The identifier is stored
+                in your browser for up to 90 days while pending and is submitted after you sign in; the
+                attribution payload contains no name, email address, or other profile details.
+              </li>
+              <li>
                 <strong className="text-foreground">Payment information:</strong> Subscription purchases are processed
                 through Apple App Store, Google Play, or Stripe. We do not store your full payment card details.
               </li>
@@ -62,12 +69,14 @@ export default function PrivacyPolicy() {
               <li>Enable live streaming to viewers you invite</li>
               <li>Generate highlight reels and statistical summaries</li>
               <li>Process subscription payments and manage your billing</li>
+              <li>Measure ad campaign signups using click identifiers, without using them to build advertising profiles</li>
               <li>Send transactional emails (account verification, receipts)</li>
               <li>Respond to your support requests</li>
             </ul>
             <p className="mt-3">
-              We do not sell your personal information to third parties. We do not use your data for
-              advertising profiling.
+              We do not sell your personal information to third parties. We use ad click identifiers
+              solely to measure signups and the first successful subscription payment, not to build
+              advertising profiles from player or game data.
             </p>
           </section>
 
@@ -202,9 +211,15 @@ export default function PrivacyPolicy() {
             <h2 className="text-foreground text-lg font-bold uppercase tracking-wide mb-3">10. Cookies and Tracking</h2>
             <p>
               Our website uses essential cookies required for authentication and session management. We
-              do not use third-party advertising cookies or tracking pixels. The mobile app does not use
-              cookies. We may collect anonymous aggregate analytics to understand how the Service is used
-              (such as which screens are most visited), but this data is not linked to your identity.
+              use the Google Ads tag to measure web signups. The mobile app does not use
+              cookies. We may collect aggregate analytics to understand how the Service is used
+              (such as which screens are most visited). When a Google Ads click identifier is present in
+              the landing URL, we keep it in first-party browser storage for up to 90 days
+              while pending, then associate it with your account after sign-in. If Stripe confirms
+              your first nonzero subscription payment, we may send Google the click identifier,
+              payment time and amount, and Stripe invoice ID to measure that ad's results.
+              The attribution request does not include your name, email, player details or game data.
+              Stored attribution and payment records are removed when you delete your account.
             </p>
           </section>
 

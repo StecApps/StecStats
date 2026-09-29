@@ -10,3 +10,4 @@ export * from "./users";
 export * from "./feedback";
 export * from "./purchase-events";
 export * from "./retained-game-films";
+export * from "./paid-subscriptions";

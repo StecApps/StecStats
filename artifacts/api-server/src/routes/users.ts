@@ -3,6 +3,8 @@ import {
   db,
   feedbackTable,
   gamesTable,
+  adsAttributionsTable,
+  paidSubscriptionEventsTable,
   retainedGameFilmsTable,
   playersTable,
   purchaseEventsTable,
@@ -17,7 +19,7 @@ import { revokeToken } from "../lib/youtubeClient";
 import {
   cancelOwnerMediaDeletion,
 } from "../lib/highlightGenerator";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 
 const EXPO_PUSH_TOKEN_RE = /^ExponentPushToken\[.+\]$/;
 
@@ -150,10 +152,15 @@ router.delete("/users/me", requireAuth, async (req, res) => {
     // can delete some objects, so the account must be quarantined rather than
     // resumed as an otherwise active account with missing recordings.
     if (user.deletionStatus !== "deleting") {
-      await db
-        .update(usersTable)
-        .set({ deletionStatus: "deleting", deletionStartedAt: new Date() })
-        .where(eq(usersTable.id, user.id));
+      await db.transaction(async (tx) => {
+        // Drain any in-flight Ads upload before marking this account deleted.
+        // Uploads recheck the active status while holding this same lock.
+        await tx.execute(sql`SELECT pg_advisory_xact_lock(7541201, ${user.id})`);
+        await tx
+          .update(usersTable)
+          .set({ deletionStatus: "deleting", deletionStartedAt: new Date() })
+          .where(eq(usersTable.id, user.id));
+      });
     }
     deletionMarked = true;
 
@@ -213,6 +220,12 @@ router.delete("/users/me", requireAuth, async (req, res) => {
       // identity, so delete rather than orphaning them.
       await tx.delete(feedbackTable).where(eq(feedbackTable.userId, user.id));
       await tx.delete(purchaseEventsTable).where(eq(purchaseEventsTable.userId, user.id));
+      await tx
+        .delete(adsAttributionsTable)
+        .where(eq(adsAttributionsTable.userId, user.id));
+      await tx
+        .delete(paidSubscriptionEventsTable)
+        .where(eq(paidSubscriptionEventsTable.userId, user.id));
 
       // Game event and stat rows cascade from games. Delete games first so
       // player/team deletion cannot leave cross-references behind.

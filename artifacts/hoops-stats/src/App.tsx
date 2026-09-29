@@ -4,7 +4,7 @@ import CardRender from "./pages/card-render";
 import type { ReactNode, ErrorInfo } from "react";
 import { Switch, Route, Redirect, useLocation, Router as WouterRouter } from "wouter";
 import { QueryClient, QueryClientProvider, useQueryClient } from "@tanstack/react-query";
-import { ClerkProvider, SignIn, SignUp, Show, useClerk, useUser } from "@clerk/react";
+import { ClerkProvider, SignIn, SignUp, Show, useAuth, useClerk, useUser } from "@clerk/react";
 import { publishableKeyFromHost } from "@clerk/react/internal";
 import { shadcn } from "@clerk/themes";
 import { useListPlayers, useCreateCheckoutSession } from "@workspace/api-client-react";
@@ -36,8 +36,15 @@ import FeedbackButton from "@/components/feedback-button";
 import PlayerProfile from "@/pages/player-profile";
 import HighlightPublic, { LowlightPublic } from "@/pages/highlight-public";
 import { trackEvent } from "@/lib/analytics";
+import { captureAdsAttributionFromUrl, getPendingAdsAttribution, submitPendingAdsAttribution } from "@/lib/adsAttribution";
 
 const queryClient = new QueryClient();
+
+// Run during initial module evaluation so the landing URL is captured before
+// Clerk can route a visitor into sign-up or another authentication redirect.
+if (typeof window !== "undefined") {
+  captureAdsAttributionFromUrl(window.location.href);
+}
 
 // Shared logo mark used by all full-screen fallback screens
 function LogoMark() {
@@ -487,6 +494,63 @@ function SignupConversionTracker() {
   return null;
 }
 
+function AdsAttributionSubmitter() {
+  const { user, isLoaded } = useUser();
+  const { getToken } = useAuth();
+  const getTokenRef = useRef(getToken);
+  getTokenRef.current = getToken;
+
+  useEffect(() => {
+    const userId = user?.id;
+    if (!isLoaded || !userId) return;
+
+    let active = true;
+    let submissionInProgress = false;
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    let retryDelay = 15_000;
+
+    const submit = async () => {
+      const pending = getPendingAdsAttribution();
+      if (
+        !active ||
+        submissionInProgress ||
+        !pending ||
+        (pending.ownerId && pending.ownerId !== userId)
+      ) return;
+      submissionInProgress = true;
+      let sent = false;
+      try {
+        sent = await submitPendingAdsAttribution(userId, () => getTokenRef.current());
+      } finally {
+        submissionInProgress = false;
+      }
+      if (!active || sent) return;
+      retryTimer = setTimeout(() => {
+        retryDelay = Math.min(retryDelay * 2, 5 * 60_000);
+        void submit();
+      }, retryDelay);
+    };
+
+    const retryNow = () => {
+      if (retryTimer) clearTimeout(retryTimer);
+      retryTimer = undefined;
+      void submit();
+    };
+
+    void submit();
+    window.addEventListener("online", retryNow);
+    window.addEventListener("focus", retryNow);
+    return () => {
+      active = false;
+      if (retryTimer) clearTimeout(retryTimer);
+      window.removeEventListener("online", retryNow);
+      window.removeEventListener("focus", retryNow);
+    };
+  }, [isLoaded, user?.id]);
+
+  return null;
+}
+
 type PendingEntry = { gameId: number; opponent: string; sessionId: string; mimeType: string | null; savedAt: number };
 
 /** Read all pending entries from the new array key + old single-slot key. */
@@ -711,6 +775,7 @@ function ClerkProviderWithRoutes() {
     >
       <QueryClientProvider client={queryClient}>
         <ClerkQueryClientCacheInvalidator />
+        <AdsAttributionSubmitter />
         <TooltipProvider>
           <Switch>
             <Route path="/watch/:code" component={WatchStream} />

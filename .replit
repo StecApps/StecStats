@@ -45,6 +45,8 @@ REVENUECAT_TEST_STORE_APP_ID = "appce03651cb3"
 [userenv.production]
 EXPO_PUBLIC_DOMAIN = "stecstats.com"
 STRIPE_WEBHOOK_BASE_URL = "https://stecstats.com"
+GOOGLE_ADS_CUSTOMER_ID = "3757325162"
+GOOGLE_ADS_PAID_ACTION_ID = "7805787262"
 
 [objectStorage]
 defaultBucketID = "replit-objstore-f1eb7a0b-6a3e-447a-8144-8ac17c074ecd"
