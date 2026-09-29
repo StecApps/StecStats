@@ -14,3 +14,9 @@ For StecStats, the owner wants the marketing console to create and run campaigns
 **Why:** A read-only user would make the requested manager nonfunctional; broad manager-account permission would expose unrelated campaigns.
 
 **How to apply:** Keep spending controls explicit in the app and obtain a campaign budget/launch decision before activating live spend.
+
+The Cloud organization for the existing Explorer-access project enforces `iam.disableServiceAccountKeyCreation`. Do not weaken the organization policy for this integration; use user OAuth authorization from the owner's Google Ads account instead of a JSON service-account key. The service account's Ads access alone cannot authenticate it without a suitable keyless workload identity.
+
+**Why:** Key creation was blocked at the organization level during setup, and OAuth is a supported keyless path for a server-side Google Ads connection.
+
+**How to apply:** Offer an owner-only Connect Google Ads OAuth flow with offline access; secure its client secret and refresh token, ensure the OAuth Cloud project has Explorer access, and eventually remove unused service-account Ads access once the new path works.
