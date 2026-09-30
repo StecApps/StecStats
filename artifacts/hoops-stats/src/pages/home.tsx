@@ -44,6 +44,9 @@ export default function Home() {
               Track stats free, no card required. Pro unlocks video and highlights.
               {" "}Use StecStats in your phone, tablet, or computer browser — no app store download.
             </p>
+            <Link href="/basketball-stats-template" className="text-sm font-medium text-primary underline underline-offset-4 hover:text-primary/80">
+              Need a starting point? Get the free basketball stats CSV template
+            </Link>
           </div>
         </section>
 

@@ -17,6 +17,7 @@ import { getOrderedChunks, deleteSession } from "@/lib/recordingStore";
 import { uploadVideoBlob } from "@/lib/videoUpload";
 import NotFound from "@/pages/not-found";
 import Home from "@/pages/home";
+import BasketballStatsTemplate from "@/pages/basketball-stats-template";
 import MarketLab from "@/pages/market-lab";
 import Pricing, { PENDING_CHECKOUT_KEY, FAILED_CHECKOUT_KEY, encodeCheckoutIntent, decodeCheckoutIntent } from "@/pages/pricing";
 import Onboarding from "@/pages/onboarding";
@@ -787,6 +788,7 @@ function ClerkProviderWithRoutes() {
             <Route path="/terms" component={TermsOfService} />
             <Route path="/account-deletion" component={AccountDeletion} />
             <Route path="/pricing" component={Pricing} />
+            <Route path="/basketball-stats-template" component={BasketballStatsTemplate} />
             <Route path="/print-cards" component={PrintCards} />
             <Route path="/card-render" component={CardRender} />
             <Route path="/admin" component={AdminFeedback} />

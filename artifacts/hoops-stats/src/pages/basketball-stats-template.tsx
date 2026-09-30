@@ -1,0 +1,328 @@
+import { useEffect } from "react";
+import { Link } from "wouter";
+import {
+  ArrowDown,
+  ArrowRight,
+  Check,
+  Download,
+  FileSpreadsheet,
+  LockKeyhole,
+  Upload,
+} from "lucide-react";
+import MarketingHeader from "@/components/marketing-header";
+
+const DOWNLOAD_URL = `${import.meta.env.BASE_URL}basketball-stats-template.csv`;
+
+const columnGroups = [
+  {
+    number: "01",
+    title: "Game details",
+    columns: ["Team Name", "Opponent", "Date", "Result W/L", "Team Score", "Opponent Score"],
+  },
+  {
+    number: "02",
+    title: "Player",
+    columns: ["Player Name"],
+  },
+  {
+    number: "03",
+    title: "Player stats",
+    columns: [
+      "FT Made",
+      "FT Attempted",
+      "2PT Made",
+      "2PT Attempted",
+      "3PT Made",
+      "3PT Attempted",
+      "Assists",
+      "Rebounds",
+      "Steals",
+      "Turnovers",
+      "Blocks",
+    ],
+  },
+];
+
+function usePageMetadata() {
+  useEffect(() => {
+    const previousTitle = document.title;
+    document.title = "Free Basketball Stats CSV Template | StecStats";
+
+    const description =
+      "Download a free basketball game-stats CSV template with no sign-up. Fill in one row per player per game, then create a free StecStats account to import CSV or Excel stats and track games.";
+    const changed: Array<{ element: HTMLMetaElement; previous: string | null; created: boolean }> = [];
+
+    const setMeta = (attribute: "name" | "property", key: string, content: string) => {
+      let element = document.head.querySelector<HTMLMetaElement>(`meta[${attribute}="${key}"]`);
+      const created = !element;
+      if (!element) {
+        element = document.createElement("meta");
+        element.setAttribute(attribute, key);
+        document.head.appendChild(element);
+      }
+      changed.push({ element, previous: element.getAttribute("content"), created });
+      element.setAttribute("content", content);
+    };
+
+    setMeta("name", "description", description);
+    setMeta("property", "og:title", "Free Basketball Stats CSV Template | StecStats");
+    setMeta("property", "og:description", description);
+
+    return () => {
+      document.title = previousTitle;
+      changed.forEach(({ element, previous, created }) => {
+        if (created) element.remove();
+        else if (previous === null) element.removeAttribute("content");
+        else element.setAttribute("content", previous);
+      });
+    };
+  }, []);
+}
+
+export default function BasketballStatsTemplate() {
+  usePageMetadata();
+
+  return (
+    <div className="flex min-h-[100dvh] flex-col bg-background text-foreground">
+      <MarketingHeader />
+
+      <main className="flex-1">
+        <section className="relative overflow-hidden border-b border-border/60">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 [background:radial-gradient(ellipse_55%_55%_at_78%_33%,hsl(var(--primary)/0.13),transparent_76%)]"
+          />
+           <div className="relative mx-auto grid max-w-screen-xl min-w-0 grid-cols-[minmax(0,1fr)] gap-12 px-4 pb-16 pt-14 sm:px-6 md:grid-cols-[minmax(0,1.05fr)_minmax(0,.95fr)] md:items-center md:gap-10 md:px-8 md:pb-24 md:pt-24">
+             <div className="min-w-0 max-w-2xl">
+              <p className="mb-6 inline-flex items-center gap-2 rounded-full border border-primary/30 bg-primary/10 px-3 py-1.5 text-[0.68rem] font-bold uppercase tracking-[0.2em] text-primary">
+                <FileSpreadsheet className="h-3.5 w-3.5" aria-hidden="true" />
+                Free CSV template
+              </p>
+               <h1 className="font-display text-[clamp(2.5rem,10vw,4.25rem)] font-bold uppercase leading-[0.92] tracking-tight text-secondary md:text-6xl lg:text-[5.5rem]">
+                 Free basketball stats sheet for every game.
+              </h1>
+              <p className="mt-7 max-w-xl text-base leading-relaxed text-muted-foreground sm:text-lg">
+                Download a basketball game-stats spreadsheet template, fill in your team&apos;s
+                numbers, and keep every game in one place. The CSV is yours to use—no account
+                needed to download it.
+              </p>
+              <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:items-center">
+                <a
+                  href={DOWNLOAD_URL}
+                  download="basketball-stats-template.csv"
+                  data-testid="link-download-basketball-stats-template"
+                  className="inline-flex min-h-12 items-center justify-center gap-2 rounded-md bg-primary px-6 py-3 text-sm font-bold uppercase tracking-wide text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                >
+                  <Download className="h-4 w-4" aria-hidden="true" />
+                  Download free CSV
+                </a>
+                <a
+                  href="#how-it-works"
+                  data-testid="link-how-template-works"
+                  className="inline-flex min-h-12 items-center justify-center gap-2 rounded-md border border-border bg-card/60 px-6 py-3 text-sm font-semibold text-foreground transition-colors hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                >
+                  How it works
+                  <ArrowDown className="h-4 w-4 text-primary" aria-hidden="true" />
+                </a>
+              </div>
+              <p className="mt-4 flex items-start gap-2 text-xs leading-relaxed text-muted-foreground">
+                <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />
+                No sign-up for the download. To import and track stats across games, create a free
+                account. No card required.
+              </p>
+            </div>
+
+             <div className="relative min-w-0 w-full max-w-xl justify-self-center md:justify-self-end" aria-label="Preview of a basketball stats sheet">
+              <div aria-hidden="true" className="absolute -inset-3 rotate-[2deg] rounded-xl border border-primary/20 bg-primary/[0.04]" />
+              <div className="relative overflow-hidden rounded-xl border border-border bg-card shadow-[0_24px_80px_hsl(var(--background)/0.45)]">
+                <div className="flex items-center justify-between gap-3 border-b border-border bg-background/60 px-5 py-4">
+                  <div className="flex items-center gap-3">
+                    <span className="flex h-9 w-9 items-center justify-center rounded-md border border-primary/30 bg-primary/10 text-primary">
+                      <FileSpreadsheet className="h-5 w-5" aria-hidden="true" />
+                    </span>
+                    <div>
+                      <p className="text-sm font-bold text-foreground">basketball-stats-template.csv</p>
+                      <p className="text-[0.65rem] uppercase tracking-[0.16em] text-muted-foreground">Game stats / CSV</p>
+                    </div>
+                  </div>
+                  <span className="hidden rounded border border-primary/30 px-2 py-1 text-[0.6rem] font-bold uppercase tracking-widest text-primary sm:inline-block">
+                    Free
+                  </span>
+                </div>
+                <div className="border-b border-border bg-primary/[0.06] px-5 py-5">
+                  <p className="text-[0.65rem] font-bold uppercase tracking-[0.2em] text-primary">The format</p>
+                  <p className="mt-2 font-display text-2xl font-bold uppercase leading-tight text-secondary sm:text-3xl">
+                    One player. One game. One row.
+                  </p>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[420px] border-collapse text-left text-xs">
+                    <caption className="sr-only">Illustrative preview of selected columns in the CSV template</caption>
+                    <thead className="bg-background/50 text-[0.62rem] uppercase tracking-wider text-muted-foreground">
+                      <tr>
+                        {["Date", "Opponent", "Player Name", "FT", "2PT", "3PT"].map((heading) => (
+                          <th key={heading} scope="col" className="whitespace-nowrap border-b border-r border-border/70 px-3 py-3 font-semibold last:border-r-0">
+                            {heading}
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody className="text-foreground/85">
+                      <tr>
+                        {["03/14/2025", "Eastview", "A. Rivers", "3/4", "5/8", "2/5"].map((value, i) => (
+                          <td key={i} className="whitespace-nowrap border-b border-r border-border/70 px-3 py-3 font-mono last:border-r-0">
+                            {value}
+                          </td>
+                        ))}
+                      </tr>
+                      <tr>
+                        {["03/14/2025", "Eastview", "M. Carter", "1/2", "4/7", "1/3"].map((value, i) => (
+                          <td key={i} className="whitespace-nowrap border-r border-border/70 px-3 py-3 font-mono last:border-r-0">
+                            {value}
+                          </td>
+                        ))}
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+                <p className="border-t border-border px-5 py-3 text-xs text-muted-foreground">
+                  Preview shows selected columns. The download includes all 18 fields.
+                </p>
+              </div>
+              <div className="relative mt-3 flex items-center justify-end gap-2 text-[0.65rem] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+                <span className="h-1.5 w-1.5 rounded-full bg-primary" />
+                Made for coaches and families
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section id="how-it-works" className="mx-auto max-w-screen-xl scroll-mt-28 px-4 py-16 sm:px-6 md:px-8 md:py-24">
+          <div className="mb-9 flex flex-col gap-3 md:mb-12 md:flex-row md:items-end md:justify-between">
+            <div>
+              <p className="text-xs font-bold uppercase tracking-[0.24em] text-primary">From sheet to season</p>
+              <h2 className="mt-3 font-display text-3xl font-bold uppercase leading-none text-secondary sm:text-4xl">
+                Three steps. No guesswork.
+              </h2>
+            </div>
+            <p className="max-w-md text-sm leading-relaxed text-muted-foreground">
+              Use the file in your spreadsheet editor. When your numbers are ready, bring them into
+              StecStats.
+            </p>
+          </div>
+
+          <div className="grid gap-px overflow-hidden rounded-lg border border-border bg-border md:grid-cols-3">
+            <div className="bg-card p-6 sm:p-7">
+              <div className="mb-7 flex items-center justify-between">
+                <span className="font-display text-3xl font-bold text-primary">01</span>
+                <Download className="h-5 w-5 text-primary" aria-hidden="true" />
+              </div>
+              <h3 className="font-display text-xl font-bold uppercase text-foreground">Download the CSV</h3>
+              <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
+                Get the template directly. You don&apos;t need to sign up or enter a card.
+              </p>
+            </div>
+            <div className="bg-card p-6 sm:p-7">
+              <div className="mb-7 flex items-center justify-between">
+                <span className="font-display text-3xl font-bold text-primary">02</span>
+                <FileSpreadsheet className="h-5 w-5 text-primary" aria-hidden="true" />
+              </div>
+              <h3 className="font-display text-xl font-bold uppercase text-foreground">Fill in each game</h3>
+              <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
+                Use one row per player per game. Replace or remove all example data before you
+                import; keep the column headings.
+              </p>
+            </div>
+            <div className="bg-card p-6 sm:p-7">
+              <div className="mb-7 flex items-center justify-between">
+                <span className="font-display text-3xl font-bold text-primary">03</span>
+                <Upload className="h-5 w-5 text-primary" aria-hidden="true" />
+              </div>
+              <h3 className="font-display text-xl font-bold uppercase text-foreground">Import and track</h3>
+              <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
+                Create a free account, upload your filled CSV or Excel (.xlsx) game-stats file,
+                check the column mapping, then track stats across games.
+              </p>
+            </div>
+          </div>
+        </section>
+
+        <section className="border-y border-border/60 bg-card/35">
+          <div className="mx-auto grid max-w-screen-xl gap-10 px-4 py-16 sm:px-6 md:grid-cols-[minmax(0,.8fr)_minmax(0,1.2fr)] md:gap-16 md:px-8 md:py-20">
+            <div>
+              <p className="text-xs font-bold uppercase tracking-[0.24em] text-primary">Inside the template</p>
+              <h2 className="mt-3 font-display text-3xl font-bold uppercase leading-[1.05] text-secondary sm:text-4xl">
+                The columns your game needs.
+              </h2>
+              <p className="mt-5 max-w-sm text-sm leading-relaxed text-muted-foreground">
+                Each row ties a player&apos;s stat line to a team and game. Repeat the game details
+                for every player in that game. Enter made and attempted shots separately, and use
+                W or L for the result.
+              </p>
+              <div className="mt-6 flex items-start gap-3 rounded-md border border-primary/25 bg-primary/[0.07] p-4 text-sm leading-relaxed text-foreground/85">
+                <LockKeyhole className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+                <p>These are the fields to map during import. Review the preview before confirming your upload.</p>
+              </div>
+            </div>
+            <div className="space-y-3">
+              {columnGroups.map((group) => (
+                <div key={group.number} className="grid gap-3 rounded-lg border border-border bg-card p-5 sm:grid-cols-[145px_1fr] sm:gap-5 sm:p-6">
+                  <div>
+                    <span className="font-mono text-xs text-primary">{group.number} /</span>
+                    <h3 className="mt-1 font-display text-lg font-bold uppercase text-foreground">{group.title}</h3>
+                  </div>
+                  <ul className="flex flex-wrap gap-2" aria-label={`${group.title} columns`}>
+                    {group.columns.map((column) => (
+                      <li key={column} className="rounded border border-border bg-background/65 px-2.5 py-1.5 text-xs font-medium text-foreground/85">
+                        {column}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        <section className="mx-auto max-w-screen-xl px-4 py-16 sm:px-6 md:px-8 md:py-24">
+          <div className="relative overflow-hidden rounded-xl border border-primary/25 bg-card px-6 py-10 sm:px-10 md:px-14 md:py-14">
+            <div aria-hidden="true" className="pointer-events-none absolute right-0 top-0 h-full w-2/3 [background:radial-gradient(ellipse_at_top_right,hsl(var(--primary)/0.14),transparent_70%)]" />
+            <div className="relative flex flex-col gap-8 md:flex-row md:items-end md:justify-between">
+              <div className="max-w-xl">
+                <p className="text-xs font-bold uppercase tracking-[0.24em] text-primary">When the sheet is filled</p>
+                <h2 className="mt-3 font-display text-3xl font-bold uppercase leading-tight text-secondary sm:text-4xl">
+                  Let the season add up.
+                </h2>
+                <p className="mt-4 text-sm leading-relaxed text-muted-foreground sm:text-base">
+                  Free stats tracking requires an account, but no card. Video and highlights are
+                  Pro features and are not included in the free plan.
+                </p>
+              </div>
+              <div className="flex shrink-0 flex-col gap-3 sm:flex-row md:flex-col lg:flex-row">
+                <Link
+                  href="/sign-up"
+                  data-testid="link-sign-up-for-stats"
+                  className="inline-flex min-h-12 items-center justify-center gap-2 rounded-md bg-primary px-6 py-3 text-sm font-bold uppercase tracking-wide text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                >
+                  Start tracking free
+                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                </Link>
+                <Link
+                  href="/pricing"
+                  data-testid="link-view-pricing"
+                  className="inline-flex min-h-12 items-center justify-center rounded-md border border-border bg-background/50 px-6 py-3 text-sm font-semibold text-foreground transition-colors hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                >
+                  See plans
+                </Link>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <footer className="border-t border-border/60 px-4 py-6 text-center text-xs text-muted-foreground">
+        StecStats · A place for every game&apos;s numbers.
+      </footer>
+    </div>
+  );
+}

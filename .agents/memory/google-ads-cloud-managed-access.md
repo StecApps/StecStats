@@ -56,3 +56,9 @@ The owner chose a low-bid Search reach experiment instead of raising the expensi
 **Why:** The approved Search campaign was eligible but had no impressions; its central tracker terms were below Google's estimated first-page bid, while some adjacent terms had lower estimates but limited reach. Wider, tightly matched intent is a controlled way to test affordable reach without bidding up the central terms or importing unrelated traffic. The connected service account received a permission denial for keyword planning, so untested terms have no reliable pre-launch volume or CPC forecast.
 
 **How to apply:** Review keyword approval, search terms, actual CPC, impressions, clicks, and signup outcomes after several days. Do not promise cheaper traffic from estimates or mistake Google Ads impressions for site visits. Confirm with the owner before increasing the average daily budget, loosening match types, or changing campaign goals.
+
+After the no-impression Search diagnosis, the owner chose relevant website visits and signups over low-quality ad/video impressions or faster but more expensive Search visibility. Use a practical, freely accessible basketball-stats template as a content and coach-outreach entry point, with free account signup to import and track filled data.
+
+**Why:** An approved ad can still receive no impressions at low rank; more cheap impressions from Display or video would not establish interest in the product. A genuinely usable template gives coaches something worth visiting and sharing without misrepresenting the free tier.
+
+**How to apply:** Do not treat an unpublished landing page as live inventory, and do not redirect Google Ads to it before publication and verification. Measure actual landing visits/downloads/signups after distribution; keep first paid subscriptions separate from signup optimization. Seek owner consent before changing bids, average budget, or campaign goals.
