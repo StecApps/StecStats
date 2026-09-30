@@ -11,7 +11,8 @@ import {
 } from "lucide-react";
 import MarketingHeader from "@/components/marketing-header";
 
-const DOWNLOAD_URL = `${import.meta.env.BASE_URL}basketball-stats-template.csv`;
+const EXCEL_DOWNLOAD_URL = `${import.meta.env.BASE_URL}basketball-stats-template.xlsx`;
+const CSV_DOWNLOAD_URL = `${import.meta.env.BASE_URL}basketball-stats-template.csv`;
 
 const columnGroups = [
   {
@@ -46,10 +47,10 @@ const columnGroups = [
 function usePageMetadata() {
   useEffect(() => {
     const previousTitle = document.title;
-    document.title = "Free Basketball Stats CSV Template | StecStats";
+    document.title = "Free Basketball Stats Spreadsheet | StecStats";
 
     const description =
-      "Download a free basketball game-stats CSV template with no sign-up. Fill in one row per player per game, then create a free StecStats account to import CSV or Excel stats and track games.";
+      "Download a free basketball game-stats Excel template with no sign-up. Fill in one row per player per game, then create a free StecStats account to import and track your stats.";
     const changed: Array<{ element: HTMLMetaElement; previous: string | null; created: boolean }> = [];
 
     const setMeta = (attribute: "name" | "property", key: string, content: string) => {
@@ -65,7 +66,7 @@ function usePageMetadata() {
     };
 
     setMeta("name", "description", description);
-    setMeta("property", "og:title", "Free Basketball Stats CSV Template | StecStats");
+    setMeta("property", "og:title", "Free Basketball Stats Spreadsheet | StecStats");
     setMeta("property", "og:description", description);
 
     return () => {
@@ -96,25 +97,24 @@ export default function BasketballStatsTemplate() {
              <div className="min-w-0 max-w-2xl">
               <p className="mb-6 inline-flex items-center gap-2 rounded-full border border-primary/30 bg-primary/10 px-3 py-1.5 text-[0.68rem] font-bold uppercase tracking-[0.2em] text-primary">
                 <FileSpreadsheet className="h-3.5 w-3.5" aria-hidden="true" />
-                Free CSV template
+                 Free Excel + CSV templates
               </p>
                <h1 className="font-display text-[clamp(2.5rem,10vw,4.25rem)] font-bold uppercase leading-[0.92] tracking-tight text-secondary md:text-6xl lg:text-[5.5rem]">
                  Free basketball stats sheet for every game.
               </h1>
               <p className="mt-7 max-w-xl text-base leading-relaxed text-muted-foreground sm:text-lg">
-                Download a basketball game-stats spreadsheet template, fill in your team&apos;s
-                numbers, and keep every game in one place. The CSV is yours to use—no account
-                needed to download it.
+                 Download a ready-to-use basketball stats workbook, fill in your team&apos;s
+                 numbers, and keep every game in one place. No account needed to download it.
               </p>
               <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:items-center">
                 <a
-                  href={DOWNLOAD_URL}
-                  download="basketball-stats-template.csv"
+                   href={EXCEL_DOWNLOAD_URL}
+                   download="basketball-stats-template.xlsx"
                   data-testid="link-download-basketball-stats-template"
                   className="inline-flex min-h-12 items-center justify-center gap-2 rounded-md bg-primary px-6 py-3 text-sm font-bold uppercase tracking-wide text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
                 >
                   <Download className="h-4 w-4" aria-hidden="true" />
-                  Download free CSV
+                   Download Excel template
                 </a>
                 <a
                   href="#how-it-works"
@@ -125,9 +125,15 @@ export default function BasketballStatsTemplate() {
                   <ArrowDown className="h-4 w-4 text-primary" aria-hidden="true" />
                 </a>
               </div>
+              <p className="mt-3 text-sm text-muted-foreground">
+                Prefer a plain file?{" "}
+                <a href={CSV_DOWNLOAD_URL} download="basketball-stats-template.csv" className="font-semibold text-primary underline underline-offset-4 hover:text-primary/80">
+                  Download the CSV version
+                </a>
+              </p>
               <p className="mt-4 flex items-start gap-2 text-xs leading-relaxed text-muted-foreground">
                 <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />
-                No sign-up for the download. To import and track stats across games, create a free
+                 No sign-up for either download. To import and track stats across games, create a free
                 account. No card required.
               </p>
             </div>
@@ -141,8 +147,8 @@ export default function BasketballStatsTemplate() {
                       <FileSpreadsheet className="h-5 w-5" aria-hidden="true" />
                     </span>
                     <div>
-                      <p className="text-sm font-bold text-foreground">basketball-stats-template.csv</p>
-                      <p className="text-[0.65rem] uppercase tracking-[0.16em] text-muted-foreground">Game stats / CSV</p>
+                       <p className="text-sm font-bold text-foreground">basketball-stats-template.xlsx</p>
+                       <p className="text-[0.65rem] uppercase tracking-[0.16em] text-muted-foreground">Game stats / Excel</p>
                     </div>
                   </div>
                   <span className="hidden rounded border border-primary/30 px-2 py-1 text-[0.6rem] font-bold uppercase tracking-widest text-primary sm:inline-block">
@@ -217,9 +223,9 @@ export default function BasketballStatsTemplate() {
                 <span className="font-display text-3xl font-bold text-primary">01</span>
                 <Download className="h-5 w-5 text-primary" aria-hidden="true" />
               </div>
-              <h3 className="font-display text-xl font-bold uppercase text-foreground">Download the CSV</h3>
+               <h3 className="font-display text-xl font-bold uppercase text-foreground">Download the workbook</h3>
               <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
-                Get the template directly. You don&apos;t need to sign up or enter a card.
+                 Get a formatted Excel workbook, or choose the plain CSV. No sign-up or card required.
               </p>
             </div>
             <div className="bg-card p-6 sm:p-7">

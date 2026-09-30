@@ -363,3 +363,17 @@ mtime_ms = 1790122737149
 storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:aae487fc-cd3a-4c3a-8c60-4afde524dae2/56dcb88a-f2c4-4a85-8a1d-9cd5f4fbdeeb/90e5687c-06f4-4771-a702-526966ab5b3a"
 storage_version_token = "1790122768891771"
 content_type = "application/pdf"
+
+[[outputs]]
+id = "ZexjBXUc71nwvtizmEBed"
+uri = "file://artifacts/hoops-stats/public/basketball-stats-template.xlsx"
+type = "table"
+title = "Basketball Stats Excel Template"
+description = "Formatted .xlsx workbook with a game-stats sheet, example row, input guidance, frozen headings, and a how-to-use tab."
+logical_id = "9ba6c93b-b420-4494-b2b1-f4b9f9df21de"
+content_hash = "sha256:a6b8ea04e1ef63f9eb649d59e372f88945c4380e215f0154c80b2b1481e94c54"
+size = 15338
+mtime_ms = 1790794582748
+storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:aae487fc-cd3a-4c3a-8c60-4afde524dae2/9ba6c93b-b420-4494-b2b1-f4b9f9df21de/4c3e3766-34da-4091-839b-2d89c0e58552"
+storage_version_token = "1790794656108108"
+content_type = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
