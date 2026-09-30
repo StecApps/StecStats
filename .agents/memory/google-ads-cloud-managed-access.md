@@ -50,3 +50,9 @@ The first paid StecStats subscription is a separate, secondary Google Ads offlin
 **Why:** The account has unrelated purchase goals and live signup optimization. Mixing trial activation or unrelated products into paid ROI would report revenue that has not occurred and alter bidding signals.
 
 **How to apply:** Keep paid reporting and Ads upload distinct from browser signup and checkout-return events. Verify actual Ads upload only after a genuine charge, and recheck current API access rather than requesting a legacy developer token on assumption.
+
+The owner chose a low-bid Search reach experiment instead of raising the expensive "basketball stats tracker" bids. Expand with relevant phrase-match coach, stat-keeping, and Excel-import searches at a per-keyword maximum below $0.70; keep the campaign's $5 average daily budget and signup-only goal. The owner's "can go up to 10 a day" comment was treated as acceptance of Google's possible $10 single-day spend under the existing $5 average budget, not an instruction to double that average budget.
+
+**Why:** The approved Search campaign was eligible but had no impressions; its central tracker terms were below Google's estimated first-page bid, while some adjacent terms had lower estimates but limited reach. Wider, tightly matched intent is a controlled way to test affordable reach without bidding up the central terms or importing unrelated traffic. The connected service account received a permission denial for keyword planning, so untested terms have no reliable pre-launch volume or CPC forecast.
+
+**How to apply:** Review keyword approval, search terms, actual CPC, impressions, clicks, and signup outcomes after several days. Do not promise cheaper traffic from estimates or mistake Google Ads impressions for site visits. Confirm with the owner before increasing the average daily budget, loosening match types, or changing campaign goals.
