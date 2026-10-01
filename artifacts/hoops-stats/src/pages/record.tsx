@@ -3936,98 +3936,10 @@ export default function RecordGame() {
             </div>
           )}
 
-          {/* Saved-game video, Film Room, and reels in one scrollable view */}
+          {/* Saved-game reels first, followed by full-game video and Film Room */}
           {isEditing && existingVideoObjectPath && !recordedPreviewUrl && (
             <div className="space-y-5">
-              <div className="space-y-3">
-                {streamProxySkipped && (
-                  <p className="rounded-md bg-blue-500/10 text-blue-400 px-3 py-2 text-sm">
-                    This recording is too long for the iOS app to optimize — it plays natively here in your browser.
-                  </p>
-                )}
-                {streamVideoUrl ? (
-                  <video
-                    ref={playbackRef}
-                    src={streamVideoUrl}
-                    controls
-                    playsInline
-                    preload="none"
-                    onLoadedMetadata={(e) => {
-                      const v = e.currentTarget;
-                      setReviewIsPortrait(v.videoWidth > 0 && v.videoHeight > v.videoWidth);
-                      // After a token-refresh src swap, restore the saved position and
-                      // resume playback. Using the React prop (not addEventListener) ensures
-                      // the handler is always registered before the browser fires the event,
-                      // even when metadata is served from cache immediately after src changes.
-                      const restore = streamTokenPendingRestoreRef.current;
-                      if (restore) {
-                        streamTokenPendingRestoreRef.current = null;
-                        if (restore.time > 0) v.currentTime = restore.time;
-                        if (restore.play) v.play().catch(() => {/* autoplay policy — coach can tap play */});
-                      }
-                      // Successful load — reset the retry counter so a future expiry
-                      // gets a full budget of re-mint attempts.
-                      streamTokenRefreshAttemptsRef.current = 0;
-                    }}
-                    onError={(e) => {
-                      const v = e.currentTarget;
-                      const err = v.error;
-                      const codes: Record<number, string> = {
-                        1: "MEDIA_ERR_ABORTED", 2: "MEDIA_ERR_NETWORK",
-                        3: "MEDIA_ERR_DECODE", 4: "MEDIA_ERR_SRC_NOT_SUPPORTED",
-                      };
-                      const msg = err ? `${codes[err.code] ?? `code ${err.code}`}: ${err.message || "(no message)"}` : "unknown error";
-                      console.error("[video error]", msg, v.src);
-                      // Browsers may surface a 401/403 from an expired token as either
-                      // MEDIA_ERR_NETWORK (code 2) or MEDIA_ERR_SRC_NOT_SUPPORTED (code 4),
-                      // depending on browser and network stack. Handle both for /stream/ URLs.
-                      // Delegate to doStreamTokenRefresh (single-flight guard) so rapid
-                      // repeated error events don't spawn concurrent mints or duplicate banners.
-                      // Bounded by MAX_TOKEN_REFRESH_ATTEMPTS: if the new source also errors
-                      // (genuinely corrupt/unsupported asset), we fall through to the legacy
-                      // banner after the budget is exhausted.
-                      const MAX_TOKEN_REFRESH_ATTEMPTS = 2;
-                      if ((err?.code === 2 || err?.code === 4) && (v.src.includes("/stream/") || v.src.includes("/hls/")) && gameId
-                          && streamTokenRefreshAttemptsRef.current < MAX_TOKEN_REFRESH_ATTEMPTS) {
-                        streamTokenRefreshAttemptsRef.current++;
-                        doStreamTokenRefresh(v.currentTime, !v.paused && !v.ended);
-                        return; // guard is set; streamVideoError shows if mint fails
-                      }
-                      const banner = document.createElement("p");
-                      banner.style.cssText = "color:#f87171;font-size:0.8rem;text-align:center;padding:4px";
-                      banner.textContent = `⚠ Video error: ${msg}`;
-                      v.parentElement?.appendChild(banner);
-                    }}
-                    className="block w-auto max-w-full max-h-[70vh] mx-auto rounded-lg bg-black landscape:max-h-none landscape:w-[62vw]"
-                  />
-                ) : (
-                  <div className="flex items-center gap-2 py-8 text-sm text-muted-foreground justify-center">
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    {streamVideoPreparing ? "Preparing video for playback…" : "Loading video…"}
-                  </div>
-                )}
-                {streamVideoError && (
-                  <p className="text-sm text-destructive text-center py-1">⚠ {streamVideoError}</p>
-                )}
-                {reviewIsPortrait && (
-                  <p className="text-xs text-muted-foreground">
-                    Portrait clip — will show with black bars when watched on a landscape screen.
-                  </p>
-                )}
-                <FilmRoom
-                  key={`${gameId}:${initialFilmPlayerId ?? "all"}`}
-                  videoRef={playbackRef}
-                  events={events}
-                  players={players ?? []}
-                  initialPlayerId={initialFilmPlayerId}
-                  videoOffsetMs={videoOffsetMs}
-                  videoDurationMs={gameToEdit?.videoDurationMs ?? null}
-                  videoHalf2StartMs={gameToEdit?.videoHalf2StartMs ?? null}
-                  videoHalftimeGapMs={gameToEdit?.videoHalftimeGapMs ?? null}
-                />
-              </div>
-
-              <section aria-label="Game reels" className="space-y-3 border-t border-border/60 pt-5">
+              <section aria-label="Game reels" className="space-y-3">
                 <div className="max-w-md rounded-lg border border-primary/30 bg-primary/5 p-4 space-y-3">
                   <div className="flex items-center gap-2">
                     <Sparkles className="w-5 h-5 text-primary" />
@@ -4338,6 +4250,93 @@ export default function RecordGame() {
                   </div>
                 )}
               </section>
+              <div className="space-y-3 border-t border-border/60 pt-5">
+                {streamProxySkipped && (
+                  <p className="rounded-md bg-blue-500/10 text-blue-400 px-3 py-2 text-sm">
+                    This recording is too long for the iOS app to optimize — it plays natively here in your browser.
+                  </p>
+                )}
+                {streamVideoUrl ? (
+                  <video
+                    ref={playbackRef}
+                    src={streamVideoUrl}
+                    controls
+                    playsInline
+                    preload="none"
+                    onLoadedMetadata={(e) => {
+                      const v = e.currentTarget;
+                      setReviewIsPortrait(v.videoWidth > 0 && v.videoHeight > v.videoWidth);
+                      // After a token-refresh src swap, restore the saved position and
+                      // resume playback. Using the React prop (not addEventListener) ensures
+                      // the handler is always registered before the browser fires the event,
+                      // even when metadata is served from cache immediately after src changes.
+                      const restore = streamTokenPendingRestoreRef.current;
+                      if (restore) {
+                        streamTokenPendingRestoreRef.current = null;
+                        if (restore.time > 0) v.currentTime = restore.time;
+                        if (restore.play) v.play().catch(() => {/* autoplay policy — coach can tap play */});
+                      }
+                      // Successful load — reset the retry counter so a future expiry
+                      // gets a full budget of re-mint attempts.
+                      streamTokenRefreshAttemptsRef.current = 0;
+                    }}
+                    onError={(e) => {
+                      const v = e.currentTarget;
+                      const err = v.error;
+                      const codes: Record<number, string> = {
+                        1: "MEDIA_ERR_ABORTED", 2: "MEDIA_ERR_NETWORK",
+                        3: "MEDIA_ERR_DECODE", 4: "MEDIA_ERR_SRC_NOT_SUPPORTED",
+                      };
+                      const msg = err ? `${codes[err.code] ?? `code ${err.code}`}: ${err.message || "(no message)"}` : "unknown error";
+                      console.error("[video error]", msg, v.src);
+                      // Browsers may surface a 401/403 from an expired token as either
+                      // MEDIA_ERR_NETWORK (code 2) or MEDIA_ERR_SRC_NOT_SUPPORTED (code 4),
+                      // depending on browser and network stack. Handle both for /stream/ URLs.
+                      // Delegate to doStreamTokenRefresh (single-flight guard) so rapid
+                      // repeated error events don't spawn concurrent mints or duplicate banners.
+                      // Bounded by MAX_TOKEN_REFRESH_ATTEMPTS: if the new source also errors
+                      // (genuinely corrupt/unsupported asset), we fall through to the legacy
+                      // banner after the budget is exhausted.
+                      const MAX_TOKEN_REFRESH_ATTEMPTS = 2;
+                      if ((err?.code === 2 || err?.code === 4) && (v.src.includes("/stream/") || v.src.includes("/hls/")) && gameId
+                          && streamTokenRefreshAttemptsRef.current < MAX_TOKEN_REFRESH_ATTEMPTS) {
+                        streamTokenRefreshAttemptsRef.current++;
+                        doStreamTokenRefresh(v.currentTime, !v.paused && !v.ended);
+                        return; // guard is set; streamVideoError shows if mint fails
+                      }
+                      const banner = document.createElement("p");
+                      banner.style.cssText = "color:#f87171;font-size:0.8rem;text-align:center;padding:4px";
+                      banner.textContent = `⚠ Video error: ${msg}`;
+                      v.parentElement?.appendChild(banner);
+                    }}
+                    className="block w-auto max-w-full max-h-[70vh] mx-auto rounded-lg bg-black landscape:max-h-none landscape:w-[62vw]"
+                  />
+                ) : (
+                  <div className="flex items-center gap-2 py-8 text-sm text-muted-foreground justify-center">
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    {streamVideoPreparing ? "Preparing video for playback…" : "Loading video…"}
+                  </div>
+                )}
+                {streamVideoError && (
+                  <p className="text-sm text-destructive text-center py-1">⚠ {streamVideoError}</p>
+                )}
+                {reviewIsPortrait && (
+                  <p className="text-xs text-muted-foreground">
+                    Portrait clip — will show with black bars when watched on a landscape screen.
+                  </p>
+                )}
+                <FilmRoom
+                  key={`${gameId}:${initialFilmPlayerId ?? "all"}`}
+                  videoRef={playbackRef}
+                  events={events}
+                  players={players ?? []}
+                  initialPlayerId={initialFilmPlayerId}
+                  videoOffsetMs={videoOffsetMs}
+                  videoDurationMs={gameToEdit?.videoDurationMs ?? null}
+                  videoHalf2StartMs={gameToEdit?.videoHalf2StartMs ?? null}
+                  videoHalftimeGapMs={gameToEdit?.videoHalftimeGapMs ?? null}
+                />
+              </div>
               <div className="space-y-3 border-t border-border/60 pt-5">
                 <div className="max-w-md space-y-1">
                   <Label className="text-xs text-muted-foreground">
