@@ -3,6 +3,7 @@ import { useAuth } from "@clerk/react";
 import { backgroundUpload, PENDING_VIDEO_UPLOADS_KEY } from "@/lib/backgroundUpload";
 import { uploadVideoBlob } from "@/lib/videoUpload";
 import FilmRoom from "@/components/film-room";
+import GameVideoLinks from "@/components/game-video-links";
 import SidelineMode from "@/components/sideline-mode";
 import { 
   useListPlayers, 
@@ -127,6 +128,7 @@ export default function RecordGame() {
   const { getToken, isLoaded: authLoaded } = useAuth();
   const params = useParams();
   const search = useSearch();
+  const requestedVideoSection = new URLSearchParams(search).get("video");
   const playerIdParam = Number(new URLSearchParams(search).get("playerId"));
   const requestedPlayerId = Number.isInteger(playerIdParam) && playerIdParam > 0 ? playerIdParam : null;
   const gameId = params.id ? parseInt(params.id, 10) : undefined;
@@ -636,6 +638,19 @@ export default function RecordGame() {
   const [recordedSegments, setRecordedSegments] = useState<Blob[]>([]);
   const [recordedBlob, setRecordedBlob] = useState<Blob | null>(null);
   const [recordedPreviewUrl, setRecordedPreviewUrl] = useState<string | null>(null);
+  // Video shortcuts arrive before the saved-game data has hydrated. Scroll only
+  // when its real review sections are mounted, not while the loading screen shows.
+  useEffect(() => {
+    if (!isEditing || gameLoading || !existingVideoObjectPath || recordedPreviewUrl
+        || !["highlights", "lowlights", "film"].includes(requestedVideoSection ?? "")) return;
+    const frame = requestAnimationFrame(() => {
+      const section = document.getElementById(`game-${requestedVideoSection}`);
+      if (!section) return;
+      section.scrollIntoView({ block: "start" });
+      section.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [gameId, gameLoading, existingVideoObjectPath, recordedPreviewUrl, requestedVideoSection, isEditing, isPro]);
   const [isAssemblingBlob, setIsAssemblingBlob] = useState(false);
   const [assemblyStuckSec, setAssemblyStuckSec] = useState(0);
   const assemblyStuckIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -3657,10 +3672,10 @@ export default function RecordGame() {
         </DialogContent>
       </Dialog>
       <div className="flex items-center gap-4">
-        <Button variant="ghost" size="icon" onClick={() => navigate("/dashboard")}><ArrowLeft className="w-5 h-5" /></Button>
+        <Button variant="ghost" size="icon" aria-label={isEditing ? "Back to games" : "Back to dashboard"} onClick={() => navigate(isEditing ? "/games" : "/dashboard")}><ArrowLeft className="w-5 h-5" /></Button>
         <h1 className="flex items-center gap-3 text-4xl font-display font-bold uppercase tracking-tight text-foreground">
           <span className="w-1.5 h-8 rounded-full bg-primary shadow-[0_0_12px_hsl(var(--primary)/0.6)]" />
-          {isEditing ? "Edit Game" : "Record Game"}
+          {isEditing ? "Game Details" : "Record Game"}
         </h1>
         {isRecording && selectedPlayerIds.length > 0 && (
           <Button
@@ -3674,6 +3689,18 @@ export default function RecordGame() {
           </Button>
         )}
       </div>
+
+      {isEditing && existingVideoObjectPath && !recordedPreviewUrl && (
+        <section aria-label="Video shortcuts" className="rounded-lg border border-primary/25 bg-card/40 p-4 sm:p-5">
+          <h2 className="font-display text-xl font-bold uppercase text-foreground">Game Videos</h2>
+          <p className="mb-3 mt-1 text-sm text-muted-foreground">Choose a video to jump straight to it. Your saved reels stay with this game.</p>
+          <GameVideoLinks
+            game={{ id: gameId!, videoObjectPath: existingVideoObjectPath, highlightStatus: highlight?.status, lowlightStatus: lowlight?.status }}
+            inDetails
+            showLowlights={isPro}
+          />
+        </section>
+      )}
 
       <Card className="border-border/60 bg-card/40">
         <CardContent className="p-6 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
@@ -3768,7 +3795,7 @@ export default function RecordGame() {
       <Card className="border-border/60 bg-card/40">
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-xl">
-            <Video className="w-5 h-5 text-primary" /> Record &amp; go live
+            <Video className="w-5 h-5 text-primary" /> {isEditing && existingVideoObjectPath ? "Game Videos" : "Record & go live"}
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -3940,7 +3967,7 @@ export default function RecordGame() {
           {isEditing && existingVideoObjectPath && !recordedPreviewUrl && (
             <div className="space-y-5">
               <section aria-label="Game reels" className="space-y-3">
-                <div className="max-w-md rounded-lg border border-primary/30 bg-primary/5 p-4 space-y-3">
+                <div id="game-highlights" tabIndex={-1} className="max-w-md scroll-mt-24 rounded-lg border border-primary/30 bg-primary/5 p-4 space-y-3 focus-visible:outline focus-visible:outline-primary">
                   <div className="flex items-center gap-2">
                     <Sparkles className="w-5 h-5 text-primary" />
                     <span className="font-display font-bold uppercase tracking-wide text-foreground">Highlight Reel</span>
@@ -4151,7 +4178,7 @@ export default function RecordGame() {
                 </div>
 
                 {isPro && (
-                  <div className="max-w-md rounded-lg border border-orange-500/30 bg-orange-500/5 p-4 space-y-3">
+                  <div id="game-lowlights" tabIndex={-1} className="max-w-md scroll-mt-24 rounded-lg border border-orange-500/30 bg-orange-500/5 p-4 space-y-3 focus-visible:outline focus-visible:outline-primary">
                     <div className="flex items-center gap-2">
                       <BarChart2 className="w-5 h-5 text-orange-400" />
                       <span className="font-display font-bold uppercase tracking-wide text-foreground">Lowlight Reel</span>
@@ -4250,7 +4277,7 @@ export default function RecordGame() {
                   </div>
                 )}
               </section>
-              <div className="space-y-3 border-t border-border/60 pt-5">
+              <div id="game-film" tabIndex={-1} className="scroll-mt-24 space-y-3 border-t border-border/60 pt-5 focus-visible:outline focus-visible:outline-primary">
                 {streamProxySkipped && (
                   <p className="rounded-md bg-blue-500/10 text-blue-400 px-3 py-2 text-sm">
                     This recording is too long for the iOS app to optimize — it plays natively here in your browser.

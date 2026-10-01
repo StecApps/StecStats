@@ -32,6 +32,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { PlayerTeamDetails } from "@/pages/dashboard";
+import GameVideoLinks from "@/components/game-video-links";
 
 /** Basketball seasons run August 1 through July 31. Parse the date, not local midnight. */
 export function seasonYearStart(date: string): number {
@@ -257,7 +258,6 @@ function GameRow({ game, sport, selectedPlayerId }: {
             <p className="mt-1.5 flex items-center gap-1.5 text-xs text-muted-foreground">
               <CalendarDays className="h-3 w-3" aria-hidden="true" />
               {dateLabel(game.date)}
-              {game.highlightStatus === "ready" && <span className="text-primary">· Reel ready</span>}
             </p>
           </div>
           <div className="shrink-0 text-right">
@@ -286,9 +286,16 @@ function GameRow({ game, sport, selectedPlayerId }: {
           aria-label={`View ${game.opponent} game details and reels`}
           className="inline-flex shrink-0 items-center justify-center gap-2 self-start rounded-md border border-border bg-background/50 px-3 py-2 text-xs font-semibold uppercase tracking-wider text-foreground transition-colors hover:border-primary/60 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary lg:self-auto"
         >
-          Details <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+           Game Details <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
         </Link>
       </div>
+       <div className="border-t border-border/30 px-4 py-3 sm:px-5">
+         {game.videoObjectPath ? (
+           <GameVideoLinks game={game} playerId={selectedPlayerId} />
+         ) : (
+           <p className="text-xs text-muted-foreground">No video recorded for this game</p>
+         )}
+       </div>
     </article>
   );
 }
