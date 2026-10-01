@@ -17,6 +17,7 @@
 - [broadcaster-left vs stream-ended are different signals](broadcaster-left-vs-stream-ended.md) — WS drop should reconnect; intentional stop shows final score; conflating them kicks viewers.
 - [Drizzle schema not pushed in sandbox](drizzle-schema-not-pushed.md) — fresh env may reference tables never pushed; run `drizzle-kit push` before assuming a query bug.
 - [Stripe connector credential field names](stripe-connector-credentials.md) — Replit's Stripe connection API returns `settings.secret` (string key itself), not `settings.secret_key` as generic templates show.
+- [Stripe payout diagnostics](stripe-payout-diagnostics.md) — sandbox balances and incomplete production mirrors cannot establish where real merchant funds settled.
 - [@workspace/db is a composite emitDeclarationOnly project](db-composite-declarations.md) — after a schema change, consumers read stale `lib/db/dist/*.d.ts`; rebuild with `tsc -b lib/db --force`, not just deleting tsbuildinfo.
 - [Highlight reel pipeline](highlight-reel.md) — fire-and-forget MP4 of good plays; `processing` must be timeout-recoverable and a game edit must invalidate the stored reel.
 - [Reel generation on RAM-backed /tmp](highlight-oom-loop.md) — never build the full local proxy; extract from GCS chunks (≤2 local), or tmpfs OOM SIGKILL loops the server; <10KB GCS chunks are stubs, treat as missing.
