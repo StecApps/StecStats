@@ -62,3 +62,9 @@ After the no-impression Search diagnosis, the owner chose relevant website visit
 **Why:** An approved ad can still receive no impressions at low rank; more cheap impressions from Display or video would not establish interest in the product. A genuinely usable template gives coaches something worth visiting and sharing without misrepresenting the free tier.
 
 **How to apply:** Do not treat an unpublished landing page as live inventory, and do not redirect Google Ads to it before publication and verification. Measure actual landing visits/downloads/signups after distribution; keep first paid subscriptions separate from signup optimization. Seek owner consent before changing bids, average budget, or campaign goals.
+
+Spreadsheet offers can receive Google's `FREE_DESKTOP_SOFTWARE` restriction even when the download is an ordinary macro-free Excel workbook. Inspect asset-level policy findings as well as the overall ad status before blaming low bids for ongoing nondelivery.
+
+**Why:** A verified non-executable workbook offer was classified under the desktop-software policy at the headline level. Google's official policy explicitly excludes cloud services, so registration as a desktop-software distributor is not automatically the appropriate remedy for a browser-based app and a data-document offer.
+
+**How to apply:** Verify the actual download and distinguish spreadsheet documents from installable software in a truthful policy dispute. Consult https://support.google.com/adspolicy/answer/13528034 and the current appeal instructions. Keep budgets and bids unchanged while diagnosing policy restrictions; do not repeatedly edit or appeal without evidence, as Google limits appeals.
