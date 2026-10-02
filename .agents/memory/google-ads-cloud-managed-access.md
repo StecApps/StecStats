@@ -68,3 +68,9 @@ Spreadsheet offers can receive Google's `FREE_DESKTOP_SOFTWARE` restriction even
 **Why:** A verified non-executable workbook offer was classified under the desktop-software policy at the headline level. Google's official policy explicitly excludes cloud services, so registration as a desktop-software distributor is not automatically the appropriate remedy for a browser-based app and a data-document offer.
 
 **How to apply:** Verify the actual download and distinguish spreadsheet documents from installable software in a truthful policy dispute. Consult https://support.google.com/adspolicy/answer/13528034 and the current appeal instructions. Keep budgets and bids unchanged while diagnosing policy restrictions; do not repeatedly edit or appeal without evidence, as Google limits appeals.
+
+Keep template-download and browser-tracker search intent separate, with matching ad copy and landing pages. The owner approved this separation without changing keyword match types, click ceilings, the average daily budget, or the signup-only goal.
+
+**Why:** Sending tracker/app searches to a spreadsheet offer mismatches intent. Google's Ad Strength is creative feedback, not an input to Ad Rank or auction eligibility; improving its grade is not a guarantee of more impressions.
+
+**How to apply:** Preserve effective inherited bids when moving keywords between groups. Query Google Ads nested fields individually rather than selecting whole message objects, validate mutations before applying them, and compare live budget, targeting, goals, and keyword bids afterward. Allow Ad Strength and policy review to finish before reporting a new rating.
