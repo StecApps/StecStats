@@ -1554,7 +1554,10 @@ export async function startBackgroundVideoConcat(
         error ? reject(error) : resolve(stdout);
       });
     });
-    assertContinuousVideoDurations(JSON.parse(streamProbe).streams ?? []);
+    assertContinuousVideoDurations(
+      JSON.parse(streamProbe).streams ?? [],
+      sources.reduce((sum, source) => sum + source.durationSeconds, 0),
+    );
 
     log.info({ primaryGameId }, "merge-video: uploading merged file");
     const newObjectPath = await objectStorageService.uploadLocalFileAsObjectEntity(

@@ -13,7 +13,7 @@ Preserve elapsed capture timestamps when converting low/variable-frame-rate reco
 
 **Why:** A real merged recording contained roughly 53 minutes of audio but only 18 minutes of video after this assumption compressed its lower-frame-rate footage. The container probed as valid, while reel jobs repeatedly timed out and event timestamps pointed beyond the video.
 
-**How to apply:** Check video and audio stream durations, not only container duration or ffmpeg exit status. Rebuild a time-compressed master from retained original recordings; re-encoding the already-compressed master cannot recover the lost original timing. Test with actual low-frame-rate video, not only argument-string assertions.
+**How to apply:** Check video and audio stream durations against the total measured duration of the original recordings, not only container duration or ffmpeg exit status. Matching tracks can both be incomplete. Rebuild a time-compressed master from retained original recordings; re-encoding the already-compressed master cannot recover the lost original timing. Test with actual low-frame-rate video, not only argument-string assertions.
 
 Distinguish publishing a preventive code fix from recovering an existing damaged master. Prepare and verify the actual rebuilt film before telling the user that publishing will recover that game.
 

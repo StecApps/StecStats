@@ -29,6 +29,16 @@ describe("continuous video timeline ffmpeg arguments", () => {
       { codec_type: "video", duration: "30" },
     ])).not.toThrow();
   });
+  it("rejects matching audio/video that both lost part of the original recordings", () => {
+    const streams = [
+      { codec_type: "video", duration: "60" },
+      { codec_type: "audio", duration: "60.03" },
+    ];
+    expect(() => assertContinuousVideoDurations(streams, 90))
+      .toThrow("does not cover the original recordings");
+    expect(() => assertContinuousVideoDurations(streams, 60.05)).not.toThrow();
+    expect(() => assertContinuousVideoDurations(streams, NaN)).toThrow();
+  });
 
   it("re-encodes merged games instead of preserving clip discontinuities", () => {
     const args = buildContinuousConcatArgs("/tmp/list.txt", "/tmp/merged.mp4");
@@ -83,6 +93,9 @@ describe("continuous video timeline ffmpeg arguments", () => {
         "-of", "json", output,
       ]);
       const streams = JSON.parse(stdout).streams as { codec_type: string; duration: string }[];
+      assertContinuousVideoDurations(
+        streams, recordedSources.reduce((sum, source) => sum + source.durationSeconds, 0),
+      );
       const video = Number(streams.find(stream => stream.codec_type === "video")?.duration);
       const audio = Number(streams.find(stream => stream.codec_type === "audio")?.duration);
       expect(video).toBeGreaterThan(3.8);

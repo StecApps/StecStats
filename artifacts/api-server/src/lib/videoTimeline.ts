@@ -4,10 +4,19 @@
  */
 export function assertContinuousVideoDurations(
   streams: Array<{ codec_type?: string; duration?: string | number }>,
+  expectedDurationSeconds?: number,
 ): void {
   const video = Number(streams.find(stream => stream.codec_type === "video")?.duration);
   if (!Number.isFinite(video) || video <= 0) {
     throw new Error("Merged video has no valid video duration");
+  }
+  // Matching audio/video alone can still accept an equally truncated pair.
+  // The master must cover the full measured timeline of every input recording.
+  if (expectedDurationSeconds !== undefined && (
+    !Number.isFinite(expectedDurationSeconds) || expectedDurationSeconds <= 0
+    || Math.abs(video - expectedDurationSeconds) > 2
+  )) {
+    throw new Error("Merged video does not cover the original recordings; original recordings were preserved");
   }
   const audioStream = streams.find(stream => stream.codec_type === "audio");
   if (!audioStream) return;
