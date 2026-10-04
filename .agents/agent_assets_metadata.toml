@@ -461,3 +461,31 @@ mtime_ms = 1791123077577
 storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:aae487fc-cd3a-4c3a-8c60-4afde524dae2/b85e780d-3114-4a05-92f4-8c71e88146bc/0a9816e3-6164-4e4f-bf3c-981b4bb573c9"
 storage_version_token = "1791123176299747"
 content_type = "image/jpeg"
+
+[[outputs]]
+id = "kW2zaBQcad_wBIF8Ct1CI"
+uri = "file://attached_assets/ad_images/stec-real-player-dashboard-square.jpg"
+type = "image"
+title = "StecStats player dashboard — submitted"
+description = "1200 × 1200 square crop of your screenshot, with the player name visible and the phone status bar removed."
+logical_id = "090b1bb1-fae4-4a60-a25c-4293944db756"
+content_hash = "sha256:e51bfc94b1ef6cd6ca4348ed10bcba3bccb900976bda6a516ecfd79a7e1bb648"
+size = 136828
+mtime_ms = 1791143693098
+storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:aae487fc-cd3a-4c3a-8c60-4afde524dae2/090b1bb1-fae4-4a60-a25c-4293944db756/fd54cc72-59ef-4bb4-8b13-e6550bdbed62"
+storage_version_token = "1791143800199042"
+content_type = "image/jpeg"
+
+[[outputs]]
+id = "b-Ad7pCgfX2_vTviQRTMR"
+uri = "file://attached_assets/ad_images/stec-real-season-stats-square.jpg"
+type = "image"
+title = "StecStats season totals — submitted"
+description = "1200 × 1200 square image showing the actual season totals and averages, with the player name visible."
+logical_id = "f911ef90-058b-47ea-b12c-bf713ef07277"
+content_hash = "sha256:69ff88475996753ee8d5860a2779c68396af38d65c385b8a3f0f428f376960c4"
+size = 116439
+mtime_ms = 1791143719697
+storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:aae487fc-cd3a-4c3a-8c60-4afde524dae2/f911ef90-058b-47ea-b12c-bf713ef07277/b67a1f6b-1196-4e3e-94eb-e1a8a6744d83"
+storage_version_token = "1791143801719916"
+content_type = "image/jpeg"
