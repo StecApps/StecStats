@@ -74,3 +74,9 @@ Keep template-download and browser-tracker search intent separate, with matching
 **Why:** Sending tracker/app searches to a spreadsheet offer mismatches intent. Google's Ad Strength is creative feedback, not an input to Ad Rank or auction eligibility; improving its grade is not a guarantee of more impressions.
 
 **How to apply:** Preserve effective inherited bids when moving keywords between groups. Query Google Ads nested fields individually rather than selecting whole message objects, validate mutations before applying them, and compare live budget, targeting, goals, and keyword bids afterward. Allow Ad Strength and policy review to finish before reporting a new rating.
+
+Disclose AI-generated ad images through Google's synthetic-content attestation rather than modifying an already-approved creative with a text stamp. Crops of real app screenshots remain non-synthetic.
+
+**Why:** Google's current AI disclosure setting provides consumer-facing transparency, including visible regional labels, while preserving the user's approved images. A successful upload or Enabled association is not proof of policy approval.
+
+**How to apply:** Verify the current official API disclosure contract, attest generated and genuine assets accurately, and read back the saved disclosure after attaching them. Report submission separately from approval. GAQL exposes fewer fields than the resource schema; check asset-level policy information rather than assuming equivalent policy fields exist on campaign associations.
