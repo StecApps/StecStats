@@ -2217,6 +2217,7 @@ async function renderGameSegments(
   // game is — the full-proxy concat needed ~2.8 GB and was OOM-killed.
   chunkedSrc?: { chunkObjectPaths: string[]; signal?: AbortSignal },
   onClipComplete?: (completed: number, total: number) => Promise<void>,
+  signal?: AbortSignal,
 ): Promise<{ segPaths: string[]; hasAudio: boolean }> {
   const chunked = chunkedSrc != null && chunkedSrc.chunkObjectPaths.length > 0;
   if (!chunked && srcPath == null) {
@@ -2599,6 +2600,7 @@ async function renderGameSegments(
     const COPY_PAD_SECONDS = 6;
     const copyArgs: string[] = [
       "-y", "-v", "error",
+      "-rw_timeout", "30000000",
       "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "10",
       "-i", activeSrcPath,
     ];
@@ -2618,7 +2620,7 @@ async function renderGameSegments(
     logger.info({ prefix, windows: wins.length },
       "Starting single-pass stream-copy extraction from remote source");
     const copyStart = Date.now();
-    await runFfmpegQueued(copyArgs, 30 * 60 * 1000);
+    await runFfmpegQueued(copyArgs, 30 * 60 * 1000, signal, { niceLevel: 0 });
     logger.info({ prefix, ms: Date.now() - copyStart },
       "Stream-copy extraction complete");
 
@@ -3429,6 +3431,7 @@ export async function generateHighlight(gameId: number, musicTrackPath: string |
               .then((owned) => {
                 if (!owned) ac.abort();
               }),
+          ac.signal,
         ),
       );
     } else {
@@ -3733,6 +3736,7 @@ export async function generateLowlight(gameId: number, musicTrackPath: string | 
               .then((owned) => {
                 if (!owned) ac.abort();
               }),
+          ac.signal,
         ),
       );
     } else {

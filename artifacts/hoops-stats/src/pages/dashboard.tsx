@@ -1055,6 +1055,7 @@ function TeamGamesAccordionItem({ team, playerId, isPro, selected, onToggleSelec
 
   // Multi-select state for game merge
   const [selectedGameIds, setSelectedGameIds] = useState<Set<number>>(new Set());
+  const [mergeSelectionMode, setMergeSelectionMode] = useState(false);
   const [showMergeDialog, setShowMergeDialog] = useState(false);
 
   // Edit stats dialog
@@ -1082,6 +1083,7 @@ function TeamGamesAccordionItem({ team, playerId, isPro, selected, onToggleSelec
       queryClient.invalidateQueries({ queryKey: getListPlayerTeamGroupsQueryKey(playerId) });
       setSelectedGameIds(new Set());
       setShowMergeDialog(false);
+      setMergeSelectionMode(false);
       toast({ title: "Games merged", description: `${selectedGameIds.size} games combined into one.` });
     } catch {
       toast({ title: "Merge failed", description: "Could not merge games. Make sure all selected games are on the same team.", variant: "destructive" });
@@ -1319,17 +1321,36 @@ function TeamGamesAccordionItem({ team, playerId, isPro, selected, onToggleSelec
           <>
             <SeasonSummaryBand playerGames={playerGames} playerId={playerId} isPro={isPro} />
 
+            <div className="flex items-center justify-between gap-3 px-4 py-2.5 border-b">
+              <span className="text-xs text-muted-foreground">
+                Combine separately recorded halves into one game.
+              </span>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={playerGames.length < 2}
+                onClick={() => setMergeSelectionMode(true)}
+              >
+                <GitMerge className="w-4 h-4 mr-2" /> Merge games
+              </Button>
+            </div>
+
             {/* Merge selection banner */}
-            {selectedGameIds.size >= 2 && (
+            {(mergeSelectionMode || selectedGameIds.size > 0) && (
               <div className="flex items-center gap-3 px-4 py-2.5 bg-primary/10 border-b border-primary/20">
                 <GitMerge className="w-4 h-4 text-primary shrink-0" />
                 <span className="text-sm font-medium text-primary flex-1">
-                  {selectedGameIds.size} games selected — combine them into one
+                  {selectedGameIds.size >= 2
+                    ? `${selectedGameIds.size} games selected — combine them into one`
+                    : "Select at least two games using the checkboxes below"}
                 </span>
-                <Button size="sm" onClick={() => setShowMergeDialog(true)}>
+                <Button size="sm" disabled={selectedGameIds.size < 2} onClick={() => setShowMergeDialog(true)}>
                   Merge games
                 </Button>
-                <Button size="sm" variant="ghost" onClick={() => setSelectedGameIds(new Set())}>
+                <Button size="sm" variant="ghost" onClick={() => {
+                  setSelectedGameIds(new Set());
+                  setMergeSelectionMode(false);
+                }}>
                   Cancel
                 </Button>
               </div>
@@ -1375,6 +1396,8 @@ function TeamGamesAccordionItem({ team, playerId, isPro, selected, onToggleSelec
                           onClick={() => toggleGameSelection(game.id)}
                           className="text-muted-foreground/40 hover:text-primary transition-colors"
                           title={isSelected ? "Deselect" : "Select to merge"}
+                          aria-label={`${isSelected ? "Deselect" : "Select"} ${game.opponent} for merging`}
+                          aria-pressed={isSelected}
                         >
                           {isSelected
                             ? <SquareCheck className="h-4 w-4 text-primary" />

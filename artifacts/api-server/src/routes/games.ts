@@ -42,6 +42,7 @@ import { retainGameMasterFilm } from "../lib/gameFilmRetention";
 import {
   buildContinuous720pEncodeArgs,
   buildContinuousConcatArgs,
+  assertContinuousVideoDurations,
 } from "../lib/videoTimeline";
 import {
   captureAndInvalidateHighlight,
@@ -1538,6 +1539,16 @@ export async function startBackgroundVideoConcat(
           : reject(new Error(`ffmpeg normalized concat exited ${code}: ${stderrTail.slice(-1200)}`));
       });
     });
+
+    const streamProbe = await new Promise<string>((resolve, reject) => {
+      execFile("ffprobe", [
+        "-v", "error", "-show_entries", "stream=codec_type,duration",
+        "-of", "json", outPath,
+      ], { timeout: 30_000, maxBuffer: 1024 * 1024 }, (error, stdout) => {
+        error ? reject(error) : resolve(stdout);
+      });
+    });
+    assertContinuousVideoDurations(JSON.parse(streamProbe).streams ?? []);
 
     log.info({ primaryGameId }, "merge-video: uploading merged file");
     const newObjectPath = await objectStorageService.uploadLocalFileAsObjectEntity(
