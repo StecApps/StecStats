@@ -27,9 +27,11 @@ export function buildContinuousConcatArgs(
     "-f", "concat",
     "-safe", "0",
     "-i", concatListPath,
-    // Preserve elapsed capture time, then duplicate/drop frames to reach CFR.
-    // N/(30*TB) compresses a 10-fps recording to one third of its duration.
-    "-vf", "setpts=PTS-STARTPTS,fps=30",
+    // The demuxer already supplies the continuous source offsets. Do not
+    // subtract STARTPTS: a resolution change reinitializes the filter and
+    // rebases the second recording to zero, so its frames are all dropped.
+    // Likewise, N/(30*TB) would compress low-frame-rate recordings.
+    "-vf", "fps=30",
     "-af", "aresample=async=1:first_pts=0,asetpts=N/SR/TB",
     "-c:v", "libx264",
     "-preset", "veryfast",
@@ -45,6 +47,18 @@ export function buildContinuousConcatArgs(
     "-movflags", "+faststart",
     outPath,
   ];
+}
+
+export function buildContinuousConcatList(
+  sources: Array<{ path: string; durationSeconds: number }>,
+): string {
+  return sources.map(source => {
+    if (!Number.isFinite(source.durationSeconds) || source.durationSeconds <= 0) {
+      throw new Error("Concat source requires its actual recorded duration");
+    }
+    const escapedPath = source.path.replace(/'/g, "'\\''");
+    return `file '${escapedPath}'\nduration ${source.durationSeconds.toFixed(6)}`;
+  }).join("\n");
 }
 
 export function buildContinuous720pEncodeArgs(): string[] {

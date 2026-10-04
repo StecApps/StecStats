@@ -47,6 +47,15 @@ EXPO_PUBLIC_DOMAIN = "stecstats.com"
 STRIPE_WEBHOOK_BASE_URL = "https://stecstats.com"
 GOOGLE_ADS_CUSTOMER_ID = "3757325162"
 GOOGLE_ADS_PAID_ACTION_ID = "7805787262"
+APPROVED_FILM_REPLACEMENT = "{\"gameId\":223,\"ownerId\":1,\"expectedObjectPath\":\"/objects/uploads/1/11d877c4-7ab2-4098-ab81-75083416e9d0\",\"replacementObjectPath\":\"/objects/uploads/1/b54a304f-5e12-42bf-a481-34ac69cfd957\",\"durationMs\":3201641}"
 
 [objectStorage]
 defaultBucketID = "replit-objstore-f1eb7a0b-6a3e-447a-8144-8ac17c074ecd"
+
+[[ports]]
+localPort = 8080
+externalPort = 80
+
+[[ports]]
+localPort = 20095
+externalPort = 3000

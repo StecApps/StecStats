@@ -23,6 +23,7 @@ import { startDailyRecordingImportWorker } from "./lib/dailyRecordingImport";
 import { startLivePublicEventWorker } from "./lib/livePublicEvents";
 import { startLiveFinalizerWorker } from "./lib/liveFinalizer";
 import { startPaidAdsUploadRetries } from "./lib/paidAdsConversions";
+import { applyApprovedFilmReplacement } from "./lib/approvedFilmReplacement";
 
 const rawPort = process.env["PORT"];
 
@@ -641,6 +642,8 @@ async function boot() {
   // compete with the initial reel-resume I/O spike.
   setTimeout(() => {
     void cleanupOrphanedTempDirs()
+      .then(() => applyApprovedFilmReplacement())
+      .catch(err => logger.error({ err }, "Startup media maintenance failed; retained master films remain preserved"))
       .finally(() => resumeOrphanedJobs())
       .finally(() => {
         setTimeout(() => void sweepMissingProxies(), 30_000);

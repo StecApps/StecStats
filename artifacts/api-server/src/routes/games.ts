@@ -42,8 +42,10 @@ import { retainGameMasterFilm } from "../lib/gameFilmRetention";
 import {
   buildContinuous720pEncodeArgs,
   buildContinuousConcatArgs,
+  buildContinuousConcatList,
   assertContinuousVideoDurations,
 } from "../lib/videoTimeline";
+import { recordedFileDurationSeconds } from "../lib/recordedFileDuration";
 import {
   captureAndInvalidateHighlight,
   cleanupCapturedHighlightDerivatives,
@@ -1514,7 +1516,11 @@ export async function startBackgroundVideoConcat(
 
     // Build ffmpeg concat list file.
     const concatListPath = path.join(tmpDir, "concat.txt");
-    const concatContent = localPaths.map((p) => `file '${p}'`).join("\n");
+    const sources = [];
+    for (const localPath of localPaths) {
+      sources.push({ path: localPath, durationSeconds: await recordedFileDurationSeconds(localPath) });
+    }
+    const concatContent = buildContinuousConcatList(sources);
     await fs.writeFile(concatListPath, concatContent, "utf8");
 
     log.info({ primaryGameId, outPath }, "merge-video: running ffmpeg concat");

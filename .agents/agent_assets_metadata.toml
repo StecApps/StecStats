@@ -377,3 +377,87 @@ mtime_ms = 1790794582748
 storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:aae487fc-cd3a-4c3a-8c60-4afde524dae2/9ba6c93b-b420-4494-b2b1-f4b9f9df21de/4c3e3766-34da-4091-839b-2d89c0e58552"
 storage_version_token = "1790794656108108"
 content_type = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+[[outputs]]
+id = "_x0XB8zIKCyjuTTJZzePL"
+uri = "file://attached_assets/ad_images/stec-courtside-square.jpg"
+type = "image"
+title = "Courtside — square"
+description = "AI-generated concept • 1200 × 1200 • No text or logos"
+logical_id = "635f9c1c-74ea-4e50-a39b-1909a683f043"
+content_hash = "sha256:5a46638737c15ee6791992f4e5ff9d4f08b8ca9649a3eb22e3860e8c89d070f1"
+size = 118026
+mtime_ms = 1791122661063
+storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:aae487fc-cd3a-4c3a-8c60-4afde524dae2/635f9c1c-74ea-4e50-a39b-1909a683f043/7b70b8c6-07a1-4f90-8119-829837d08886"
+storage_version_token = "1791122750662004"
+content_type = "image/jpeg"
+
+[[outputs]]
+id = "FOZOXgeh-j8AwqL_idc6t"
+uri = "file://attached_assets/ad_images/stec-coach-review-square.jpg"
+type = "image"
+title = "Coach review — square"
+description = "AI-generated concept • 1200 × 1200 • No text or logos"
+logical_id = "5cdef699-2051-43c8-a798-3fd77d12f66d"
+content_hash = "sha256:d2833b645902a33e884c405c6dc12ba4094ae871c1bf97232118987b67986dd0"
+size = 105268
+mtime_ms = 1791122661234
+storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:aae487fc-cd3a-4c3a-8c60-4afde524dae2/5cdef699-2051-43c8-a798-3fd77d12f66d/e193f6e2-03fd-4ada-9931-fff9ae04dc90"
+storage_version_token = "1791122752232068"
+content_type = "image/jpeg"
+
+[[outputs]]
+id = "EJNcQCznV06pzMzR7IK4M"
+uri = "file://attached_assets/ad_images/stec-equipment-landscape.jpg"
+type = "image"
+title = "Basketball and tablet — landscape"
+description = "AI-generated concept • 1200 × 628 • No text or logos"
+logical_id = "10c7009a-3fd4-498c-a16f-995cf1be8927"
+content_hash = "sha256:6dd9903555fec39ed15e3f7b7c7e8cb9e680b27523ef1c2db6bfa9df0d030c82"
+size = 88961
+mtime_ms = 1791122661371
+storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:aae487fc-cd3a-4c3a-8c60-4afde524dae2/10c7009a-3fd4-498c-a16f-995cf1be8927/d4fffc48-7ee3-4c01-9ed1-45fcd1ced394"
+storage_version_token = "1791122753129133"
+content_type = "image/jpeg"
+
+[[outputs]]
+id = "mzxUzihqjKIfllJF2IwgR"
+uri = "file://attached_assets/ad_images/stec-planning-landscape.jpg"
+type = "image"
+title = "Game planning — landscape"
+description = "AI-generated concept • 1200 × 628 • No text or logos"
+logical_id = "0e96fe7d-58e1-4208-a269-3a0305726e59"
+content_hash = "sha256:c6e5a9d667c3acae5af1f84a2e0475be18ff61b4759b2b7c4106de3599e255ac"
+size = 101472
+mtime_ms = 1791122661492
+storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:aae487fc-cd3a-4c3a-8c60-4afde524dae2/0e96fe7d-58e1-4208-a269-3a0305726e59/1b5aca57-7e2d-419c-8be7-0049ace2405a"
+storage_version_token = "1791122754212637"
+content_type = "image/jpeg"
+
+[[outputs]]
+id = "zQh52gzDZsXt6JcqmQroK"
+uri = "file://attached_assets/ad_images/stec-real-stats-square.jpg"
+type = "image"
+title = "Real StecStats — stats summary"
+description = "1200 × 1200 crop from your existing app screenshot. No player names, photos, or browser address."
+logical_id = "a8d4cd82-3a65-4367-8458-dd9a33fbf1c8"
+content_hash = "sha256:8ce87613f4ad474b9956040ecc904e8c500fb8d7f1e5e867a70f02b2d71820fe"
+size = 64191
+mtime_ms = 1791123077348
+storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:aae487fc-cd3a-4c3a-8c60-4afde524dae2/a8d4cd82-3a65-4367-8458-dd9a33fbf1c8/44da2f6e-4835-4771-80b9-7e3e924b6175"
+storage_version_token = "1791123175212685"
+content_type = "image/jpeg"
+
+[[outputs]]
+id = "EeofBmkUTkA1yIK-3_gZC"
+uri = "file://attached_assets/ad_images/stec-real-shooting-square.jpg"
+type = "image"
+title = "Real StecStats — shooting efficiency"
+description = "1200 × 1200 crop from the actual StecStats dashboard. Original interface and numbers—not AI-generated UI."
+logical_id = "b85e780d-3114-4a05-92f4-8c71e88146bc"
+content_hash = "sha256:3f8292968c9e7a94d38cd1db3b39c6f1d78f791661d1035f3102b108144495cf"
+size = 52954
+mtime_ms = 1791123077577
+storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:aae487fc-cd3a-4c3a-8c60-4afde524dae2/b85e780d-3114-4a05-92f4-8c71e88146bc/0a9816e3-6164-4e4f-bf3c-981b4bb573c9"
+storage_version_token = "1791123176299747"
+content_type = "image/jpeg"
