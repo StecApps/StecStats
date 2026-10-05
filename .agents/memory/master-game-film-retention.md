@@ -14,3 +14,9 @@ Make full-film downloading easy to find, independent of reel generation and play
 **Why:** The user repeatedly could not find the full-video download after being directed into Film Room. Keeping a working action buried below reels does not meet their needs.
 
 **How to apply:** Preserve direct download access from the recorded-game summary; playback loading, errors, or a replacement preview must not hide access to the already-saved master.
+
+The user wants “StecStats” in a corner of downloaded full videos for parents to share.
+
+**Why:** A few parents asked for it, and the user sees it as a way to promote StecStats.
+
+**How to apply:** Treat the visible branding as part of the exported video, not just the web player. Preserve the untouched master when preparing a branded derivative.
