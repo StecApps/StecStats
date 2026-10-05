@@ -641,6 +641,7 @@ export type GetPublicFullFilm200 = {
   result: GetPublicFullFilm200Result;
   teamScore: number;
   opponentScore: number;
+  /** Signed playback URL for the branded copy only */
   videoUrl: string;
   brandedAvailable?: boolean;
 };

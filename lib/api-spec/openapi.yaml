@@ -377,10 +377,10 @@ paths:
     post:
       operationId: shareFullFilm
       tags: [games]
-      summary: Explicitly enable full-film sharing, independent of box-score links
+      summary: Share only the prepared branded full film, independent of box-score links
       responses:
         "200":
-          description: Persistent share capability
+          description: Persistent branded-only share capability
           content:
             application/json:
               schema:
@@ -388,6 +388,8 @@ paths:
                 required: [shareToken]
                 properties:
                   shareToken: { type: string }
+        "409":
+          description: A current branded copy must be ready before sharing
     delete:
       operationId: disableFullFilmSharing
       tags: [games]
@@ -398,12 +400,12 @@ paths:
     get:
       operationId: getPublicFullFilm
       tags: [games]
-      summary: Public opt-in full-film metadata
+      summary: Public branded-only full-film metadata
       parameters:
         - { name: shareToken, in: path, required: true, schema: { type: string } }
       responses:
         "200":
-          description: Shared full film
+          description: Shared branded full film; never returns the original recording
           content:
             application/json:
               schema:
@@ -416,7 +418,7 @@ paths:
                   result: { type: string, enum: [W, L] }
                   teamScore: { type: integer }
                   opponentScore: { type: integer }
-                  videoUrl: { type: string }
+                  videoUrl: { type: string, description: Signed playback URL for the branded copy only }
                   brandedAvailable: { type: boolean }
 
   /games/{gameId}:

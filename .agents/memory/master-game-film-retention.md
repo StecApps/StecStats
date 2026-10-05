@@ -1,6 +1,6 @@
 ---
-name: Master game-film retention
-description: Durable rules for recording upload, recovery, derivative generation, and deletion boundaries.
+name: Master game-film retention and sharing
+description: Durable rules for recording retention, owner download access, and branded-only public sharing.
 ---
 
 The full recorded game is the master asset. Highlight, Lowlight, proxy, and HLS files are replaceable derivatives and must never be treated as the only copy.
@@ -26,3 +26,9 @@ The user chose an optional branded download, with the original still available i
 **Why:** The user selected the optional-copy approach and explicitly excluded a native app update.
 
 **How to apply:** Keep preparation separate from original downloads. Do not make branding mandatory or include a native release in this feature without a new request.
+
+Public full-film share links must expose only the branded copy, not the untouched original.
+
+**Why:** The user agreed to branded-only sharing after having trouble sending the other version by email.
+
+**How to apply:** Require a current, completed branded copy before enabling public sharing. Keep the original available only through the coach's authenticated controls; never fall back to it on a public film link.

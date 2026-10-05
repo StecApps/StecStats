@@ -614,7 +614,7 @@ export const PrepareBrandedFilmResponse = zod.object({
 
 
 /**
- * @summary Explicitly enable full-film sharing, independent of box-score links
+ * @summary Share only the prepared branded full film, independent of box-score links
  */
 export const ShareFullFilmParams = zod.object({
   "gameId": zod.coerce.number()
@@ -636,7 +636,7 @@ export const DisableFullFilmSharingResponse = zod.void()
 
 
 /**
- * @summary Public opt-in full-film metadata
+ * @summary Public branded-only full-film metadata
  */
 export const GetPublicFullFilmParams = zod.object({
   "shareToken": zod.coerce.string()
@@ -649,7 +649,7 @@ export const GetPublicFullFilmResponse = zod.object({
   "result": zod.enum(['W', 'L']),
   "teamScore": zod.number(),
   "opponentScore": zod.number(),
-  "videoUrl": zod.string(),
+  "videoUrl": zod.string().describe('Signed playback URL for the branded copy only'),
   "brandedAvailable": zod.boolean().optional()
 })
 

@@ -162,6 +162,23 @@ describe("full-film capabilities", () => {
     expect(state.game.filmShareToken).toBeNull();
     expect((await fetch(`${base}/games/public/${state.game.shareToken}/film-file`)).status).toBe(404);
   });
+  it("never falls back to the original on an existing share link when branding is unavailable or stale", async () => {
+    state.game.filmShareToken = "bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb";
+    for (const status of [null, "queued", "processing", "failed"]) {
+      state.branded = status ? { status, sourceObjectPath: state.game.videoObjectPath, objectPath: null } : null;
+      for (const suffix of ["film", "film-file", "film-branded-file"]) {
+        expect((await fetch(`${base}/games/public/${state.game.filmShareToken}/${suffix}`)).status).toBe(404);
+      }
+    }
+    state.branded = { status: "ready", sourceObjectPath: state.game.videoObjectPath, sourceGeneration: "1", objectPath: "/objects/uploads/7/branded" };
+    state.generation = "2";
+    for (const suffix of ["film", "film-file", "film-branded-file"]) {
+      expect((await fetch(`${base}/games/public/${state.game.filmShareToken}/${suffix}`)).status).toBe(404);
+    }
+    expect(state.lastSignedPath).toBeNull();
+    expect((await fetch(`${base}/games/44/film-download`, owned)).status).toBe(200);
+    expect(mint).toHaveBeenLastCalledWith({ id: 44, ownerId: 7, videoObjectPath: state.game.videoObjectPath });
+  });
   it("blocks sharing/revocation by a different owner", async () => {
     for (const method of ["POST", "DELETE"]) {
       expect((await fetch(`${base}/games/44/film-share`, { method, headers: { "x-test-owner": "8" } })).status).toBe(404);

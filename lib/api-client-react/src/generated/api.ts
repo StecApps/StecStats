@@ -1733,7 +1733,7 @@ export const getShareFullFilmUrl = (gameId: number,) => {
 }
 
 /**
- * @summary Explicitly enable full-film sharing, independent of box-score links
+ * @summary Share only the prepared branded full film, independent of box-score links
  */
 export const shareFullFilm = async (gameId: number, options?: RequestInit): Promise<ShareFullFilm200> => {
 
@@ -1750,7 +1750,7 @@ export const shareFullFilm = async (gameId: number, options?: RequestInit): Prom
 
 
 
-export const getShareFullFilmMutationOptions = <TError = ErrorType<unknown>,
+export const getShareFullFilmMutationOptions = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof shareFullFilm>>, TError,{gameId: number}, TContext>, request?: SecondParameter<typeof customFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof shareFullFilm>>, TError,{gameId: number}, TContext> => {
 
@@ -1779,12 +1779,12 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type ShareFullFilmMutationResult = NonNullable<Awaited<ReturnType<typeof shareFullFilm>>>
 
-    export type ShareFullFilmMutationError = ErrorType<unknown>
+    export type ShareFullFilmMutationError = ErrorType<void>
 
     /**
- * @summary Explicitly enable full-film sharing, independent of box-score links
+ * @summary Share only the prepared branded full film, independent of box-score links
  */
-export const useShareFullFilm = <TError = ErrorType<unknown>,
+export const useShareFullFilm = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof shareFullFilm>>, TError,{gameId: number}, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
         Awaited<ReturnType<typeof shareFullFilm>>,
@@ -1875,7 +1875,7 @@ export const getGetPublicFullFilmUrl = (shareToken: string,) => {
 }
 
 /**
- * @summary Public opt-in full-film metadata
+ * @summary Public branded-only full-film metadata
  */
 export const getPublicFullFilm = async (shareToken: string, options?: RequestInit): Promise<GetPublicFullFilm200> => {
 
@@ -1922,7 +1922,7 @@ export type GetPublicFullFilmQueryError = ErrorType<unknown>
 
 
 /**
- * @summary Public opt-in full-film metadata
+ * @summary Public branded-only full-film metadata
  */
 
 export function useGetPublicFullFilm<TData = Awaited<ReturnType<typeof getPublicFullFilm>>, TError = ErrorType<unknown>>(
