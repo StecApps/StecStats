@@ -9,6 +9,7 @@ const state = vi.hoisted(() => ({
     filmShareToken: null as string | null, shareToken: "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa",
     opponent: "Test opponents", date: "2026-10-04", result: "W", teamScore: 4, opponentScore: 2 },
   active: true, pro: true, contentType: "video/webm",
+  generation: "1", lastSignedPath: null as string | null,
   branded: null as any,
 }));
 vi.mock("../lib/brandedFilmExports", () => ({
@@ -29,11 +30,17 @@ vi.mock("../lib/entitlements", () => ({
 }));
 vi.mock("../lib/objectStorage", () => ({
   ObjectStorageService: class {
-    async getObjectEntityFile() { return {
-      getMetadata: async () => [{ contentType: state.contentType, size: "8", generation: "1" }],
-      createReadStream: ({ start, end }: any) => Readable.from(Buffer.from("abcdefgh").subarray(start, end + 1)),
+    async getObjectEntityFile(objectPath: string) { return {
+      getMetadata: async () => [{
+        contentType: objectPath.endsWith("/branded") ? "video/mp4" : state.contentType,
+        size: "8", generation: state.generation,
+      }],
+      createReadStream: ({ start, end }: any) => Readable.from(Buffer.from(objectPath.endsWith("/branded") ? "BRANDEDD" : "abcdefgh").subarray(start, end + 1)),
     }; }
-    async getObjectEntitySignedURL() { return "https://example.test/film"; }
+    async getObjectEntitySignedURL(objectPath: string) {
+      state.lastSignedPath = objectPath;
+      return `https://example.test/${objectPath.split("/").at(-1)}`;
+    }
   },
 }));
 vi.mock("@workspace/db", async () => {
@@ -72,7 +79,7 @@ beforeAll(async () => {
   base = `http://127.0.0.1:${address.port}`;
 });
 afterAll(async () => { await new Promise<void>(resolve => server.close(() => resolve())); });
-beforeEach(() => { state.game.filmShareToken = null; state.active = true; state.pro = true; state.branded = null; mint.mockClear(); });
+beforeEach(() => { state.game.filmShareToken = null; state.active = true; state.pro = true; state.generation = "1"; state.lastSignedPath = null; state.branded = null; mint.mockClear(); });
 const owned = { headers: { "x-test-owner": "7" } };
 describe("full-film capabilities", () => {
   it("requires ownership and Pro for branded preparation and status", async () => {
@@ -102,14 +109,18 @@ describe("full-film capabilities", () => {
   it("uses the same opt-in share boundary for branded downloads and revocation", async () => {
     state.game.filmShareToken = "bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb";
     state.branded = { status: "ready", sourceObjectPath: state.game.videoObjectPath, sourceGeneration: "1", objectPath: "/objects/uploads/7/branded", progressSeconds: 12 };
-    expect(await (await fetch(`${base}/games/public/${state.game.filmShareToken}/film`)).json()).toMatchObject({ brandedAvailable: true });
-    const url = `${base}/games/public/${state.game.filmShareToken}/film-branded-file`;
-    expect((await fetch(url)).status).toBe(200);
+    const metadata = await (await fetch(`${base}/games/public/${state.game.filmShareToken}/film`)).json();
+    expect(metadata).toMatchObject({ brandedAvailable: true, videoUrl: "https://example.test/branded" });
+    expect(state.lastSignedPath).toBe("/objects/uploads/7/branded");
+    const url = `${base}/games/public/${state.game.filmShareToken}/film-file`;
+    expect(await (await fetch(url)).text()).toBe("BRANDEDD");
+    const brandedUrl = `${base}/games/public/${state.game.filmShareToken}/film-branded-file`;
+    expect(await (await fetch(brandedUrl)).text()).toBe("BRANDEDD");
     state.active = false;
-    expect((await fetch(url)).status).toBe(404);
+    expect((await fetch(brandedUrl)).status).toBe(404);
     state.active = true;
     await fetch(`${base}/games/44/film-share`, { ...owned, method: "DELETE" });
-    expect((await fetch(url)).status).toBe(404);
+    expect((await fetch(brandedUrl)).status).toBe(404);
   });
   it("rejects unsigned downloads and other owners", async () => {
     expect((await fetch(`${base}/games/44/film-download`)).status).toBe(401);
@@ -132,6 +143,7 @@ describe("full-film capabilities", () => {
     expect((await fetch(`${base}/games/public/${state.game.shareToken}/film-file`)).status).toBe(404);
   });
   it("issues a stable, separate public link and permits revocation", async () => {
+    state.branded = { status: "ready", sourceObjectPath: state.game.videoObjectPath, sourceGeneration: "1", objectPath: "/objects/uploads/7/branded", progressSeconds: 12 };
     const first = await (await fetch(`${base}/games/44/film-share`, { ...owned, method: "POST" })).json() as { shareToken: string };
     const second = await (await fetch(`${base}/games/44/film-share`, { ...owned, method: "POST" })).json() as { shareToken: string };
     expect(first.shareToken).toEqual(second.shareToken);
@@ -139,6 +151,16 @@ describe("full-film capabilities", () => {
     expect((await fetch(`${base}/games/public/${first.shareToken}/film`)).status).toBe(200);
     expect((await fetch(`${base}/games/44/film-share`, { ...owned, method: "DELETE" })).status).toBe(204);
     expect((await fetch(`${base}/games/public/${first.shareToken}/film`)).status).toBe(404);
+  });
+  it("refuses to share the unbranded master or a branded copy of an older source", async () => {
+    const first = await fetch(`${base}/games/44/film-share`, { ...owned, method: "POST" });
+    expect(first.status).toBe(409);
+    expect(state.game.filmShareToken).toBeNull();
+    state.branded = { status: "ready", sourceObjectPath: state.game.videoObjectPath, sourceGeneration: "old", objectPath: "/objects/uploads/7/stale-branded", progressSeconds: 12 };
+    const stale = await fetch(`${base}/games/44/film-share`, { ...owned, method: "POST" });
+    expect(stale.status).toBe(409);
+    expect(state.game.filmShareToken).toBeNull();
+    expect((await fetch(`${base}/games/public/${state.game.shareToken}/film-file`)).status).toBe(404);
   });
   it("blocks sharing/revocation by a different owner", async () => {
     for (const method of ["POST", "DELETE"]) {
@@ -153,14 +175,15 @@ describe("full-film capabilities", () => {
   });
   it("serves bounded/suffix ranges and rejects malformed ranges", async () => {
     state.game.filmShareToken = "bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb";
+    state.branded = { status: "ready", sourceObjectPath: state.game.videoObjectPath, sourceGeneration: "1", objectPath: "/objects/uploads/7/branded", progressSeconds: 12 };
     const url = `${base}/games/public/${state.game.filmShareToken}/film-file`;
     const partial = await fetch(url, { headers: { Range: "bytes=2-4" } });
-    expect(partial.status).toBe(206); expect(partial.headers.get("content-range")).toBe("bytes 2-4/8"); expect(await partial.text()).toBe("cde");
+    expect(partial.status).toBe(206); expect(partial.headers.get("content-range")).toBe("bytes 2-4/8"); expect(await partial.text()).toBe("AND");
     const suffix = await fetch(url, { headers: { Range: "bytes=-3" } });
-    expect(await suffix.text()).toBe("fgh");
+    expect(await suffix.text()).toBe("EDD");
     for (const range of ["bytes=-0", "bytes=-", "bytes=8-", "bytes=4-2", "bytes=0-1,3-4"]) expect((await fetch(url, { headers: { Range: range } })).status).toBe(416);
     const head = await fetch(url + "?download=1", { method: "HEAD" });
-    expect(head.headers.get("content-disposition")).toContain(".webm");
+    expect(head.headers.get("content-disposition")).toBe('attachment; filename="StecStats-branded-full-game-44.mp4"');
     expect(await head.text()).toBe("");
   });
 });

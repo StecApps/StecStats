@@ -80,6 +80,14 @@ export function registerFilmRoutes(
     });
     if (!game?.videoObjectPath) return void res.status(404).json({ error: "Full recording not available" });
     if (!isPro(await getEntitlementsForUser(req.appUser!))) return void res.status(403).json({ error: "UPGRADE_REQUIRED" });
+    const branded = await readBrandedFilm(game.id, req.appUser!.id);
+    if (branded?.status !== "ready" || !branded.objectPath || branded.sourceObjectPath !== game.videoObjectPath) {
+      return void res.status(409).json({ error: "Prepare the branded video before creating a share link." });
+    }
+    const [sourceMeta] = await (await storage.getObjectEntityFile(game.videoObjectPath)).getMetadata();
+    if (String(sourceMeta.generation) !== branded.sourceGeneration) {
+      return void res.status(409).json({ error: "The recording has changed. Prepare a new branded copy before sharing." });
+    }
     if (!game.filmShareToken) {
       await db.update(gamesTable).set({ filmShareToken: randomUUID() }).where(and(
         eq(gamesTable.id, gameId), eq(gamesTable.ownerId, req.appUser!.id), isNull(gamesTable.filmShareToken),
@@ -112,17 +120,19 @@ export function registerFilmRoutes(
     if (!owner || owner.deletionStatus !== "active") return void res.status(404).json({ error: "Not found" });
     const team = await db.query.teamsTable.findFirst({ where: eq(teamsTable.id, game.teamId) });
     const branded = await readBrandedFilm(game.id, game.ownerId);
-    let brandedAvailable = false;
-    if (branded?.status === "ready" && branded.objectPath && branded.sourceObjectPath === game.videoObjectPath) {
-      const [meta] = await (await storage.getObjectEntityFile(game.videoObjectPath)).getMetadata();
-      brandedAvailable = String(meta.generation) === branded.sourceGeneration;
+    if (branded?.status !== "ready" || !branded.objectPath || branded.sourceObjectPath !== game.videoObjectPath) {
+      return void res.status(404).json({ error: "Branded full film not available" });
+    }
+    const [sourceMeta] = await (await storage.getObjectEntityFile(game.videoObjectPath)).getMetadata();
+    if (String(sourceMeta.generation) !== branded.sourceGeneration) {
+      return void res.status(404).json({ error: "Branded full film not available" });
     }
     res.setHeader("Cache-Control", "no-store");
     res.json({
       teamName: team?.name ?? "", opponent: game.opponent, date: game.date,
       result: game.result, teamScore: game.teamScore, opponentScore: game.opponentScore,
-      videoUrl: await storage.getObjectEntitySignedURL(game.videoObjectPath, 3600),
-      brandedAvailable,
+      videoUrl: await storage.getObjectEntitySignedURL(branded.objectPath, 3600),
+      brandedAvailable: true,
     });
   });
 
@@ -133,18 +143,15 @@ export function registerFilmRoutes(
     if (!game?.videoObjectPath || !game.ownerId) return void res.status(404).json({ error: "Not found" });
     const owner = await db.query.usersTable.findFirst({ where: eq(usersTable.id, game.ownerId) });
     if (!owner || owner.deletionStatus !== "active") return void res.status(404).json({ error: "Not found" });
-    const brandedDownload = req.path.endsWith("/film-branded-file");
-    let objectPath = game.videoObjectPath;
-    if (brandedDownload) {
-      const job = await readBrandedFilm(game.id, game.ownerId);
-      if (!job || job.status !== "ready" || !job.objectPath || job.sourceObjectPath !== game.videoObjectPath) {
-        return void res.status(404).json({ error: "Branded copy not ready" });
-      }
-      const [sourceMeta] = await (await storage.getObjectEntityFile(game.videoObjectPath)).getMetadata();
-      if (String(sourceMeta.generation) !== job.sourceGeneration) return void res.status(404).json({ error: "Recording changed" });
-      objectPath = job.objectPath;
+    const branded = await readBrandedFilm(game.id, game.ownerId);
+    if (!branded || branded.status !== "ready" || !branded.objectPath || branded.sourceObjectPath !== game.videoObjectPath) {
+      return void res.status(404).json({ error: "Branded full film not available" });
     }
-    const file = await storage.getObjectEntityFile(objectPath);
+    const [sourceMeta] = await (await storage.getObjectEntityFile(game.videoObjectPath)).getMetadata();
+    if (String(sourceMeta.generation) !== branded.sourceGeneration) {
+      return void res.status(404).json({ error: "Branded full film not available" });
+    }
+    const file = await storage.getObjectEntityFile(branded.objectPath);
     const [meta] = await file.getMetadata();
     const size = Number(meta.size);
     if (!Number.isSafeInteger(size) || size <= 0) return void res.status(404).json({ error: "Recording unavailable" });
@@ -161,7 +168,7 @@ export function registerFilmRoutes(
     res.setHeader("Accept-Ranges", "bytes");
     if (req.query.download === "1") {
       const extension = String(meta.contentType).includes("webm") ? "webm" : String(meta.contentType).includes("quicktime") ? "mov" : "mp4";
-      res.setHeader("Content-Disposition", `attachment; filename="StecStats-${brandedDownload ? "branded-" : ""}full-game-${game.id}.${extension}"`);
+      res.setHeader("Content-Disposition", `attachment; filename="StecStats-branded-full-game-${game.id}.${extension}"`);
     }
     res.setHeader("Content-Length", end - start + 1);
     if (match) { res.status(206); res.setHeader("Content-Range", `bytes ${start}-${end}/${size}`); }

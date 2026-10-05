@@ -57,12 +57,24 @@ export default function FullFilmActions({
     finally { setBusy(false); }
   }
   async function prepareShare() {
-    if (!window.confirm("Anyone with this separate film link can watch the full recording. Create a share link?")) return;
+    const canShareBranded = branded?.status === "ready" && !!branded.url && !!branded.fileName;
+    if (!canShareBranded) {
+      setBusy(true);
+      try {
+        await prepareBrandedFilm(gameId);
+        await brandedQuery.refetch();
+        toast({ title: "Preparing branded video to share", description: "The share link will contain only the StecStats-branded copy. Your original will not be shared." });
+      } catch (error: any) {
+        toast({ title: "Could not prepare branded video", description: error?.status === 403 ? "Full-film exports require Pro or Premium." : "Please try again.", variant: "destructive" });
+      } finally { setBusy(false); }
+      return;
+    }
+    if (!window.confirm("Anyone with this link can view and download only the StecStats-branded copy. Your original recording will not be shared. Create the link?")) return;
     setBusy(true);
     try {
       const result = await shareFullFilm(gameId);
       setLink(`${window.location.origin}/film/${result.shareToken}`);
-    } catch { toast({ title: "Could not create film link", variant: "destructive" }); }
+    } catch { toast({ title: "Could not create branded film link", description: "Confirm the branded copy is ready and try again.", variant: "destructive" }); }
     finally { setBusy(false); }
   }
   async function share() {
@@ -83,8 +95,9 @@ export default function FullFilmActions({
         {branded?.status === "ready" ? "Download Branded Full Video" : preparingBrand ? "Preparing branded video…" :
           branded?.status === "failed" ? "Retry branded video" : "Prepare Branded Full Video"}
       </Button>
-      {!downloadOnly && <Button variant="outline" disabled={busy} onClick={link ? share : prepareShare} data-testid="share-full-film">
-        <Share2 className="mr-2 h-4 w-4" /> {link ? "Share Film Link" : "Create Film Share Link"}
+      {!downloadOnly && <Button variant="outline" disabled={busy || preparingBrand} onClick={link ? share : prepareShare} data-testid="share-full-film">
+        <Share2 className="mr-2 h-4 w-4" /> {link ? "Share Branded Film Link" :
+          preparingBrand ? "Preparing branded video…" : branded?.status === "ready" ? "Create Branded Film Share Link" : "Prepare Branded Video to Share"}
       </Button>}
       {!downloadOnly && <Button variant="ghost" disabled={busy} onClick={async () => {
         setBusy(true);

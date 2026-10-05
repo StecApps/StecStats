@@ -200,11 +200,8 @@ function PublicReelPage({ reelType }: { reelType: "highlight" | "lowlight" | "fi
 
             {reelType === "film" && <div className="text-center space-y-2 mb-4">
               <a className="inline-block rounded-md bg-primary px-4 py-2 text-primary-foreground font-semibold"
-                href={`/api/games/public/${shareToken}/film-file?download=1`}>Download Full Video</a>
-              {highlight.brandedAvailable && <div><a
-                className="inline-block rounded-md border border-primary px-4 py-2 font-semibold text-primary"
-                href={`/api/games/public/${shareToken}/film-branded-file?download=1`}>Download Branded Full Video</a></div>}
-              <p className="text-xs text-muted-foreground">If this browser cannot play the original format, download the recording to watch it in a compatible video player.</p>
+                href={`/api/games/public/${shareToken}/film-branded-file?download=1`}>Download Branded Full Video</a>
+              <p className="text-xs text-muted-foreground">This share link provides only the StecStats-branded video. The original recording is not shared.</p>
             </div>}
             {/* Footer */}
             <p className="text-[11px] text-muted-foreground mt-2 text-center">
