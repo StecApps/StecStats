@@ -1,13 +1,13 @@
 ---
 name: Generator version stamping for cached derived media
-description: Invalidate stale generated reels/proxies by stamping a version at "ready" and resetting stale-version rows on read.
+description: Track generated-media versions without making saved reels disappear on a normal read.
 ---
 
 Pattern: any derived media artifact (highlight reel, lowlight reel, playback proxy) that is cached in the DB as `status="ready"` must carry a generator version column stamped in the SAME update that sets ready. Bump the exported version constant whenever the generation logic changes in a way that makes old outputs wrong.
 
-- On GET: if `status==="ready"` and `(version ?? 0) < CURRENT_VERSION`, reset status/path/error/startedAt to NULL in the DB and respond with the reset values — the UI naturally falls back to its "Generate" state. Idempotent under concurrent GETs; never touches `processing` rows, and completion stamps the version atomically, so a fresh build can't be clobbered.
+- Completed highlights and lowlights must remain available across code updates. Do not clear their stored status/path or delete their objects merely because a GET finds an older generator version. Regeneration is explicit, or follows a meaningful source/stat edit; version stamps still identify which generator produced a file.
 - Chunked/cache intermediate objects (e.g. GCS proxy chunks) must namespace the version into their keys (`proxy_chunk_v${N}_...`) so old chunks can't be reused.
 
-**Why:** Production complaint "NOTHING changed after publish" — reels generated with old buggy timing stayed ready forever; publishing new code alone can never fix already-generated artifacts.
+**Why:** The user asked why downloaded highlights and lowlights disappeared in both versions. Automatically deleting older-generation reels on read made previously saved media and public links unavailable. Publishing new code alone still cannot repair an already-generated file, but availability must not be sacrificed to force a repair.
 
-**How to apply:** In hoops-stats: `GENERATOR_VERSION`/`PROXY_VERSION` in highlightGenerator.ts; columns on games/teams tables. When changing clip timing, encoding args, or output container, bump the constant — everything else is automatic (users see one Generate tap; proxies rebuild in background on next view).
+**How to apply:** Stamp and bump versions when changing timing/encoding/container. Preserve completed user-facing reels until an explicit rebuild. Playback proxies and versioned intermediate chunks remain replaceable; don't confuse their cache lifecycle with user-facing reel retention.

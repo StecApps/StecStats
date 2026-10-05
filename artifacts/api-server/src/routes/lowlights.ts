@@ -8,7 +8,6 @@ import {
   generateLowlight,
   cancelLowlightJob,
   cancelLowlightRun,
-  GENERATOR_VERSION,
 } from "../lib/highlightGenerator";
 import { scheduleVideoDurationProbe } from "../lib/videoDuration";
 import { requireAuth } from "../middlewares/requireAuth";
@@ -44,38 +43,13 @@ router.get("/games/:gameId/lowlight", requireAuth, async (req, res) => {
   let lowlightStatus = game.lowlightStatus;
   let lowlightError = game.lowlightError;
 
-  // Invalidate reels built by older clip-timing code. Reset to idle so the
-  // UI shows a fresh Generate button — the user triggers the rebuild manually.
+  // Published files remain available even when generation code changes.
   let lowlightObjectPath = game.lowlightObjectPath;
   let lowlightStartedAt = game.lowlightStartedAt;
   let progressStage = game.lowlightProgressStage;
   let progressCompleted = game.lowlightProgressCompleted;
   let progressTotal = game.lowlightProgressTotal;
-  if (
-    lowlightStatus === "ready" &&
-    (game.lowlightGeneratorVersion ?? 0) < GENERATOR_VERSION
-  ) {
-    const captured = await db.transaction((tx) =>
-      captureAndInvalidateLowlight(
-        tx,
-        gameId,
-        req.appUser!.id,
-        (current) =>
-          current.lowlightStatus === "ready"
-          && (current.lowlightGeneratorVersion ?? 0) < GENERATOR_VERSION,
-      ),
-    );
-    if (captured) {
-      await cleanupCapturedLowlightDerivatives(captured);
-      lowlightStatus = null;
-      lowlightError = null;
-      lowlightObjectPath = null;
-      lowlightStartedAt = null;
-      progressStage = null;
-      progressCompleted = null;
-      progressTotal = null;
-    }
-  }
+  // Preserve completed reels across code updates; rebuilding is an explicit action.
 
   // Legacy games may predate duration probing — self-heal lazily.
   if (game.videoObjectPath && game.videoDurationMs == null) {

@@ -10,7 +10,7 @@ import * as MediaLibrary from 'expo-media-library';
  */
 export async function saveReviewVideo(url: string, title: string): Promise<void> {
   try {
-    if (url.startsWith('file:')) {
+    if (url.startsWith('file:') && !url.endsWith('.webm')) {
       const permission = await MediaLibrary.requestPermissionsAsync(true, ['video']);
       if (!permission.granted) {
         Alert.alert('Photos Access Needed', 'Allow StecStats to add videos to Photos, then try again.');

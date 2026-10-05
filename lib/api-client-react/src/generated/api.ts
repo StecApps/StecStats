@@ -30,7 +30,9 @@ import type {
   GameInput,
   GameUpdate,
   GameVideoAttachment,
+  GetFullFilmDownload200,
   GetLiveDailyViewerToken200,
+  GetPublicFullFilm200,
   HealthStatus,
   HighlightStatus,
   ImportInput,
@@ -45,6 +47,7 @@ import type {
   PlayerTeamGroup,
   PlayerUpdate,
   PortalSessionResponse,
+  ShareFullFilm200,
   StartLiveYoutube200,
   Team,
   TeamInput,
@@ -1494,6 +1497,302 @@ export const useCreateGame = <TError = ErrorType<unknown>,
       > => {
       return useMutation(getCreateGameMutationOptions(options));
     }
+
+export const getGetFullFilmDownloadUrl = (gameId: number,) => {
+
+
+
+
+  return `/api/games/${gameId}/film-download`
+}
+
+/**
+ * @summary Get a download capability for the original full recording
+ */
+export const getFullFilmDownload = async (gameId: number, options?: RequestInit): Promise<GetFullFilmDownload200> => {
+
+  return customFetch<GetFullFilmDownload200>(getGetFullFilmDownloadUrl(gameId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetFullFilmDownloadQueryKey = (gameId: number,) => {
+    return [
+    `/api/games/${gameId}/film-download`
+    ] as const;
+    }
+
+
+export const getGetFullFilmDownloadQueryOptions = <TData = Awaited<ReturnType<typeof getFullFilmDownload>>, TError = ErrorType<unknown>>(gameId: number, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getFullFilmDownload>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetFullFilmDownloadQueryKey(gameId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getFullFilmDownload>>> = ({ signal }) => getFullFilmDownload(gameId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: gameId !== null && gameId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getFullFilmDownload>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetFullFilmDownloadQueryResult = NonNullable<Awaited<ReturnType<typeof getFullFilmDownload>>>
+export type GetFullFilmDownloadQueryError = ErrorType<unknown>
+
+
+/**
+ * @summary Get a download capability for the original full recording
+ */
+
+export function useGetFullFilmDownload<TData = Awaited<ReturnType<typeof getFullFilmDownload>>, TError = ErrorType<unknown>>(
+ gameId: number, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getFullFilmDownload>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetFullFilmDownloadQueryOptions(gameId,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getShareFullFilmUrl = (gameId: number,) => {
+
+
+
+
+  return `/api/games/${gameId}/film-share`
+}
+
+/**
+ * @summary Explicitly enable full-film sharing, independent of box-score links
+ */
+export const shareFullFilm = async (gameId: number, options?: RequestInit): Promise<ShareFullFilm200> => {
+
+  return customFetch<ShareFullFilm200>(getShareFullFilmUrl(gameId),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getShareFullFilmMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof shareFullFilm>>, TError,{gameId: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof shareFullFilm>>, TError,{gameId: number}, TContext> => {
+
+const mutationKey = ['shareFullFilm'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof shareFullFilm>>, {gameId: number}> = (props) => {
+          const {gameId} = props ?? {};
+
+          return  shareFullFilm(gameId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ShareFullFilmMutationResult = NonNullable<Awaited<ReturnType<typeof shareFullFilm>>>
+
+    export type ShareFullFilmMutationError = ErrorType<unknown>
+
+    /**
+ * @summary Explicitly enable full-film sharing, independent of box-score links
+ */
+export const useShareFullFilm = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof shareFullFilm>>, TError,{gameId: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof shareFullFilm>>,
+        TError,
+        {gameId: number},
+        TContext
+      > => {
+      return useMutation(getShareFullFilmMutationOptions(options));
+    }
+
+export const getDisableFullFilmSharingUrl = (gameId: number,) => {
+
+
+
+
+  return `/api/games/${gameId}/film-share`
+}
+
+/**
+ * @summary Revoke existing full-film share links
+ */
+export const disableFullFilmSharing = async (gameId: number, options?: RequestInit): Promise<void> => {
+
+  return customFetch<void>(getDisableFullFilmSharingUrl(gameId),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getDisableFullFilmSharingMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof disableFullFilmSharing>>, TError,{gameId: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof disableFullFilmSharing>>, TError,{gameId: number}, TContext> => {
+
+const mutationKey = ['disableFullFilmSharing'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof disableFullFilmSharing>>, {gameId: number}> = (props) => {
+          const {gameId} = props ?? {};
+
+          return  disableFullFilmSharing(gameId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DisableFullFilmSharingMutationResult = NonNullable<Awaited<ReturnType<typeof disableFullFilmSharing>>>
+
+    export type DisableFullFilmSharingMutationError = ErrorType<unknown>
+
+    /**
+ * @summary Revoke existing full-film share links
+ */
+export const useDisableFullFilmSharing = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof disableFullFilmSharing>>, TError,{gameId: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof disableFullFilmSharing>>,
+        TError,
+        {gameId: number},
+        TContext
+      > => {
+      return useMutation(getDisableFullFilmSharingMutationOptions(options));
+    }
+
+export const getGetPublicFullFilmUrl = (shareToken: string,) => {
+
+
+
+
+  return `/api/games/public/${shareToken}/film`
+}
+
+/**
+ * @summary Public opt-in full-film metadata
+ */
+export const getPublicFullFilm = async (shareToken: string, options?: RequestInit): Promise<GetPublicFullFilm200> => {
+
+  return customFetch<GetPublicFullFilm200>(getGetPublicFullFilmUrl(shareToken),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetPublicFullFilmQueryKey = (shareToken: string,) => {
+    return [
+    `/api/games/public/${shareToken}/film`
+    ] as const;
+    }
+
+
+export const getGetPublicFullFilmQueryOptions = <TData = Awaited<ReturnType<typeof getPublicFullFilm>>, TError = ErrorType<unknown>>(shareToken: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getPublicFullFilm>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetPublicFullFilmQueryKey(shareToken);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getPublicFullFilm>>> = ({ signal }) => getPublicFullFilm(shareToken, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: shareToken !== null && shareToken !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getPublicFullFilm>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetPublicFullFilmQueryResult = NonNullable<Awaited<ReturnType<typeof getPublicFullFilm>>>
+export type GetPublicFullFilmQueryError = ErrorType<unknown>
+
+
+/**
+ * @summary Public opt-in full-film metadata
+ */
+
+export function useGetPublicFullFilm<TData = Awaited<ReturnType<typeof getPublicFullFilm>>, TError = ErrorType<unknown>>(
+ shareToken: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getPublicFullFilm>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetPublicFullFilmQueryOptions(shareToken,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
 
 export const getGetGameUrl = (gameId: number,) => {
 

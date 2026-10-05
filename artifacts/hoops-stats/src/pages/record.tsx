@@ -3,6 +3,7 @@ import { useAuth } from "@clerk/react";
 import { backgroundUpload, PENDING_VIDEO_UPLOADS_KEY } from "@/lib/backgroundUpload";
 import { uploadVideoBlob } from "@/lib/videoUpload";
 import FilmRoom from "@/components/film-room";
+import FullFilmActions from "@/components/full-film-actions";
 import GameVideoLinks from "@/components/game-video-links";
 import SidelineMode from "@/components/sideline-mode";
 import { 
@@ -4278,6 +4279,7 @@ export default function RecordGame() {
                 )}
               </section>
               <div id="game-film" tabIndex={-1} className="scroll-mt-24 space-y-3 border-t border-border/60 pt-5 focus-visible:outline focus-visible:outline-primary">
+                {gameId && gameToEdit?.videoObjectPath && <FullFilmActions gameId={gameId} />}
                 {streamProxySkipped && (
                   <p className="rounded-md bg-blue-500/10 text-blue-400 px-3 py-2 text-sm">
                     This recording is too long for the iOS app to optimize — it plays natively here in your browser.

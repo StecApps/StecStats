@@ -37,6 +37,7 @@ import { ObjectStorageService, ObjectNotFoundError } from "../lib/objectStorage"
 import { getObjectAclPolicy, setObjectAclPolicy, ObjectPermission } from "../lib/objectAcl";
 import { requireAuth } from "../middlewares/requireAuth";
 import { getEntitlementsForUser, getEntitlements, isPro } from "../lib/entitlements";
+import { registerFilmRoutes } from "./film";
 import { scheduleVideoDurationProbe } from "../lib/videoDuration";
 import { retainGameMasterFilm } from "../lib/gameFilmRetention";
 import {
@@ -2390,6 +2391,15 @@ const STREAM_ENTITLEMENT_RECHECK_MS = 5 * 60_000; // 5 min
 // token gate only applies to NEW requests to /stream/:type; it has no effect
 // on URLs already in the player's hands.
 const STREAM_SIGNED_URL_TTL_S = 5 * 60 * 60; // 5 h = 18 000 s
+registerFilmRoutes(router, publicGameRateLimit, (game) => {
+  const token = signStreamToken({
+    objectPath: game.videoObjectPath, ownerId: game.ownerId, gameId: game.id,
+    streamType: "video", isHls: false,
+    expiresAt: Date.now() + STREAM_TOKEN_TTL_MS,
+    entitlementOkUntil: Date.now() + STREAM_ENTITLEMENT_RECHECK_MS,
+  });
+  return `/api/games/${game.id}/stream/video?t=${token}&proxy=1`;
+});
 
 // Prune expired tokens every 30 minutes so the map doesn't grow unbounded.
 setInterval(() => {
@@ -2663,7 +2673,7 @@ router.get("/games/:gameId/stream/:type", async (req, res) => {
   }
 
   try {
-    if (req.query.proxy === "1" && (routeType === "highlight" || routeType === "lowlight")) {
+    if (req.query.proxy === "1" && ["video", "highlight", "lowlight"].includes(routeType)) {
       const objectFile = await objectStorageService.getObjectEntityFile(entry.objectPath);
       const [metadata] = await objectFile.getMetadata();
       const totalSize = Number(metadata.size);
@@ -2674,6 +2684,10 @@ router.get("/games/:gameId/stream/:type", async (req, res) => {
       res.setHeader("Accept-Ranges", "bytes");
       res.setHeader("Content-Type", String(metadata.contentType || "video/mp4"));
       res.setHeader("Cache-Control", "private, max-age=3600");
+      if (typeof req.query.download === "string") {
+        const name = req.query.download.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 150);
+        res.setHeader("Content-Disposition", `attachment; filename="${name || "game-video.mp4"}"`);
+      }
       if (metadata.md5Hash) {
         res.setHeader("X-Content-MD5", Buffer.from(String(metadata.md5Hash), "base64").toString("hex"));
       }

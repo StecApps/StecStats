@@ -23,8 +23,8 @@ Never construct a mobile download URL from Express `req.protocol` unless trusted
 
 **How to apply:** Prefer a relative API path from the server and resolve it against the mobile app's known HTTPS API base. For security-sensitive native media routes, the client can construct that HTTPS URL directly from the signed token.
 
-Physical iOS reel downloads should use one native `URLSession` background transfer from the signed GCS URL, not an `expo/fetch` loop over server-proxied ranges.
+Do not apply Expo's legacy full-file `md5: true` option to multi-GB original game films.
 
-**Why:** The bounded Range implementation passed unit tests, but on a physical iPhone it repeatedly changed Downloading → Queued while no Range request ever left the device. The HLS player failed independently, so no local fallback ever became available.
+**Why:** Its iOS implementation creates an NSData containing the entire file before hashing, so a completed download can crash the app during validation.
 
-**How to apply:** Download the complete signed object into a `.part` destination with `createDownloadResumable`, verify status and size, then atomically promote it for playback/share. If a refreshed signed URL cannot safely reuse iOS resume data, restart the full transfer rather than combining bytes from different requests.
+**How to apply:** For originals, keep bounded authenticated SDK ranges, consistent source checksum across range responses, and exact offset/total-size checks without loading the whole movie into RAM. Reels may still use the existing completed-file checksum check.

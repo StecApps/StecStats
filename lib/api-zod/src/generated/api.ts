@@ -565,6 +565,61 @@ export const CreateGameResponse = zod.object({
 
 
 /**
+ * @summary Get a download capability for the original full recording
+ */
+export const GetFullFilmDownloadParams = zod.object({
+  "gameId": zod.coerce.number()
+})
+
+export const GetFullFilmDownloadResponse = zod.object({
+  "objectPath": zod.string(),
+  "contentType": zod.string(),
+  "fileName": zod.string(),
+  "url": zod.string()
+})
+
+
+/**
+ * @summary Explicitly enable full-film sharing, independent of box-score links
+ */
+export const ShareFullFilmParams = zod.object({
+  "gameId": zod.coerce.number()
+})
+
+export const ShareFullFilmResponse = zod.object({
+  "shareToken": zod.string()
+})
+
+
+/**
+ * @summary Revoke existing full-film share links
+ */
+export const DisableFullFilmSharingParams = zod.object({
+  "gameId": zod.coerce.number()
+})
+
+export const DisableFullFilmSharingResponse = zod.void()
+
+
+/**
+ * @summary Public opt-in full-film metadata
+ */
+export const GetPublicFullFilmParams = zod.object({
+  "shareToken": zod.coerce.string()
+})
+
+export const GetPublicFullFilmResponse = zod.object({
+  "teamName": zod.string(),
+  "opponent": zod.string(),
+  "date": zod.string(),
+  "result": zod.enum(['W', 'L']),
+  "teamScore": zod.number(),
+  "opponentScore": zod.number(),
+  "videoUrl": zod.string()
+})
+
+
+/**
  * @summary Get a single game with all player stat lines
  */
 export const GetGameParams = zod.object({

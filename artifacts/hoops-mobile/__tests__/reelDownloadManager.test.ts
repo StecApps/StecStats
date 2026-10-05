@@ -682,4 +682,37 @@ describe('ReelDownloadManager behavior', () => {
     // A corrupted manifest must not be able to delete an arbitrary persisted URI.
     expect(mockFiles.has('file:///cache/partial')).toBe(true);
   });
+
+  test('keeps completed full films with their real format after app restart', async () => {
+    (FileSystem.createDownloadResumable as jest.Mock).mockImplementation((_url, uri) => ({
+      pauseAsync: jest.fn(),
+      downloadAsync: jest.fn(async () => { mockFiles.set(uri, 2048); return { uri, status: 200, headers: { 'content-length': '2048' } }; }),
+    }));
+    const manager = new ReelDownloadManager(); await manager.activate('coach-a');
+    manager.setNetworkForTesting('wifi', true);
+    await manager.enqueue({ ...reel(), type: 'video', fileExtension: 'webm' });
+    await flush(); await flush();
+    const saved = manager.get(7, 'video', 'reels/one.mp4')!;
+    expect(saved.status).toBe('downloaded');
+    expect(saved.uri).toMatch(/^file:\/\/\/documents\/.*\.webm$/);
+    const restarted = new ReelDownloadManager(); await restarted.activate('coach-a');
+    expect(restarted.get(7, 'video', 'reels/one.mp4')).toMatchObject({ status: 'downloaded', uri: saved.uri });
+  });
+
+  test('retry and a refreshed URL cannot delete a completed offline reel', async () => {
+    (FileSystem.createDownloadResumable as jest.Mock).mockImplementation((_url, uri) => ({
+      pauseAsync: jest.fn(),
+      downloadAsync: jest.fn(async () => { mockFiles.set(uri, 2048); return { uri, status: 200, headers: { 'content-length': '2048' } }; }),
+    }));
+    const manager = new ReelDownloadManager(); await manager.activate('coach-a');
+    manager.setNetworkForTesting('wifi', true);
+    await manager.enqueue(reel()); await flush(); await flush();
+    const saved = manager.get(7, 'highlight', 'reels/one.mp4')!;
+    expect(saved.status).toBe('downloaded');
+    (FileSystem.deleteAsync as jest.Mock).mockClear();
+    await manager.retry(7, 'highlight', 'reels/one.mp4');
+    await manager.enqueue({ ...reel(), url: 'https://signed/fresh' });
+    expect(FileSystem.deleteAsync).not.toHaveBeenCalled();
+    expect(manager.get(7, 'highlight', 'reels/one.mp4')?.uri).toBe(saved.uri);
+  });
 });

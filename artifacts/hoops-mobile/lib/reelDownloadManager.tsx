@@ -7,12 +7,13 @@ import NetInfo, { type NetInfoStateType } from '@react-native-community/netinfo'
 import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import { Platform } from 'react-native';
 
-export type ReelType = 'highlight' | 'lowlight';
+export type ReelType = 'highlight' | 'lowlight' | 'video';
 export type ReelDownloadStatus = 'queued' | 'downloading' | 'downloaded' | 'failed';
 export type ReelDownload = {
   gameId: number;
   type: ReelType;
   objectPath: string;
+  fileExtension?: 'mp4' | 'webm' | 'mov';
   url: string;
   status: ReelDownloadStatus;
   uri?: string;
@@ -79,13 +80,14 @@ export class ReelDownloadManager {
   private persistenceChain: Promise<void> = Promise.resolve();
 
   private manifestKey() { return `${MANIFEST_PREFIX}${this.accountId}`; }
-  private uriFor(entry: Pick<ReelDownload, 'gameId' | 'type' | 'objectPath'>) {
+  private uriFor(entry: Pick<ReelDownload, 'gameId' | 'type' | 'objectPath' | 'fileExtension'>) {
     // The account directory prevents one coach's file URI being handed to another.
     // Reels are user-requested offline media, not disposable cache data. Keeping
     // them in Documents prevents iOS from purging a file between download and play.
-    return `${REEL_STORAGE_ROOT}reels/${hash(this.accountId ?? 'signed-out')}/${entry.type}-${entry.gameId}-${hash(entry.objectPath)}.mp4`;
+    const extension = entry.fileExtension === 'webm' || entry.fileExtension === 'mov' ? entry.fileExtension : 'mp4';
+    return `${REEL_STORAGE_ROOT}reels/${hash(this.accountId ?? 'signed-out')}/${entry.type}-${entry.gameId}-${hash(entry.objectPath)}.${extension}`;
   }
-  private partialUriFor(entry: Pick<ReelDownload, 'gameId' | 'type' | 'objectPath'>) {
+  private partialUriFor(entry: Pick<ReelDownload, 'gameId' | 'type' | 'objectPath' | 'fileExtension'>) {
     return `${this.uriFor(entry)}.part`;
   }
   private emit() { this.listeners.forEach((listener) => listener()); }
@@ -140,7 +142,7 @@ export class ReelDownloadManager {
       const parsed: unknown = raw ? JSON.parse(raw) : [];
       persisted = Array.isArray(parsed) ? parsed.filter((entry): entry is ReelDownload =>
         !!entry && typeof entry === 'object' && typeof (entry as ReelDownload).gameId === 'number' &&
-        ((entry as ReelDownload).type === 'highlight' || (entry as ReelDownload).type === 'lowlight') &&
+        ['highlight', 'lowlight', 'video'].includes((entry as ReelDownload).type) &&
         typeof (entry as ReelDownload).objectPath === 'string') : [];
     } catch {
       // Corrupted storage must not prevent authentication/navigation.
@@ -295,7 +297,7 @@ export class ReelDownloadManager {
   }
   async retry(gameId: number, type: ReelType, objectPath: string) {
     const entry = this.get(gameId, type, objectPath);
-    if (!entry || entry.status === 'queued' || entry.status === 'downloading') return entry;
+    if (!entry || entry.status === 'queued' || entry.status === 'downloading' || entry.status === 'downloaded') return entry;
     entry.status = 'queued'; entry.error = undefined; entry.requestedAt = Date.now();
     entry.resumeData = undefined; entry.needsUrlRefresh = false;
     await FileSystem.deleteAsync(entry.uri!, { idempotent: true }).catch(() => undefined);
@@ -320,7 +322,7 @@ export class ReelDownloadManager {
     // prior writer has observed cancellation and closed its file handle.
     await Promise.allSettled(activeRanges.map((transfer) => transfer.promise));
     if (entry?.uri) await FileSystem.deleteAsync(entry.uri, { idempotent: true }).catch(() => undefined);
-    await FileSystem.deleteAsync(this.partialUriFor({ gameId, type, objectPath }), { idempotent: true }).catch(() => undefined);
+    await FileSystem.deleteAsync(this.partialUriFor(entry ?? { gameId, type, objectPath }), { idempotent: true }).catch(() => undefined);
     await this.persist(); this.emit();
   }
   async discover(token: string) {
@@ -439,7 +441,11 @@ export class ReelDownloadManager {
       if (expectedBytes > 0 && info.size !== expectedBytes) {
         throw new Error(`Download was incomplete (${info.size ?? 0} of ${expectedBytes} bytes)`);
       }
-      if (expectedMd5) {
+      // Expo's native md5 option reads the entire file into NSData. A multi-GB
+      // master would kill iOS here. For full film, authenticated GCS ranges,
+      // consistent object MD5 across requests and exact byte counts provide
+      // transfer/source checks without loading the complete movie into RAM.
+      if (expectedMd5 && entry.type !== 'video') {
         const checksumInfo = await FileSystem.getInfoAsync(result.uri, { md5: true });
         if (!checksumInfo.exists || !checksumInfo.md5 || checksumInfo.md5.toLowerCase() !== expectedMd5) {
           throw new Error('Download checksum mismatch');

@@ -31,6 +31,7 @@ import { useLayoutEffect } from 'react';
 import { Ionicons, Feather } from '@expo/vector-icons';
 import { tekoStyle } from '@/lib/tekoStyle';
 import { saveReviewVideo } from '@/lib/saveReviewVideo';
+import { FullFilmActions } from '@/components/FullFilmActions';
 import { setVideoCacheSizeAsync, VideoView, useVideoPlayer } from 'expo-video';
 import * as Updates from 'expo-updates';
 import * as WebBrowser from 'expo-web-browser';
@@ -173,9 +174,9 @@ async function getReelPlaybackUrl(
   forceFresh = false,
 ) {
   if (Platform.OS === 'web') return remoteUrl;
-  if (forceFresh) await reelDownloadManager.invalidate(gameId, type, objectPath);
   const existing = reelDownloadManager.get(gameId, type, objectPath);
   if (existing?.status === 'downloaded' && existing.uri) return existing.uri;
+  if (forceFresh) await reelDownloadManager.invalidate(gameId, type, objectPath);
   // iOS reel playback is local-only. The production proxy can abort progressive
   // playback after a few seconds, and an expired signed URL leaves AVPlayer black.
   // Keep the native surface mounted, but do not attach media until the background
@@ -746,6 +747,13 @@ const cardStyle = StyleSheet.create({
 });
 
 function VideoSection({ game, colors }: { game: any; colors: any }) {
+  return <>
+    <VideoPlaybackSection game={game} colors={colors} />
+    {game.videoObjectPath && <FullFilmActions gameId={game.id} objectPath={game.videoObjectPath} opponent={game.opponent} colors={colors} />}
+  </>;
+}
+
+function VideoPlaybackSection({ game, colors }: { game: any; colors: any }) {
   const { getToken } = useAuth();
   const getTokenRef = useRef(getToken);
   getTokenRef.current = getToken;
@@ -1015,7 +1023,7 @@ function VideoSection({ game, colors }: { game: any; colors: any }) {
           Full Game Film is saved
         </Text>
         <Text style={[videoStyle.emptySubText, { color: colors.mutedForeground }]}>
-          Optimizing video for playback. Film Room and Save Video will appear here automatically when processing finishes.
+           Optimizing video for playback. Film Room will appear here automatically when processing finishes. You can download or share the full original now.
         </Text>
       </View>
     );
@@ -1044,15 +1052,6 @@ function VideoSection({ game, colors }: { game: any; colors: any }) {
         </View>
       )}
       <FilmRoomSection game={game} player={player} colors={colors} onSeek={seekToFilmMoment} />
-      <TouchableOpacity
-        testID="save-full-game"
-        onPress={() => saveReviewVideo(playbackUrl, `Full Game — vs ${game.opponent}`)}
-        activeOpacity={0.8}
-        style={[reviewAction.rowButton, { backgroundColor: colors.card, borderColor: colors.border }]}
-      >
-        <Feather name="download" size={16} color={colors.primary} />
-        <Text style={[reviewAction.rowButtonText, { color: colors.primary }]}>Save Video</Text>
-      </TouchableOpacity>
     </>
   );
 }
@@ -1295,6 +1294,13 @@ function LowlightSection({ gameId, colors }: { gameId: number; colors: any }) {
     try {
       const objectPath = lowlight?.lowlightObjectPath;
       if (!objectPath) throw new Error('The lowlight file is not available.');
+      const saved = reelDownloadManager.get(gameId, 'lowlight', objectPath);
+      if (saved?.status === 'downloaded' && saved.uri) {
+        setStreamIsHls(false);
+        setSignedUrl(saved.uri);
+        setSourceAttachRequest({ url: saved.uri, id: loadGeneration });
+        return;
+      }
       const token = await getTokenRef.current();
       if (!isCurrentLoad()) return;
       if (!token) throw new Error('Your session expired. Please sign in again.');
@@ -1884,6 +1890,13 @@ function HighlightSection({ gameId, colors }: { gameId: number; colors: any }) {
       }
       const objectPath = highlight?.highlightObjectPath;
       if (!objectPath) throw new Error('The highlight file is not available.');
+      const saved = reelDownloadManager.get(gameId, 'highlight', objectPath);
+      if (saved?.status === 'downloaded' && saved.uri) {
+        setStreamIsHls(false);
+        setSignedUrl(saved.uri);
+        setSourceAttachRequest({ url: saved.uri, id: loadGeneration });
+        return;
+      }
       const token = await getTokenRef.current();
       if (!isCurrentLoad()) return;
       if (!token) throw new Error('Your session expired. Please sign in again.');

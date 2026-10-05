@@ -593,6 +593,35 @@ export interface LowlightStatus {
   musicTrack?: string | null;
 }
 
+export type GetFullFilmDownload200 = {
+  objectPath: string;
+  contentType: string;
+  fileName: string;
+  url: string;
+};
+
+export type ShareFullFilm200 = {
+  shareToken: string;
+};
+
+export type GetPublicFullFilm200Result = typeof GetPublicFullFilm200Result[keyof typeof GetPublicFullFilm200Result];
+
+
+export const GetPublicFullFilm200Result = {
+  W: 'W',
+  L: 'L',
+} as const;
+
+export type GetPublicFullFilm200 = {
+  teamName: string;
+  opponent: string;
+  date: string;
+  result: GetPublicFullFilm200Result;
+  teamScore: number;
+  opponentScore: number;
+  videoUrl: string;
+};
+
 export type GetLiveDailyViewerToken200 = {
   roomUrl: string;
   token: string;

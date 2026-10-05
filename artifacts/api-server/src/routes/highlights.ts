@@ -8,7 +8,6 @@ import {
   generateHighlight,
   cancelHighlightJob,
   cancelHighlightRun,
-  GENERATOR_VERSION,
 } from "../lib/highlightGenerator";
 import { scheduleVideoDurationProbe } from "../lib/videoDuration";
 import { requireAuth } from "../middlewares/requireAuth";
@@ -78,40 +77,15 @@ router.get("/games/:gameId/highlight", requireAuth, async (req, res) => {
   let highlightStatus = game.highlightStatus;
   let highlightError = game.highlightError;
 
-  // Invalidate reels built by older clip-timing code. Reset to idle so the
-  // UI shows a fresh Generate button — the user triggers the rebuild manually.
+  // Published files remain available even when generation code changes.
   let highlightObjectPath = game.highlightObjectPath;
   let highlightStartedAt = game.highlightStartedAt;
   let highlightPlaybackVersion = game.highlightPlaybackVersion;
   let progressStage = game.highlightProgressStage;
   let progressCompleted = game.highlightProgressCompleted;
   let progressTotal = game.highlightProgressTotal;
-  if (
-    highlightStatus === "ready" &&
-    (game.highlightGeneratorVersion ?? 0) < GENERATOR_VERSION
-  ) {
-    const captured = await db.transaction((tx) =>
-      captureAndInvalidateHighlight(
-        tx,
-        gameId,
-        req.appUser!.id,
-        (current) =>
-          current.highlightStatus === "ready"
-          && (current.highlightGeneratorVersion ?? 0) < GENERATOR_VERSION,
-      ),
-    );
-    if (captured) {
-      await cleanupCapturedHighlightDerivatives(captured);
-      highlightStatus = null;
-      highlightError = null;
-      highlightObjectPath = null;
-      highlightStartedAt = null;
-      highlightPlaybackVersion = null;
-      progressStage = null;
-      progressCompleted = null;
-      progressTotal = null;
-    }
-  }
+  // A code update is not a request to delete a coach's saved reel.
+  // Keep completed media available until explicit regeneration or a source edit.
 
   // Legacy games may predate duration probing — self-heal lazily.
   if (game.videoObjectPath && game.videoDurationMs == null) {

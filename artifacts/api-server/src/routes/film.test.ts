@@ -1,0 +1,122 @@
+import { beforeAll, afterAll, beforeEach, describe, it, expect, vi } from "vitest";
+import express from "express";
+import { Readable } from "node:stream";
+import type { Server } from "node:http";
+import { PgDialect } from "drizzle-orm/pg-core";
+
+const state = vi.hoisted(() => ({
+  game: { id: 44, ownerId: 7, teamId: 5, videoObjectPath: "/objects/uploads/7/original",
+    filmShareToken: null as string | null, shareToken: "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa",
+    opponent: "Test opponents", date: "2026-10-04", result: "W", teamScore: 4, opponentScore: 2 },
+  active: true, pro: true, contentType: "video/webm",
+}));
+vi.mock("../middlewares/requireAuth", () => ({ requireAuth: (req: any, res: any, next: any) => {
+  const id = Number(req.headers["x-test-owner"]);
+  if (!id) return res.sendStatus(401);
+  req.appUser = { id }; next();
+} }));
+vi.mock("../lib/entitlements", () => ({
+  getEntitlementsForUser: async () => state.pro,
+  isPro: (value: boolean) => value,
+}));
+vi.mock("../lib/objectStorage", () => ({
+  ObjectStorageService: class {
+    async getObjectEntityFile() { return {
+      getMetadata: async () => [{ contentType: state.contentType, size: "8" }],
+      createReadStream: ({ start, end }: any) => Readable.from(Buffer.from("abcdefgh").subarray(start, end + 1)),
+    }; }
+    async getObjectEntitySignedURL() { return "https://example.test/film"; }
+  },
+}));
+vi.mock("@workspace/db", async () => {
+  const actual = await vi.importActual<any>("@workspace/db");
+  function matches(where: any) {
+    const compiled = new PgDialect().sqlToQuery(where);
+    if (compiled.sql.includes("film_share_token") && !compiled.sql.includes('"owner_id"')) {
+      return state.game.filmShareToken != null && compiled.params.includes(state.game.filmShareToken);
+    }
+    return compiled.params.includes(state.game.id) && compiled.params.includes(state.game.ownerId);
+  }
+  return { ...actual, db: {
+    query: {
+      gamesTable: { findFirst: async ({ where }: any) => matches(where) ? { ...state.game } : undefined },
+      usersTable: { findFirst: async () => state.active ? { id: 7, deletionStatus: "active" } : { id: 7, deletionStatus: "deleting" } },
+      teamsTable: { findFirst: async () => ({ name: "Test team" }) },
+    },
+    update: () => ({ set: (values: any) => ({ where: (where: any) => {
+      const result = matches(where);
+      if (result) Object.assign(state.game, values);
+      const promise = Promise.resolve();
+      return Object.assign(promise, { returning: async () => result ? [{ id: 44 }] : [] });
+    } }) }),
+  } };
+});
+import { registerFilmRoutes } from "./film";
+let server: Server;
+let base: string;
+const mint = vi.fn(() => "/api/games/44/stream/video?t=fixture&proxy=1");
+beforeAll(async () => {
+  const app = express();
+  app.use((req: any, _res, next) => { req.log = { warn: vi.fn() }; next(); });
+  registerFilmRoutes(app, (_req, _res, next) => next(), mint);
+  await new Promise<void>(resolve => { server = app.listen(0, "127.0.0.1", () => resolve()); });
+  const address = server.address() as { port: number };
+  base = `http://127.0.0.1:${address.port}`;
+});
+afterAll(async () => { await new Promise<void>(resolve => server.close(() => resolve())); });
+beforeEach(() => { state.game.filmShareToken = null; state.active = true; state.pro = true; mint.mockClear(); });
+const owned = { headers: { "x-test-owner": "7" } };
+describe("full-film capabilities", () => {
+  it("rejects unsigned downloads and other owners", async () => {
+    expect((await fetch(`${base}/games/44/film-download`)).status).toBe(401);
+    expect((await fetch(`${base}/games/44/film-download`, { headers: { "x-test-owner": "8" } })).status).toBe(404);
+    expect(mint).not.toHaveBeenCalled();
+  });
+  it("uses the complete original and preserves its real file extension", async () => {
+    const res = await fetch(`${base}/games/44/film-download`, owned);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ objectPath: state.game.videoObjectPath, fileName: "StecStats-full-game-44.webm", url: expect.stringContaining("proxy=1") });
+    expect(mint).toHaveBeenCalledWith({ id: 44, ownerId: 7, videoObjectPath: state.game.videoObjectPath });
+  });
+  it("gates download and link creation on Pro", async () => {
+    state.pro = false;
+    expect((await fetch(`${base}/games/44/film-download`, owned)).status).toBe(403);
+    expect((await fetch(`${base}/games/44/film-share`, { ...owned, method: "POST" })).status).toBe(403);
+  });
+  it("does not grant full film to box-score share tokens", async () => {
+    expect((await fetch(`${base}/games/public/${state.game.shareToken}/film`)).status).toBe(404);
+    expect((await fetch(`${base}/games/public/${state.game.shareToken}/film-file`)).status).toBe(404);
+  });
+  it("issues a stable, separate public link and permits revocation", async () => {
+    const first = await (await fetch(`${base}/games/44/film-share`, { ...owned, method: "POST" })).json() as { shareToken: string };
+    const second = await (await fetch(`${base}/games/44/film-share`, { ...owned, method: "POST" })).json() as { shareToken: string };
+    expect(first.shareToken).toEqual(second.shareToken);
+    expect(first.shareToken).not.toBe(state.game.shareToken);
+    expect((await fetch(`${base}/games/public/${first.shareToken}/film`)).status).toBe(200);
+    expect((await fetch(`${base}/games/44/film-share`, { ...owned, method: "DELETE" })).status).toBe(204);
+    expect((await fetch(`${base}/games/public/${first.shareToken}/film`)).status).toBe(404);
+  });
+  it("blocks sharing/revocation by a different owner", async () => {
+    for (const method of ["POST", "DELETE"]) {
+      expect((await fetch(`${base}/games/44/film-share`, { method, headers: { "x-test-owner": "8" } })).status).toBe(404);
+    }
+    expect(state.game.filmShareToken).toBeNull();
+  });
+  it("blocks metadata and bytes after account deletion begins", async () => {
+    state.game.filmShareToken = "bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb";
+    state.active = false;
+    for (const suffix of ["film", "film-file"]) expect((await fetch(`${base}/games/public/${state.game.filmShareToken}/${suffix}`)).status).toBe(404);
+  });
+  it("serves bounded/suffix ranges and rejects malformed ranges", async () => {
+    state.game.filmShareToken = "bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb";
+    const url = `${base}/games/public/${state.game.filmShareToken}/film-file`;
+    const partial = await fetch(url, { headers: { Range: "bytes=2-4" } });
+    expect(partial.status).toBe(206); expect(partial.headers.get("content-range")).toBe("bytes 2-4/8"); expect(await partial.text()).toBe("cde");
+    const suffix = await fetch(url, { headers: { Range: "bytes=-3" } });
+    expect(await suffix.text()).toBe("fgh");
+    for (const range of ["bytes=-0", "bytes=-", "bytes=8-", "bytes=4-2", "bytes=0-1,3-4"]) expect((await fetch(url, { headers: { Range: range } })).status).toBe(416);
+    const head = await fetch(url + "?download=1", { method: "HEAD" });
+    expect(head.headers.get("content-disposition")).toContain(".webm");
+    expect(await head.text()).toBe("");
+  });
+});

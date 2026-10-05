@@ -16,6 +16,7 @@
 - [Live stream restart resilience](live-stream-restart-resilience.md) — persisted session codes + client auto-reconnect let a broadcast survive an api-server restart mid-game.
 - [broadcaster-left vs stream-ended are different signals](broadcaster-left-vs-stream-ended.md) — WS drop should reconnect; intentional stop shows final score; conflating them kicks viewers.
 - [Drizzle schema not pushed in sandbox](drizzle-schema-not-pushed.md) — fresh env may reference tables never pushed; run `drizzle-kit push` before assuming a query bug.
+- [Schema drift safety](schema-drift-safety.md) — don't force a push that drops unrelated legacy columns; use targeted additive migrations instead.
 - [Stripe connector credential field names](stripe-connector-credentials.md) — Replit's Stripe connection API returns `settings.secret` (string key itself), not `settings.secret_key` as generic templates show.
 - [Stripe payout diagnostics](stripe-payout-diagnostics.md) — sandbox balances and incomplete production mirrors cannot establish where real merchant funds settled.
 - [@workspace/db is a composite emitDeclarationOnly project](db-composite-declarations.md) — after a schema change, consumers read stale `lib/db/dist/*.d.ts`; rebuild with `tsc -b lib/db --force`, not just deleting tsbuildinfo.
@@ -49,7 +50,7 @@
 - [Background upload resilience pattern](bg-upload-resilience.md) — never delete the IndexedDB session until the save succeeds; persist a pending-upload marker so recovery can retry on next load.
 - [GCS signed URLs reject appended params](gcs-signed-url-unsigned-params.md) — appending response-content-type/-disposition after signing always 403s; patch object metadata + bare URL instead.
 - [Playwright Chromium can't decode H.264/AAC](playwright-chromium-no-h264.md) — MP4 playback e2e always fails in the sandbox (canPlayType=""); verify via in-page Range fetch instead.
-- [Generator version stamping](generator-version-stamping.md) — stamp a version on ready reels/proxies and reset stale-version rows on read; publishing code never fixes already-generated media.
+- [Generator version stamping](generator-version-stamping.md) — track versions, but never delete completed reels on GET just because code changed; rebuild explicitly.
 - [Split/pause segment loss must be loud](split-recording-silent-loss.md) — half-flush failures were silently dropped (lost a real game's 2nd half); toast destructively + keep the IndexedDB session on failure.
 - [WebM split detector chunk overlap bug](webm-split-detector-overlap.md) — chunk overlap must equal the verify window, not the pattern length; log candidatesFound to tell "no magic" from "verify failed".
 - [openapi.yaml is the only codegen source of truth](openapi-spec-source-of-truth.md) — codegen deletes fields hand-added to generated files; port parallel-task fields into the spec first.

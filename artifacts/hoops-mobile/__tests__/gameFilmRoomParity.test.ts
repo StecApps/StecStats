@@ -18,6 +18,9 @@ const gameScreen = fs.readFileSync(
   path.resolve(__dirname, '../app/game/[id].tsx'),
   'utf8',
 );
+const fullFilmActions = fs.readFileSync(
+  path.resolve(__dirname, '../components/FullFilmActions.tsx'), 'utf8',
+);
 
 describe('mobile game-video parity', () => {
   test('filters Film Room events by player and event category', () => {
@@ -35,18 +38,22 @@ describe('mobile game-video parity', () => {
 
   test('lets coaches jump from timeline markers and event rows', () => {
     expect(gameScreen).toContain('testID="film-room-timeline"');
-    expect(gameScreen).toContain('player.currentTime = Math.max(0, toPlayableVideoSeconds(event.videoTimestampMs) - 8)');
+    expect(gameScreen).toContain('onSeek(Math.max(0, toPlayableVideoSeconds(event.videoTimestampMs) - 8))');
     expect(gameScreen).toContain('player.play()');
   });
 
   test('offers native save and reel-regeneration actions', () => {
-    expect(gameScreen).toContain('testID="save-full-game"');
+    expect(fullFilmActions).toContain("id: 'save-full-game'");
+    expect(fullFilmActions).toContain("id: 'share-full-game'");
     expect(gameScreen).toContain('testID="save-highlight-video"');
     expect(gameScreen).toContain('testID="save-lowlight-video"');
     expect(gameScreen).toContain('testID={`video-regenerate-${type}`}');
     expect(gameScreen).toContain('<VideoReelActions game={game} colors={colors} />');
     expect(gameScreen).toContain("player.addListener('statusChange', ({ status, error }) => {");
-    expect(gameScreen).toContain('saveReviewVideo(playbackUrl, `Full Game — vs ${game.opponent}`)');
+    expect(gameScreen).toContain('<FullFilmActions gameId={game.id}');
+    expect(fullFilmActions).toContain('getFullFilmDownload(gameId)');
+    expect(fullFilmActions).toContain("gameId, type: 'video'");
+    expect(gameScreen).not.toContain('saveReviewVideo(playbackUrl,');
     expect(gameScreen).toMatch(/ensureLocalReelForSave\(\s*gameId,\s*'highlight'/);
     expect(gameScreen).toContain("await ensureLocalReelForSave(gameId, 'lowlight'");
     expect(gameScreen).not.toContain('if (!objectPath || !signedUrl) return;');

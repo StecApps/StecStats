@@ -158,6 +158,9 @@ export async function applyVideoOffsetFixes(): Promise<void> {
  * the column already exists.
  */
 export async function applySchemaAdditions(): Promise<void> {
+  // Opt-in full-film capability; never reuse an existing box-score token.
+  await db.execute(sql`ALTER TABLE games ADD COLUMN IF NOT EXISTS film_share_token uuid`);
+  await db.execute(sql`CREATE UNIQUE INDEX IF NOT EXISTS games_film_share_token_unique ON games (film_share_token)`);
   // Added for YouTube highlight upload persistence. The column stores the
   // YouTube video URL after a successful upload so the mobile app can
   // re-surface the "View on YouTube" link across remounts.

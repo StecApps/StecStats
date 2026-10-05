@@ -328,6 +328,73 @@ paths:
               schema:
                 $ref: "#/components/schemas/Game"
 
+  /games/{gameId}/film-download:
+    get:
+      operationId: getFullFilmDownload
+      tags: [games]
+      summary: Get a download capability for the original full recording
+      parameters:
+        - { name: gameId, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200":
+          description: Original recording download
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [objectPath, contentType, fileName, url]
+                properties:
+                  objectPath: { type: string }
+                  contentType: { type: string }
+                  fileName: { type: string }
+                  url: { type: string }
+  /games/{gameId}/film-share:
+    parameters:
+      - { name: gameId, in: path, required: true, schema: { type: integer } }
+    post:
+      operationId: shareFullFilm
+      tags: [games]
+      summary: Explicitly enable full-film sharing, independent of box-score links
+      responses:
+        "200":
+          description: Persistent share capability
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [shareToken]
+                properties:
+                  shareToken: { type: string }
+    delete:
+      operationId: disableFullFilmSharing
+      tags: [games]
+      summary: Revoke existing full-film share links
+      responses:
+        "204": { description: Sharing disabled }
+  /games/public/{shareToken}/film:
+    get:
+      operationId: getPublicFullFilm
+      tags: [games]
+      summary: Public opt-in full-film metadata
+      parameters:
+        - { name: shareToken, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Shared full film
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [teamName, opponent, date, result, teamScore, opponentScore, videoUrl]
+                properties:
+                  teamName: { type: string }
+                  opponent: { type: string }
+                  date: { type: string }
+                  result: { type: string, enum: [W, L] }
+                  teamScore: { type: integer }
+                  opponentScore: { type: integer }
+                  videoUrl: { type: string }
+
   /games/{gameId}:
     parameters:
       - name: gameId

@@ -14,8 +14,8 @@ interface PublicReel {
 
 type Status = "loading" | "not-found" | "unavailable" | "error" | "ok";
 
-function injectOGTags(h: PublicReel, reelType: "highlight" | "lowlight") {
-  const reelLabel = reelType === "highlight" ? "Highlight" : "Lowlight";
+function injectOGTags(h: PublicReel, reelType: "highlight" | "lowlight" | "film") {
+  const reelLabel = reelType === "film" ? "Full Game Film" : reelType === "highlight" ? "Highlight" : "Lowlight";
   const result = h.result === "W" ? "Win" : "Loss";
   const score = `${h.teamScore}–${h.opponentScore}`;
   const dateStr = new Date(h.date).toLocaleDateString(undefined, {
@@ -23,7 +23,7 @@ function injectOGTags(h: PublicReel, reelType: "highlight" | "lowlight") {
     day: "numeric",
     year: "numeric",
   });
-  const title = `${h.teamName} ${reelLabel} Reel vs ${h.opponent} · ${score} ${result} | StecStats`;
+  const title = `${h.teamName} ${reelLabel}${reelType === "film" ? "" : " Reel"} vs ${h.opponent} · ${score} ${result} | StecStats`;
   const description = `${dateStr} · Watch the ${h.teamName} ${score} ${result.toLowerCase()} game ${reelType} reel vs ${h.opponent} on StecStats.`;
 
   document.title = title;
@@ -50,8 +50,8 @@ function injectOGTags(h: PublicReel, reelType: "highlight" | "lowlight") {
   setMeta("twitter:description", description, "name");
 }
 
-function PublicReelPage({ reelType }: { reelType: "highlight" | "lowlight" }) {
-  const reelLabel = reelType === "highlight" ? "Highlight" : "Lowlight";
+function PublicReelPage({ reelType }: { reelType: "highlight" | "lowlight" | "film" }) {
+  const reelLabel = reelType === "film" ? "Full Game Film" : reelType === "highlight" ? "Highlight" : "Lowlight";
   const { shareToken } = useParams<{ shareToken: string }>();
   const [status, setStatus] = useState<Status>("loading");
   const [highlight, setHighlight] = useState<PublicReel | null>(null);
@@ -148,7 +148,7 @@ function PublicReelPage({ reelType }: { reelType: "highlight" | "lowlight" }) {
               />
               <div className="relative flex flex-col items-center px-6 py-5 gap-2">
                 <p className="text-[10px] font-bold uppercase tracking-[0.3em] text-primary flex items-center gap-1.5">
-                  <Film className="w-3 h-3" /> {reelLabel} Reel
+                  <Film className="w-3 h-3" /> {reelLabel}{reelType === "film" ? "" : " Reel"}
                 </p>
                 {/* Teams */}
                 <div className="flex items-center gap-3 w-full justify-center mt-1">
@@ -193,10 +193,15 @@ function PublicReelPage({ reelType }: { reelType: "highlight" | "lowlight" }) {
                 autoPlay
                 playsInline
                 className="w-full max-h-[70vh] object-contain"
-                onError={() => setStatus("error")}
+                onError={() => { if (reelType !== "film") setStatus("error"); }}
               />
             </div>
 
+            {reelType === "film" && <div className="text-center space-y-2 mb-4">
+              <a className="inline-block rounded-md bg-primary px-4 py-2 text-primary-foreground font-semibold"
+                href={`/api/games/public/${shareToken}/film-file?download=1`}>Download Full Video</a>
+              <p className="text-xs text-muted-foreground">If this browser cannot play the original format, download the recording to watch it in a compatible video player.</p>
+            </div>}
             {/* Footer */}
             <p className="text-[11px] text-muted-foreground mt-2 text-center">
               Stats & highlights powered by{" "}
@@ -215,4 +220,7 @@ export default function HighlightPublic() {
 
 export function LowlightPublic() {
   return <PublicReelPage reelType="lowlight" />;
+}
+export function FilmPublic() {
+  return <PublicReelPage reelType="film" />;
 }

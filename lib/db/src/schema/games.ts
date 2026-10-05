@@ -9,6 +9,7 @@ import {
   uuid,
   boolean,
   jsonb,
+  uniqueIndex,
 } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
@@ -95,6 +96,8 @@ export const gamesTable = pgTable("games", {
   // Shareable box-score token — generated on first share request, never
   // included in authenticated game lists. Allows a public read-only box score.
   shareToken: uuid("share_token").unique(),
+  // Separate opt-in capability: box-score/reel sharing never grants full-film access.
+  filmShareToken: uuid("film_share_token"),
   // YouTube video URL after a successful highlight upload. Persisted so the
   // mobile app can re-surface the "View on YouTube" link after remounting.
   highlightYoutubeUrl: text("highlight_youtube_url"),
@@ -113,7 +116,9 @@ export const gamesTable = pgTable("games", {
   // per-game lowlight reel. Reset to false whenever a new lowlight job starts
   // so the notification fires again if the coach regenerates the reel.
   lowlightNotificationSent: boolean("lowlight_notification_sent").default(false),
-});
+}, (table) => [
+  uniqueIndex("games_film_share_token_unique").on(table.filmShareToken),
+]);
 
 export const insertGameSchema = createInsertSchema(gamesTable).omit({
   id: true,
