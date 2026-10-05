@@ -80,3 +80,9 @@ Disclose AI-generated ad images through Google's synthetic-content attestation r
 **Why:** Google's current AI disclosure setting provides consumer-facing transparency, including visible regional labels, while preserving the user's approved images. A successful upload or Enabled association is not proof of policy approval.
 
 **How to apply:** Verify the current official API disclosure contract, attest generated and genuine assets accurately, and read back the saved disclosure after attaching them. Report submission separately from approval. GAQL exposes fewer fields than the resource schema; check asset-level policy information rather than assuming equivalent policy fields exist on campaign associations.
+
+Keep paid template targeting focused on Excel/CSV stat tracking, not Word-document score-sheet intent.
+
+**Why:** The owner approved excluding Word-document searches after questioning whether paid template traffic was producing StecStats customers. This was a targeting adjustment, not approval to change budgets or bids.
+
+**How to apply:** Preserve that audience distinction when reorganizing the template ads. Do not remove the Word-document exclusion simply to increase traffic without a new owner decision.
