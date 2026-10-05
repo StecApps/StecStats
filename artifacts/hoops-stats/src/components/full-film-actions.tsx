@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { getFullFilmDownload, shareFullFilm, disableFullFilmSharing } from "@workspace/api-client-react";
+import { getFullFilmDownload, shareFullFilm, disableFullFilmSharing, getBrandedFilm, useGetBrandedFilm, getGetBrandedFilmQueryKey, prepareBrandedFilm } from "@workspace/api-client-react";
 import { Download, Share2, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
@@ -12,6 +12,37 @@ export default function FullFilmActions({
   const { toast } = useToast();
   const [busy, setBusy] = useState(false);
   const [link, setLink] = useState<string | null>(null);
+  const brandedQuery = useGetBrandedFilm(gameId, { query: {
+    queryKey: getGetBrandedFilmQueryKey(gameId),
+    staleTime: 10_000, retry: false,
+    refetchInterval: query => ["queued", "processing"].includes(query.state.data?.status ?? "") ? 4_000 : false,
+  } });
+  const branded = brandedQuery.data;
+  const preparingBrand = branded?.status === "queued" || branded?.status === "processing";
+  async function brandedDownload() {
+    setBusy(true);
+    try {
+      if (branded?.status === "ready" && branded.url && branded.fileName) {
+        // Mint a fresh capability at the tap, not a possibly hours-old cached URL.
+        const latest = await getBrandedFilm(gameId);
+        if (latest.status !== "ready" || !latest.url || !latest.fileName) {
+          await brandedQuery.refetch();
+          throw new Error("Branded copy is no longer available");
+        }
+        const anchor = document.createElement("a");
+        anchor.href = `${latest.url}&download=${encodeURIComponent(latest.fileName)}`;
+        anchor.download = latest.fileName;
+        document.body.appendChild(anchor); anchor.click(); anchor.remove();
+        toast({ title: "Branded video download started" });
+      } else {
+        await prepareBrandedFilm(gameId);
+        await brandedQuery.refetch();
+        toast({ title: "Branded copy requested", description: "Your original is unchanged. Long games can take tens of minutes or longer; you can leave this page and return later." });
+      }
+    } catch (error: any) {
+      toast({ title: "Could not prepare branded video", description: error?.status === 403 ? "Full-film exports require Pro or Premium." : "Please try again.", variant: "destructive" });
+    } finally { setBusy(false); }
+  }
   async function download() {
     setBusy(true);
     try {
@@ -46,6 +77,12 @@ export default function FullFilmActions({
       <Button variant="outline" disabled={busy} onClick={download} data-testid={downloadTestId}>
         {busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Download className="mr-2 h-4 w-4" />} Download Full Video
       </Button>
+      <Button type="button" variant="outline" disabled={busy || preparingBrand} onClick={brandedDownload}
+        data-testid={`${downloadTestId}-branded`}>
+        {preparingBrand ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Download className="mr-2 h-4 w-4" />}
+        {branded?.status === "ready" ? "Download Branded Full Video" : preparingBrand ? "Preparing branded video…" :
+          branded?.status === "failed" ? "Retry branded video" : "Prepare Branded Full Video"}
+      </Button>
       {!downloadOnly && <Button variant="outline" disabled={busy} onClick={link ? share : prepareShare} data-testid="share-full-film">
         <Share2 className="mr-2 h-4 w-4" /> {link ? "Share Film Link" : "Create Film Share Link"}
       </Button>}
@@ -56,7 +93,14 @@ export default function FullFilmActions({
         finally { setBusy(false); }
       }}>Stop Sharing</Button>}
     </div>
+    {preparingBrand && <p className="text-xs text-muted-foreground" role="status">
+      {branded.status === "queued" ? "Queued for video processing." :
+        branded.totalSeconds ? `Branding ${Math.min(99, Math.floor(branded.progressSeconds / branded.totalSeconds * 100))}% of the recording.` : "Adding the StecStats corner watermark."}
+      {" "}Your original download is still available. You can return later.
+    </p>}
+    {branded?.status === "ready" && <p className="text-xs text-muted-foreground" role="status">Branded MP4 ready — StecStats stays in the upper-right corner when shared.</p>}
+    {branded?.status === "failed" && <p className="text-xs text-destructive" role="alert">{branded.error || "Preparation failed. Tap Retry branded video."}</p>}
     {!downloadOnly && link && <input aria-label="Full-film share link" className="w-full rounded border border-border bg-background p-2 text-sm" readOnly value={link} onFocus={e => e.currentTarget.select()} />}
-    {!downloadOnly && <p className="text-xs text-muted-foreground">Downloads keep the original full recording and format, not just a reel or streaming playlist.</p>}
+    {!downloadOnly && <p className="text-xs text-muted-foreground">Download the complete original recording, or prepare a separate branded MP4. Branding never changes your original.</p>}
   </div>;
 }

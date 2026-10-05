@@ -1,6 +1,7 @@
 import { spawn } from "child_process";
 import { promises as fs, createWriteStream } from "fs";
 import { pipeline } from "stream/promises";
+import type { Writable } from "stream";
 import { randomUUID } from "crypto";
 import { createServer } from "http";
 import type { AddressInfo } from "net";
@@ -95,7 +96,7 @@ async function canRenderDirectlyFromMaster(game: {
  * signed-URL Range reads have been unreliable. Each Range is fulfilled through
  * the authenticated GCS SDK without buffering the full recording in /tmp.
  */
-async function withObjectRangeServer<T>(
+export async function withObjectRangeServer<T>(
   objectPath: string,
   signal: AbortSignal,
   work: (url: string) => Promise<T>,
@@ -1828,6 +1829,8 @@ function run(
   options?: {
     stallTimeoutMs?: number;
     onStdout?: (chunk: string) => boolean;
+    stdoutDestination?: Writable;
+    onStderr?: (chunk: string) => boolean;
   },
 ): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -1863,17 +1866,31 @@ function run(
           }
         }, 30_000)
       : null;
-    child.stdout.on("data", (d) => {
+    const transfer = options?.stdoutDestination
+      ? pipeline(child.stdout, options.stdoutDestination).catch((err) => {
+          child.kill("SIGKILL"); throw err;
+        })
+      : Promise.resolve();
+    // Attach a rejection handler immediately; process completion awaits it below.
+    void transfer.catch(() => {});
+    if (!options?.stdoutDestination) child.stdout.on("data", (d) => {
       const chunk = d.toString();
       stdout += chunk;
       if (options?.onStdout?.(chunk)) lastProgressAt = Date.now();
     });
-    child.stderr.on("data", (d) => (stderr += d.toString()));
+    child.stderr.on("data", (d) => {
+      const chunk = d.toString();
+      stderr = (stderr + chunk).slice(-8192);
+      if (options?.onStderr?.(chunk)) lastProgressAt = Date.now();
+    });
     child.on("error", (err) => { cleanup(); reject(err); });
     child.on("close", (code) => {
       cleanup();
-      if (code === 0) resolve(stdout);
-      else reject(new Error(`${cmd} exited ${code}: ${stderr.slice(-2000)}`));
+      if (code === 0) transfer.then(() => resolve(stdout), reject);
+      else {
+        options?.stdoutDestination?.destroy(new Error("Video encoder stopped"));
+        reject(new Error(`${cmd} exited ${code}: ${stderr.slice(-2000)}`));
+      }
     });
   });
 }
@@ -1886,7 +1903,7 @@ function run(
 // at a time, globally, regardless of how many reel jobs are in flight.
 let _ffmpegQueueTail: Promise<void> = Promise.resolve();
 
-function runFfmpegQueued(
+export function runFfmpegQueued(
   args: string[],
   timeoutMs?: number,
   signal?: AbortSignal,
@@ -1894,6 +1911,9 @@ function runFfmpegQueued(
     niceLevel?: number;
     stallTimeoutMs?: number;
     onStdout?: (chunk: string) => boolean;
+    stdoutDestination?: Writable;
+    onStderr?: (chunk: string) => boolean;
+    onStarted?: () => Promise<void>;
   },
 ): Promise<string> {
   let unlock!: () => void;
@@ -1904,8 +1924,9 @@ function runFfmpegQueued(
   // reel work can opt into normal priority. Even nice -n 10 can starve on a
   // single-vCPU production worker under frequent mobile polling.
   const niceLevel = options?.niceLevel ?? 10;
-  return prev.then(() => {
+  return prev.then(async () => {
     if (signal?.aborted) throw new HighlightError("Cancelled");
+    await options?.onStarted?.();
     return run(
       "nice",
       ["-n", String(niceLevel), "ffmpeg", ...args],

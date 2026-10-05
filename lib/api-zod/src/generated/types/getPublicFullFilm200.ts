@@ -15,4 +15,5 @@ export type GetPublicFullFilm200 = {
   teamScore: number;
   opponentScore: number;
   videoUrl: string;
+  brandedAvailable?: boolean;
 };

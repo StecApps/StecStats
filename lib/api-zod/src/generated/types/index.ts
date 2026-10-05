@@ -12,6 +12,8 @@ export * from './attachLiveRecordingToGame202';
 export * from './attachLiveRecordingToGame202Status';
 export * from './billingStatus';
 export * from './billingStatusPlan';
+export * from './brandedFilmStatus';
+export * from './brandedFilmStatusStatus';
 export * from './checkoutSessionResponse';
 export * from './createCheckoutSessionInput';
 export * from './createCheckoutSessionInputInterval';

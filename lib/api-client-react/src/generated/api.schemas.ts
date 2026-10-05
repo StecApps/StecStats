@@ -112,6 +112,28 @@ export interface PlayerTeamGroup {
   losses: number;
 }
 
+export type BrandedFilmStatusStatus = typeof BrandedFilmStatusStatus[keyof typeof BrandedFilmStatusStatus];
+
+
+export const BrandedFilmStatusStatus = {
+  not_started: 'not_started',
+  queued: 'queued',
+  processing: 'processing',
+  ready: 'ready',
+  failed: 'failed',
+} as const;
+
+export interface BrandedFilmStatus {
+  status: BrandedFilmStatusStatus;
+  progressSeconds: number;
+  /** @nullable */
+  totalSeconds: number | null;
+  /** @nullable */
+  error?: string | null;
+  url?: string;
+  fileName?: string;
+}
+
 export interface Team {
   id: number;
   name: string;
@@ -620,6 +642,7 @@ export type GetPublicFullFilm200 = {
   teamScore: number;
   opponentScore: number;
   videoUrl: string;
+  brandedAvailable?: boolean;
 };
 
 export type GetLiveDailyViewerToken200 = {

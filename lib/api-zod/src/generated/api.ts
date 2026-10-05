@@ -580,6 +580,40 @@ export const GetFullFilmDownloadResponse = zod.object({
 
 
 /**
+ * @summary Check preparation or download the cached branded full recording
+ */
+export const GetBrandedFilmParams = zod.object({
+  "gameId": zod.coerce.number()
+})
+
+export const GetBrandedFilmResponse = zod.object({
+  "status": zod.enum(['not_started', 'queued', 'processing', 'ready', 'failed']),
+  "progressSeconds": zod.number(),
+  "totalSeconds": zod.number().nullable(),
+  "error": zod.string().nullish(),
+  "url": zod.string().optional(),
+  "fileName": zod.string().optional()
+})
+
+
+/**
+ * @summary Queue an optional branded copy without changing the master recording
+ */
+export const PrepareBrandedFilmParams = zod.object({
+  "gameId": zod.coerce.number()
+})
+
+export const PrepareBrandedFilmResponse = zod.object({
+  "status": zod.enum(['not_started', 'queued', 'processing', 'ready', 'failed']),
+  "progressSeconds": zod.number(),
+  "totalSeconds": zod.number().nullable(),
+  "error": zod.string().nullish(),
+  "url": zod.string().optional(),
+  "fileName": zod.string().optional()
+})
+
+
+/**
  * @summary Explicitly enable full-film sharing, independent of box-score links
  */
 export const ShareFullFilmParams = zod.object({
@@ -615,7 +649,8 @@ export const GetPublicFullFilmResponse = zod.object({
   "result": zod.enum(['W', 'L']),
   "teamScore": zod.number(),
   "opponentScore": zod.number(),
-  "videoUrl": zod.string()
+  "videoUrl": zod.string(),
+  "brandedAvailable": zod.boolean().optional()
 })
 
 

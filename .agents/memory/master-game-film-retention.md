@@ -20,3 +20,9 @@ The user wants “StecStats” in a corner of downloaded full videos for parents
 **Why:** A few parents asked for it, and the user sees it as a way to promote StecStats.
 
 **How to apply:** Treat the visible branding as part of the exported video, not just the web player. Preserve the untouched master when preparing a branded derivative.
+
+The user chose an optional branded download, with the original still available immediately. This feature's requested release scope is website/PWA only.
+
+**Why:** The user selected the optional-copy approach and explicitly excluded a native app update.
+
+**How to apply:** Keep preparation separate from original downloads. Do not make branding mandatory or include a native release in this feature without a new request.

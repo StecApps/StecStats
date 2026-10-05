@@ -23,6 +23,7 @@ import type {
   AccountDeletionPending,
   AttachLiveRecordingToGame202,
   BillingStatus,
+  BrandedFilmStatus,
   CheckoutSessionResponse,
   CreateCheckoutSessionInput,
   ErrorEnvelope,
@@ -1574,6 +1575,154 @@ export function useGetFullFilmDownload<TData = Awaited<ReturnType<typeof getFull
 
 
 
+
+export const getGetBrandedFilmUrl = (gameId: number,) => {
+
+
+
+
+  return `/api/games/${gameId}/branded-film`
+}
+
+/**
+ * @summary Check preparation or download the cached branded full recording
+ */
+export const getBrandedFilm = async (gameId: number, options?: RequestInit): Promise<BrandedFilmStatus> => {
+
+  return customFetch<BrandedFilmStatus>(getGetBrandedFilmUrl(gameId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetBrandedFilmQueryKey = (gameId: number,) => {
+    return [
+    `/api/games/${gameId}/branded-film`
+    ] as const;
+    }
+
+
+export const getGetBrandedFilmQueryOptions = <TData = Awaited<ReturnType<typeof getBrandedFilm>>, TError = ErrorType<unknown>>(gameId: number, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getBrandedFilm>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetBrandedFilmQueryKey(gameId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getBrandedFilm>>> = ({ signal }) => getBrandedFilm(gameId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: gameId !== null && gameId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getBrandedFilm>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetBrandedFilmQueryResult = NonNullable<Awaited<ReturnType<typeof getBrandedFilm>>>
+export type GetBrandedFilmQueryError = ErrorType<unknown>
+
+
+/**
+ * @summary Check preparation or download the cached branded full recording
+ */
+
+export function useGetBrandedFilm<TData = Awaited<ReturnType<typeof getBrandedFilm>>, TError = ErrorType<unknown>>(
+ gameId: number, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getBrandedFilm>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetBrandedFilmQueryOptions(gameId,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getPrepareBrandedFilmUrl = (gameId: number,) => {
+
+
+
+
+  return `/api/games/${gameId}/branded-film`
+}
+
+/**
+ * @summary Queue an optional branded copy without changing the master recording
+ */
+export const prepareBrandedFilm = async (gameId: number, options?: RequestInit): Promise<BrandedFilmStatus> => {
+
+  return customFetch<BrandedFilmStatus>(getPrepareBrandedFilmUrl(gameId),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getPrepareBrandedFilmMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof prepareBrandedFilm>>, TError,{gameId: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof prepareBrandedFilm>>, TError,{gameId: number}, TContext> => {
+
+const mutationKey = ['prepareBrandedFilm'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof prepareBrandedFilm>>, {gameId: number}> = (props) => {
+          const {gameId} = props ?? {};
+
+          return  prepareBrandedFilm(gameId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type PrepareBrandedFilmMutationResult = NonNullable<Awaited<ReturnType<typeof prepareBrandedFilm>>>
+
+    export type PrepareBrandedFilmMutationError = ErrorType<unknown>
+
+    /**
+ * @summary Queue an optional branded copy without changing the master recording
+ */
+export const usePrepareBrandedFilm = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof prepareBrandedFilm>>, TError,{gameId: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof prepareBrandedFilm>>,
+        TError,
+        {gameId: number},
+        TContext
+      > => {
+      return useMutation(getPrepareBrandedFilmMutationOptions(options));
+    }
 
 export const getShareFullFilmUrl = (gameId: number,) => {
 

@@ -24,6 +24,7 @@ import { startLivePublicEventWorker } from "./lib/livePublicEvents";
 import { startLiveFinalizerWorker } from "./lib/liveFinalizer";
 import { startPaidAdsUploadRetries } from "./lib/paidAdsConversions";
 import { applyApprovedFilmReplacement } from "./lib/approvedFilmReplacement";
+import { applyBrandedFilmSchema, startBrandedFilmWorker } from "./lib/brandedFilmExports";
 
 const rawPort = process.env["PORT"];
 
@@ -584,6 +585,7 @@ async function boot() {
   // Unlike legacy additive fixes, failure here is fatal: accepting traffic
   // would turn every claim/status request into a runtime SQL error.
   await applyReelLeaseSchemaAdditions();
+  await applyBrandedFilmSchema();
 
   // First-paid Stripe events are persisted by the webhook handler. This
   // idempotent schema migration must succeed before startup can serve traffic.
@@ -593,6 +595,7 @@ async function boot() {
   await applySchemaAdditions().catch((err) => {
     logger.error({ err }, "Error applying schema additions — column may be missing");
   });
+  startBrandedFilmWorker();
 
   await Promise.all([
     seedDatabase().catch((err) => {

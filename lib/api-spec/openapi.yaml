@@ -348,6 +348,29 @@ paths:
                   contentType: { type: string }
                   fileName: { type: string }
                   url: { type: string }
+  /games/{gameId}/branded-film:
+    parameters:
+      - { name: gameId, in: path, required: true, schema: { type: integer } }
+    get:
+      operationId: getBrandedFilm
+      tags: [games]
+      summary: Check preparation or download the cached branded full recording
+      responses:
+        "200":
+          description: Branded film state
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BrandedFilmStatus" }
+    post:
+      operationId: prepareBrandedFilm
+      tags: [games]
+      summary: Queue an optional branded copy without changing the master recording
+      responses:
+        "200":
+          description: Branded film state
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BrandedFilmStatus" }
   /games/{gameId}/film-share:
     parameters:
       - { name: gameId, in: path, required: true, schema: { type: integer } }
@@ -394,6 +417,7 @@ paths:
                   teamScore: { type: integer }
                   opponentScore: { type: integer }
                   videoUrl: { type: string }
+                  brandedAvailable: { type: boolean }
 
   /games/{gameId}:
     parameters:
@@ -1070,6 +1094,17 @@ components:
         games: { type: integer }
         wins: { type: integer }
         losses: { type: integer }
+
+    BrandedFilmStatus:
+      type: object
+      required: [status, progressSeconds, totalSeconds]
+      properties:
+        status: { type: string, enum: [not_started, queued, processing, ready, failed] }
+        progressSeconds: { type: number }
+        totalSeconds: { type: [number, "null"] }
+        error: { type: [string, "null"] }
+        url: { type: string }
+        fileName: { type: string }
 
     Team:
       type: object

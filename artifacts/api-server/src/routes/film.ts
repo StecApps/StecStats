@@ -7,6 +7,7 @@ import { GetGameParams } from "@workspace/api-zod";
 import { requireAuth } from "../middlewares/requireAuth";
 import { getEntitlementsForUser, isPro } from "../lib/entitlements";
 import { ObjectStorageService } from "../lib/objectStorage";
+import { queueBrandedFilm, readBrandedFilm } from "../lib/brandedFilmExports";
 
 const storage = new ObjectStorageService();
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -17,6 +18,42 @@ export function registerFilmRoutes(
   mintDownload: (game: { id: number; ownerId: number; videoObjectPath: string }) => string,
 ) {
   // Download capability is scoped to the ORIGINAL master, never an HLS playlist.
+  const brandedFilm: RequestHandler = async (req, res) => {
+    const { gameId } = GetGameParams.parse(req.params);
+    const game = await db.query.gamesTable.findFirst({
+      where: and(eq(gamesTable.id, gameId), eq(gamesTable.ownerId, req.appUser!.id)),
+    });
+    if (!game?.videoObjectPath) return void res.status(404).json({ error: "Full recording not available" });
+    if (!isPro(await getEntitlementsForUser(req.appUser!))) return void res.status(403).json({ error: "UPGRADE_REQUIRED" });
+    res.setHeader("Cache-Control", "no-store");
+    let job = await readBrandedFilm(gameId, req.appUser!.id);
+    let generation: string | undefined;
+    if (req.method === "POST" || job?.status === "ready") {
+      const [meta] = await (await storage.getObjectEntityFile(game.videoObjectPath)).getMetadata();
+      if (!meta.generation) return void res.status(503).json({ error: "Cannot verify recording version. Try again." });
+      generation = String(meta.generation);
+    }
+    if (req.method === "POST") {
+      await queueBrandedFilm(gameId, req.appUser!.id, game.videoObjectPath, generation!);
+      job = await readBrandedFilm(gameId, req.appUser!.id);
+    }
+    if (!job || job.sourceObjectPath !== game.videoObjectPath ||
+        (generation && job.sourceGeneration !== generation)) {
+      return void res.json({ status: "not_started", progressSeconds: 0, totalSeconds: game.videoDurationMs ? game.videoDurationMs / 1000 : null });
+    }
+    const ready = job.status === "ready" && !!job.objectPath;
+    res.json({
+      status: job.status, progressSeconds: job.progressSeconds,
+      totalSeconds: game.videoDurationMs ? game.videoDurationMs / 1000 : null, error: job.error,
+      ...(ready ? {
+        fileName: `StecStats-branded-full-game-${game.id}.mp4`,
+        url: mintDownload({ id: game.id, ownerId: req.appUser!.id, videoObjectPath: job.objectPath! }),
+      } : {}),
+    });
+  };
+  router.get("/games/:gameId/branded-film", requireAuth, brandedFilm);
+  router.post("/games/:gameId/branded-film", requireAuth, brandedFilm);
+
   router.get("/games/:gameId/film-download", requireAuth, async (req, res) => {
     const { gameId } = GetGameParams.parse(req.params);
     const game = await db.query.gamesTable.findFirst({
@@ -74,22 +111,40 @@ export function registerFilmRoutes(
     const owner = await db.query.usersTable.findFirst({ where: eq(usersTable.id, game.ownerId) });
     if (!owner || owner.deletionStatus !== "active") return void res.status(404).json({ error: "Not found" });
     const team = await db.query.teamsTable.findFirst({ where: eq(teamsTable.id, game.teamId) });
+    const branded = await readBrandedFilm(game.id, game.ownerId);
+    let brandedAvailable = false;
+    if (branded?.status === "ready" && branded.objectPath && branded.sourceObjectPath === game.videoObjectPath) {
+      const [meta] = await (await storage.getObjectEntityFile(game.videoObjectPath)).getMetadata();
+      brandedAvailable = String(meta.generation) === branded.sourceGeneration;
+    }
     res.setHeader("Cache-Control", "no-store");
     res.json({
       teamName: team?.name ?? "", opponent: game.opponent, date: game.date,
       result: game.result, teamScore: game.teamScore, opponentScore: game.opponentScore,
       videoUrl: await storage.getObjectEntitySignedURL(game.videoObjectPath, 3600),
+      brandedAvailable,
     });
   });
 
-  router.get("/games/public/:shareToken/film-file", publicRateLimit, async (req, res) => {
+  router.get(["/games/public/:shareToken/film-file", "/games/public/:shareToken/film-branded-file"], publicRateLimit, async (req, res) => {
     const token = String(req.params.shareToken);
     if (!uuid.test(token)) return void res.status(404).json({ error: "Not found" });
     const game = await db.query.gamesTable.findFirst({ where: eq(gamesTable.filmShareToken, token) });
     if (!game?.videoObjectPath || !game.ownerId) return void res.status(404).json({ error: "Not found" });
     const owner = await db.query.usersTable.findFirst({ where: eq(usersTable.id, game.ownerId) });
     if (!owner || owner.deletionStatus !== "active") return void res.status(404).json({ error: "Not found" });
-    const file = await storage.getObjectEntityFile(game.videoObjectPath);
+    const brandedDownload = req.path.endsWith("/film-branded-file");
+    let objectPath = game.videoObjectPath;
+    if (brandedDownload) {
+      const job = await readBrandedFilm(game.id, game.ownerId);
+      if (!job || job.status !== "ready" || !job.objectPath || job.sourceObjectPath !== game.videoObjectPath) {
+        return void res.status(404).json({ error: "Branded copy not ready" });
+      }
+      const [sourceMeta] = await (await storage.getObjectEntityFile(game.videoObjectPath)).getMetadata();
+      if (String(sourceMeta.generation) !== job.sourceGeneration) return void res.status(404).json({ error: "Recording changed" });
+      objectPath = job.objectPath;
+    }
+    const file = await storage.getObjectEntityFile(objectPath);
     const [meta] = await file.getMetadata();
     const size = Number(meta.size);
     if (!Number.isSafeInteger(size) || size <= 0) return void res.status(404).json({ error: "Recording unavailable" });
@@ -106,7 +161,7 @@ export function registerFilmRoutes(
     res.setHeader("Accept-Ranges", "bytes");
     if (req.query.download === "1") {
       const extension = String(meta.contentType).includes("webm") ? "webm" : String(meta.contentType).includes("quicktime") ? "mov" : "mp4";
-      res.setHeader("Content-Disposition", `attachment; filename="StecStats-full-game-${game.id}.${extension}"`);
+      res.setHeader("Content-Disposition", `attachment; filename="StecStats-${brandedDownload ? "branded-" : ""}full-game-${game.id}.${extension}"`);
     }
     res.setHeader("Content-Length", end - start + 1);
     if (match) { res.status(206); res.setHeader("Content-Range", `bytes ${start}-${end}/${size}`); }
