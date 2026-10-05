@@ -3691,15 +3691,18 @@ export default function RecordGame() {
         )}
       </div>
 
-      {isEditing && existingVideoObjectPath && !recordedPreviewUrl && (
+      {isEditing && (gameToEdit?.videoObjectPath || existingVideoObjectPath) && (
         <section aria-label="Video shortcuts" className="rounded-lg border border-primary/25 bg-card/40 p-4 sm:p-5">
           <h2 className="font-display text-xl font-bold uppercase text-foreground">Game Videos</h2>
           <p className="mb-3 mt-1 text-sm text-muted-foreground">Choose a video to jump straight to it. Your saved reels stay with this game.</p>
           <GameVideoLinks
-            game={{ id: gameId!, videoObjectPath: existingVideoObjectPath, highlightStatus: highlight?.status, lowlightStatus: lowlight?.status }}
+            game={{ id: gameId!, videoObjectPath: gameToEdit?.videoObjectPath || existingVideoObjectPath, highlightStatus: highlight?.status, lowlightStatus: lowlight?.status }}
             inDetails
             showLowlights={isPro}
           />
+          <div className="mt-3">
+            <FullFilmActions gameId={gameId!} downloadOnly downloadTestId="download-full-film-shortcut" />
+          </div>
         </section>
       )}
 

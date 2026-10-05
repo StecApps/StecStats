@@ -33,6 +33,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { PlayerTeamDetails } from "@/pages/dashboard";
 import GameVideoLinks from "@/components/game-video-links";
+import FullFilmActions from "@/components/full-film-actions";
 
 /** Basketball seasons run August 1 through July 31. Parse the date, not local midnight. */
 export function seasonYearStart(date: string): number {
@@ -291,7 +292,10 @@ function GameRow({ game, sport, selectedPlayerId }: {
       </div>
        <div className="border-t border-border/30 px-4 py-3 sm:px-5">
          {game.videoObjectPath ? (
-           <GameVideoLinks game={game} playerId={selectedPlayerId} />
+           <div className="space-y-3">
+             <GameVideoLinks game={game} playerId={selectedPlayerId} />
+             <FullFilmActions gameId={game.id} downloadOnly downloadTestId={`download-full-film-card-${game.id}`} />
+           </div>
          ) : (
            <p className="text-xs text-muted-foreground">No video recorded for this game</p>
          )}

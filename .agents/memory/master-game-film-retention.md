@@ -8,3 +8,9 @@ The full recorded game is the master asset. Highlight, Lowlight, proxy, and HLS 
 **Why:** Native recording and recovery have several asynchronous boundaries—offline completion, upload, game creation, attachment, app termination, and reel generation. Clearing local footage or deleting the server master at any earlier boundary can permanently lose an important game.
 
 **How to apply:** Persist a stable pending-master record before upload; serialize foreground and recovery workers; retain local URIs until the server confirms owner-scoped attachment; trigger derivatives only after attachment. Protect every attached, replaced, merged, or repaired master in a durable retention ledger before changing game linkage. Normal game deletion and generic cleanup may remove derivatives but not masters. Explicit authenticated account deletion/privacy erasure is the retention exception.
+
+Make full-film downloading easy to find, independent of reel generation and playback state.
+
+**Why:** The user repeatedly could not find the full-video download after being directed into Film Room. Keeping a working action buried below reels does not meet their needs.
+
+**How to apply:** Preserve direct download access from the recorded-game summary; playback loading, errors, or a replacement preview must not hide access to the already-saved master.

@@ -4,7 +4,11 @@ import { Download, Share2, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
 
-export default function FullFilmActions({ gameId }: { gameId: number }) {
+export default function FullFilmActions({
+  gameId,
+  downloadOnly = false,
+  downloadTestId = "download-full-film",
+}: { gameId: number; downloadOnly?: boolean; downloadTestId?: string }) {
   const { toast } = useToast();
   const [busy, setBusy] = useState(false);
   const [link, setLink] = useState<string | null>(null);
@@ -39,20 +43,20 @@ export default function FullFilmActions({ gameId }: { gameId: number }) {
   }
   return <div className="space-y-2">
     <div className="flex flex-wrap gap-2">
-      <Button variant="outline" disabled={busy} onClick={download} data-testid="download-full-film">
+      <Button variant="outline" disabled={busy} onClick={download} data-testid={downloadTestId}>
         {busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Download className="mr-2 h-4 w-4" />} Download Full Video
       </Button>
-      <Button variant="outline" disabled={busy} onClick={link ? share : prepareShare} data-testid="share-full-film">
+      {!downloadOnly && <Button variant="outline" disabled={busy} onClick={link ? share : prepareShare} data-testid="share-full-film">
         <Share2 className="mr-2 h-4 w-4" /> {link ? "Share Film Link" : "Create Film Share Link"}
-      </Button>
-      <Button variant="ghost" disabled={busy} onClick={async () => {
+      </Button>}
+      {!downloadOnly && <Button variant="ghost" disabled={busy} onClick={async () => {
         setBusy(true);
         try { await disableFullFilmSharing(gameId); setLink(null); toast({ title: "Sharing stopped", description: "The shared page is disabled. Already-open video URLs may work for up to one hour." }); }
         catch { toast({ title: "Could not stop sharing", variant: "destructive" }); }
         finally { setBusy(false); }
-      }}>Stop Sharing</Button>
+      }}>Stop Sharing</Button>}
     </div>
-    {link && <input aria-label="Full-film share link" className="w-full rounded border border-border bg-background p-2 text-sm" readOnly value={link} onFocus={e => e.currentTarget.select()} />}
-    <p className="text-xs text-muted-foreground">Downloads keep the original full recording and format, not just a reel or streaming playlist.</p>
+    {!downloadOnly && link && <input aria-label="Full-film share link" className="w-full rounded border border-border bg-background p-2 text-sm" readOnly value={link} onFocus={e => e.currentTarget.select()} />}
+    {!downloadOnly && <p className="text-xs text-muted-foreground">Downloads keep the original full recording and format, not just a reel or streaming playlist.</p>}
   </div>;
 }
