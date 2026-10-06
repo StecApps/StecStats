@@ -56,6 +56,7 @@ function PublicReelPage({ reelType }: { reelType: "highlight" | "lowlight" | "fi
   const { shareToken } = useParams<{ shareToken: string }>();
   const [status, setStatus] = useState<Status>("loading");
   const [highlight, setHighlight] = useState<PublicReel | null>(null);
+  const [filmPlaybackError, setFilmPlaybackError] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
 
   useEffect(() => {
@@ -193,12 +194,21 @@ function PublicReelPage({ reelType }: { reelType: "highlight" | "lowlight" | "fi
                 controls
                 autoPlay
                 playsInline
+                preload="metadata"
                 className="w-full max-h-[70vh] object-contain"
-                onError={() => { if (reelType !== "film") setStatus("error"); }}
+                onError={() => { if (reelType === "film") setFilmPlaybackError(true); else setStatus("error"); }}
               />
             </div>
 
             {reelType === "film" && <div className="text-center space-y-2 mb-4">
+              {filmPlaybackError ? <div role="alert" className="rounded-md border border-destructive/40 p-3 text-sm">
+                <p>The video could not start in this browser. Downloading is optional—not required to use this link.</p>
+                <button type="button" className="mt-2 font-semibold text-primary underline" onClick={() => {
+                  setFilmPlaybackError(false);
+                  videoRef.current?.load();
+                  videoRef.current?.play().catch(() => setFilmPlaybackError(true));
+                }}>Retry playback</button>
+              </div> : <p className="text-sm text-muted-foreground">Tap Play to watch here. Downloading is optional.</p>}
               <a className="inline-block rounded-md bg-primary px-4 py-2 text-primary-foreground font-semibold"
                 href={`/api/games/public/${shareToken}/film-branded-file?download=1`}>Download Branded Full Video</a>
               <p className="text-xs text-muted-foreground">This share link provides only the StecStats-branded video. The original recording is not shared.</p>

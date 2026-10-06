@@ -18,6 +18,8 @@ describe("branded full-film encoding", () => {
       const info = JSON.parse(execFileSync("ffprobe", ["-v", "error", "-count_frames", "-show_streams", "-show_format", "-of", "json", result], { encoding: "utf8" }));
       const v = info.streams.find((s: any) => s.codec_type === "video");
       expect(v.codec_name).toBe("h264");
+      expect(v.r_frame_rate).toBe("30/1");
+      expect(v.level).toBeLessThanOrEqual(42);
       expect(`${v.width}x${v.height}`).toBe(size);
       expect(Number(v.nb_read_frames)).toBe(90);
       expect(Number(info.format.duration)).toBeGreaterThanOrEqual(3);

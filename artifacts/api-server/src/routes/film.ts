@@ -8,6 +8,7 @@ import { requireAuth } from "../middlewares/requireAuth";
 import { getEntitlementsForUser, isPro } from "../lib/entitlements";
 import { ObjectStorageService } from "../lib/objectStorage";
 import { queueBrandedFilm, readBrandedFilm } from "../lib/brandedFilmExports";
+import { brandedHeaderTransform, getBrandedHeaderPatches } from "../lib/brandedFilmPlayback";
 
 const storage = new ObjectStorageService();
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -131,7 +132,8 @@ export function registerFilmRoutes(
     res.json({
       teamName: team?.name ?? "", opponent: game.opponent, date: game.date,
       result: game.result, teamScore: game.teamScore, opponentScore: game.opponentScore,
-      videoUrl: await storage.getObjectEntitySignedURL(branded.objectPath, 3600),
+      // Serve the branded copy with range-safe legacy header correction, not a download URL.
+      videoUrl: `/api/games/public/${token}/film-file`,
       brandedAvailable: true,
     });
   });
@@ -173,7 +175,13 @@ export function registerFilmRoutes(
     res.setHeader("Content-Length", end - start + 1);
     if (match) { res.status(206); res.setHeader("Content-Range", `bytes ${start}-${end}/${size}`); }
     if (req.method === "HEAD") return void res.end();
-    try { await pipeline(file.createReadStream({ start, end }), res); }
+    try {
+      const patches = await getBrandedHeaderPatches(
+        `${branded.objectPath}:${meta.generation}`, size,
+        (from, to) => file.createReadStream({ start: from, end: to }),
+      );
+      await pipeline(file.createReadStream({ start, end }), brandedHeaderTransform(start, patches), res);
+    }
     catch (err) { if (!res.destroyed) res.destroy(); req.log.warn({ err }, "Shared film transfer ended"); }
   });
 }

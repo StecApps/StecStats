@@ -49,7 +49,7 @@
 - [Proxy chunk keyframe drift strips lead-in](highlight-chunk-drift.md) — no -force_key_frames → default 8s GOP → n×8s drift on skipped chunks eats PRE_SECONDS; always use -force_key_frames "expr:gte(t,n_forced*2)".
 - [Background upload resilience pattern](bg-upload-resilience.md) — never delete the IndexedDB session until the save succeeds; persist a pending-upload marker so recovery can retry on next load.
 - [GCS signed URLs reject appended params](gcs-signed-url-unsigned-params.md) — appending response-content-type/-disposition after signing always 403s; patch object metadata + bare URL instead.
-- [Playwright Chromium can't decode H.264/AAC](playwright-chromium-no-h264.md) — MP4 playback e2e always fails in the sandbox (canPlayType=""); verify via in-page Range fetch instead.
+- [Playwright Chromium can't decode H.264/AAC](playwright-chromium-no-h264.md) — Range/FFmpeg checks prove delivery, not browser playback; verify watching in a codec-capable browser.
 - [Generator version stamping](generator-version-stamping.md) — track versions, but never delete completed reels on GET just because code changed; rebuild explicitly.
 - [Split/pause segment loss must be loud](split-recording-silent-loss.md) — half-flush failures were silently dropped (lost a real game's 2nd half); toast destructively + keep the IndexedDB session on failure.
 - [WebM split detector chunk overlap bug](webm-split-detector-overlap.md) — chunk overlap must equal the verify window, not the pattern length; log candidatesFound to tell "no magic" from "verify failed".

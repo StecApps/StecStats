@@ -32,3 +32,9 @@ Public full-film share links must expose only the branded copy, not the untouche
 **Why:** The user agreed to branded-only sharing after having trouble sending the other version by email.
 
 **How to apply:** Require a current, completed branded copy before enabling public sharing. Keep the original available only through the coach's authenticated controls; never fall back to it on a public film link.
+
+Public film links must let recipients watch on the page; downloading is optional.
+
+**Why:** The user clarified, “I can see the link but this doesn't just play the video.” They need an emailed watch link, not merely another way to download a large file.
+
+**How to apply:** Keep page links distinct from file-download links. Reuse the already-prepared branded copy rather than requiring another download or branding run, and verify actual playback separately from link creation and file delivery.

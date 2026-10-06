@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { getFullFilmDownload, shareFullFilm, disableFullFilmSharing, getBrandedFilm, useGetBrandedFilm, getGetBrandedFilmQueryKey, prepareBrandedFilm } from "@workspace/api-client-react";
-import { Download, Share2, Loader2 } from "lucide-react";
+import { Copy, Download, Share2, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
 
@@ -12,6 +12,8 @@ export default function FullFilmActions({
   const { toast } = useToast();
   const [busy, setBusy] = useState(false);
   const [link, setLink] = useState<string | null>(null);
+  const linkInputId = `${downloadTestId}-share-link-input`;
+  const shareTestId = downloadTestId === "download-full-film" ? "share-full-film" : `${downloadTestId}-share`;
   const brandedQuery = useGetBrandedFilm(gameId, { query: {
     queryKey: getGetBrandedFilmQueryKey(gameId),
     staleTime: 10_000, retry: false,
@@ -77,12 +79,26 @@ export default function FullFilmActions({
     } catch { toast({ title: "Could not create branded film link", description: "Confirm the branded copy is ready and try again.", variant: "destructive" }); }
     finally { setBusy(false); }
   }
+  async function copyLink() {
+    if (!link) return;
+    try {
+      await navigator.clipboard.writeText(link);
+      toast({ title: "Share link copied", description: "Paste this page link into your email—not the downloaded video file." });
+    } catch {
+      const input = document.getElementById(linkInputId) as HTMLInputElement | null;
+      input?.focus();
+      input?.select();
+      toast({ title: "Copy the selected link", description: "Automatic copying is unavailable here. Copy the address shown below and paste it into your email." });
+    }
+  }
   async function share() {
     if (!link) return;
     try {
       if (navigator.share) await navigator.share({ title: "Full Game Film — StecStats", url: link });
-      else { await navigator.clipboard.writeText(link); toast({ title: "Full-film link copied" }); }
-    } catch (error: any) { if (error?.name !== "AbortError") toast({ title: "Could not share film link", variant: "destructive" }); }
+      else await copyLink();
+    } catch (error: any) {
+      if (error?.name !== "AbortError") toast({ title: "Use Copy Link instead", description: "The share menu is unavailable here. You can still copy the page link below into your email." });
+    }
   }
   return <div className="space-y-2">
     <div className="flex flex-wrap gap-2">
@@ -95,7 +111,7 @@ export default function FullFilmActions({
         {branded?.status === "ready" ? "Download Branded Full Video" : preparingBrand ? "Preparing branded video…" :
           branded?.status === "failed" ? "Retry branded video" : "Prepare Branded Full Video"}
       </Button>
-      {!downloadOnly && <Button variant="outline" disabled={busy || preparingBrand} onClick={link ? share : prepareShare} data-testid="share-full-film">
+      {!downloadOnly && <Button variant="outline" disabled={busy || preparingBrand} onClick={link ? share : prepareShare} data-testid={shareTestId}>
         <Share2 className="mr-2 h-4 w-4" /> {link ? "Share Branded Film Link" :
           preparingBrand ? "Preparing branded video…" : branded?.status === "ready" ? "Create Branded Film Share Link" : "Prepare Branded Video to Share"}
       </Button>}
@@ -111,9 +127,22 @@ export default function FullFilmActions({
         branded.totalSeconds ? `Branding ${Math.min(99, Math.floor(branded.progressSeconds / branded.totalSeconds * 100))}% of the recording.` : "Adding the StecStats corner watermark."}
       {" "}Your original download is still available. You can return later.
     </p>}
-    {branded?.status === "ready" && <p className="text-xs text-muted-foreground" role="status">Branded MP4 ready — StecStats stays in the upper-right corner when shared.</p>}
+    {branded?.status === "ready" && <p className="text-xs text-muted-foreground" role="status">
+      Branded MP4 ready — StecStats stays in the upper-right corner when shared.
+      {!downloadOnly && " To email it, create a branded film share link. No download is needed."}
+    </p>}
     {branded?.status === "failed" && <p className="text-xs text-destructive" role="alert">{branded.error || "Preparation failed. Tap Retry branded video."}</p>}
-    {!downloadOnly && link && <input aria-label="Full-film share link" className="w-full rounded border border-border bg-background p-2 text-sm" readOnly value={link} onFocus={e => e.currentTarget.select()} />}
-    {!downloadOnly && <p className="text-xs text-muted-foreground">Download the complete original recording, or prepare a separate branded MP4. Branding never changes your original.</p>}
+    {!downloadOnly && link && <div className="space-y-2 rounded-md border border-primary/30 bg-primary/5 p-3" data-testid={`${downloadTestId}-share-link`}>
+      <label htmlFor={linkInputId} className="block text-sm font-semibold">Email this page link—not the video file</label>
+      <input id={linkInputId} aria-label="Full-film share link" className="w-full rounded border border-border bg-background p-2 text-sm" readOnly value={link} onFocus={e => e.currentTarget.select()} />
+      <div className="flex flex-wrap items-center gap-3">
+        <Button type="button" variant="outline" onClick={copyLink} data-testid={`${downloadTestId}-copy-link`}>
+          <Copy className="mr-2 h-4 w-4" /> Copy Link
+        </Button>
+        <a href={link} target="_blank" rel="noopener noreferrer" className="text-sm font-semibold text-primary underline" data-testid={`${downloadTestId}-open-share-page`}>Open share page</a>
+      </div>
+      <p className="text-xs text-muted-foreground">Recipients can watch the branded video on this page. Downloading is optional.</p>
+    </div>}
+    {!downloadOnly && <p className="text-xs text-muted-foreground">Download saves a video file to your device. Create Branded Film Share Link gives you a page link for email without downloading again. Your original is unchanged.</p>}
   </div>;
 }

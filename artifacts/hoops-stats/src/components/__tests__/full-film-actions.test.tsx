@@ -41,6 +41,18 @@ describe("full-film download shortcuts", () => {
     expect(html).toContain("Create Branded Film Share Link");
     expect(html).toContain("Download Full Video");
     expect(html).not.toContain("Create Film Share Link");
+    expect(html).toContain("No download is needed.");
+    expect(html).toContain("page link for email without downloading again");
+  });
+  it("exposes share controls alongside the games-card and top-details downloads", () => {
+    state.branded = { status: "ready", progressSeconds: 4, totalSeconds: 4, url: "/branded-video", fileName: "branded.mp4" };
+    for (const downloadTestId of ["download-full-film-card-44", "download-full-film-shortcut"]) {
+      const html = renderToStaticMarkup(<FullFilmActions gameId={44} downloadTestId={downloadTestId} />);
+      expect(html).toContain(`data-testid="${downloadTestId}"`);
+      expect(html).toContain(`data-testid="${downloadTestId}-share"`);
+      expect(html).toContain("Create Branded Film Share Link");
+      expect(html).toContain("No download is needed.");
+    }
   });
   it("disables sharing during preparation without disabling the original download", () => {
     state.branded = { status: "processing", progressSeconds: 1, totalSeconds: 4 };

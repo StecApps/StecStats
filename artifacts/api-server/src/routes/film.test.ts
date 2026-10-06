@@ -110,8 +110,8 @@ describe("full-film capabilities", () => {
     state.game.filmShareToken = "bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb";
     state.branded = { status: "ready", sourceObjectPath: state.game.videoObjectPath, sourceGeneration: "1", objectPath: "/objects/uploads/7/branded", progressSeconds: 12 };
     const metadata = await (await fetch(`${base}/games/public/${state.game.filmShareToken}/film`)).json();
-    expect(metadata).toMatchObject({ brandedAvailable: true, videoUrl: "https://example.test/branded" });
-    expect(state.lastSignedPath).toBe("/objects/uploads/7/branded");
+    expect(metadata).toMatchObject({ brandedAvailable: true, videoUrl: `/api/games/public/${state.game.filmShareToken}/film-file` });
+    expect(state.lastSignedPath).toBeNull();
     const url = `${base}/games/public/${state.game.filmShareToken}/film-file`;
     expect(await (await fetch(url)).text()).toBe("BRANDEDD");
     const brandedUrl = `${base}/games/public/${state.game.filmShareToken}/film-branded-file`;

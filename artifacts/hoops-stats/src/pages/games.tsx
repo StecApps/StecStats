@@ -294,7 +294,7 @@ function GameRow({ game, sport, selectedPlayerId }: {
          {game.videoObjectPath ? (
            <div className="space-y-3">
              <GameVideoLinks game={game} playerId={selectedPlayerId} />
-             <FullFilmActions gameId={game.id} downloadOnly downloadTestId={`download-full-film-card-${game.id}`} />
+              <FullFilmActions gameId={game.id} downloadTestId={`download-full-film-card-${game.id}`} />
            </div>
          ) : (
            <p className="text-xs text-muted-foreground">No video recorded for this game</p>

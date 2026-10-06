@@ -19,7 +19,9 @@ export function brandedFilmArgs(sourceUrl: string, logoPath = FILM_WATERMARK_PAT
     "[base][mark]overlay=x=W-w-W*0.02:y=H*0.02:shortest=1,format=yuv420p[out]",
     "-map", "[out]", "-map", "0:a?",
     "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23",
-    "-threads", "1", "-g", "60",
+    // MediaRecorder VFR inputs can advertise a 15360fps timebase. Without an
+    // explicit rate x264 declares level 6.2, which phone browsers can reject.
+    "-threads", "1", "-r", "30", "-fps_mode", "cfr", "-g", "60",
     "-c:a", "aac", "-b:a", "128k", "-af", "aresample=async=1:first_pts=0",
     "-metadata:s:v:0", "rotate=0", "-metadata", "title=StecStats Full Game",
     "-progress", "pipe:2", "-nostats",

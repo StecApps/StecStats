@@ -3701,7 +3701,7 @@ export default function RecordGame() {
             showLowlights={isPro}
           />
           <div className="mt-3">
-            <FullFilmActions gameId={gameId!} downloadOnly downloadTestId="download-full-film-shortcut" />
+            <FullFilmActions gameId={gameId!} downloadTestId="download-full-film-shortcut" />
           </div>
         </section>
       )}

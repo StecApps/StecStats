@@ -418,7 +418,7 @@ paths:
                   result: { type: string, enum: [W, L] }
                   teamScore: { type: integer }
                   opponentScore: { type: integer }
-                  videoUrl: { type: string, description: Signed playback URL for the branded copy only }
+                  videoUrl: { type: string, description: Range-capable playback URL for the branded copy only }
                   brandedAvailable: { type: boolean }
 
   /games/{gameId}:

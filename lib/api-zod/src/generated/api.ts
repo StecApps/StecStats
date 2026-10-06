@@ -649,7 +649,7 @@ export const GetPublicFullFilmResponse = zod.object({
   "result": zod.enum(['W', 'L']),
   "teamScore": zod.number(),
   "opponentScore": zod.number(),
-  "videoUrl": zod.string().describe('Signed playback URL for the branded copy only'),
+  "videoUrl": zod.string().describe('Range-capable playback URL for the branded copy only'),
   "brandedAvailable": zod.boolean().optional()
 })
 
