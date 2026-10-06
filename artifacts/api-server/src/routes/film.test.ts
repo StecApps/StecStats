@@ -1,6 +1,7 @@
 import { beforeAll, afterAll, beforeEach, describe, it, expect, vi } from "vitest";
 import express from "express";
 import { Readable } from "node:stream";
+import { execFileSync } from "node:child_process";
 import type { Server } from "node:http";
 import { PgDialect } from "drizzle-orm/pg-core";
 
@@ -11,6 +12,7 @@ const state = vi.hoisted(() => ({
   active: true, pro: true, contentType: "video/webm",
   generation: "1", lastSignedPath: null as string | null,
   branded: null as any,
+  brandedBytes: null as Buffer | null,
 }));
 vi.mock("../lib/brandedFilmExports", () => ({
   readBrandedFilm: async () => state.branded,
@@ -33,9 +35,9 @@ vi.mock("../lib/objectStorage", () => ({
     async getObjectEntityFile(objectPath: string) { return {
       getMetadata: async () => [{
         contentType: objectPath.endsWith("/branded") ? "video/mp4" : state.contentType,
-        size: "8", generation: state.generation,
+        size: String(objectPath.endsWith("/branded") && state.brandedBytes ? state.brandedBytes.length : 8), generation: state.generation,
       }],
-      createReadStream: ({ start, end }: any) => Readable.from(Buffer.from(objectPath.endsWith("/branded") ? "BRANDEDD" : "abcdefgh").subarray(start, end + 1)),
+      createReadStream: ({ start, end }: any) => Readable.from((objectPath.endsWith("/branded") ? state.brandedBytes ?? Buffer.from("BRANDEDD") : Buffer.from("abcdefgh")).subarray(start, end + 1)),
     }; }
     async getObjectEntitySignedURL(objectPath: string) {
       state.lastSignedPath = objectPath;
@@ -79,9 +81,28 @@ beforeAll(async () => {
   base = `http://127.0.0.1:${address.port}`;
 });
 afterAll(async () => { await new Promise<void>(resolve => server.close(() => resolve())); });
-beforeEach(() => { state.game.filmShareToken = null; state.active = true; state.pro = true; state.generation = "1"; state.lastSignedPath = null; state.branded = null; mint.mockClear(); });
+beforeEach(() => { state.game.filmShareToken = null; state.active = true; state.pro = true; state.generation = "1"; state.lastSignedPath = null; state.branded = null; state.brandedBytes = null; mint.mockClear(); });
 const owned = { headers: { "x-test-owner": "7" } };
 describe("full-film capabilities", () => {
+  it("advertises HLS and serves its initialization successfully for a ready legacy movie", async () => {
+    state.brandedBytes = execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "color=black:s=320x180:r=30",
+      "-t", "2.3", "-c:v", "libx264", "-preset", "ultrafast", "-threads", "1", "-level:v", "6.2",
+      "-g", "60", "-movflags", "+frag_keyframe+empty_moov+default_base_moof", "-f", "mp4", "pipe:1"]);
+    state.generation = "hls-fixture";
+    state.game.filmShareToken = "bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb";
+    state.branded = { status: "ready", sourceObjectPath: state.game.videoObjectPath,
+      sourceGeneration: state.generation, objectPath: "/objects/uploads/7/branded" };
+    const root = `${base}/games/public/${state.game.filmShareToken}`;
+    const metadata = await (await fetch(root + "/film")).json() as { hlsUrl?: string };
+    expect(metadata.hlsUrl).toBe(`/api/games/public/${state.game.filmShareToken}/film-hls.m3u8`);
+    const manifest = await fetch(root + "/film-hls.m3u8");
+    expect(manifest.status).toBe(200);
+    expect(await manifest.text()).toContain('#EXT-X-MAP:URI="film-init.mp4"');
+    const response = await fetch(root + "/film-init.mp4");
+    expect(response.status).toBe(200);
+    const init = Buffer.from(await response.arrayBuffer());
+    expect(init[init.indexOf(Buffer.from("avcC")) + 7]).toBe(42);
+  });
   it("requires ownership and Pro for branded preparation and status", async () => {
     for (const method of ["GET", "POST"]) {
       expect((await fetch(`${base}/games/44/branded-film`, { method })).status).toBe(401);

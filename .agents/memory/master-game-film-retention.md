@@ -44,3 +44,9 @@ Large branded fragmented MP4s need a native-HLS watch path on iPads; correcting 
 **Why:** The user’s iPad Chrome still showed a black player after the live AVC-level correction. Legacy exports also declared an unrealistic SPS frame clock despite normal frame timestamps.
 
 **How to apply:** Reuse the existing fragments through bounded SDK byte ranges and a separately normalized initialization movie. Preserve original track IDs and timescales when rewriting decoder settings, and never change stored master footage. Keep segment traffic separate from low-volume page/API limits. Confirm visible, advancing playback on a codec-capable browser; software decoding or a successful HTTP response is not that confirmation.
+
+Watch-page initialization must not depend on launching FFmpeg during a request.
+
+**Why:** The published initialization processor repeatedly exceeded its timeout, so otherwise valid watch links omitted their HLS source and initialization requests returned 503. Local subprocess tests did not reproduce the production failure.
+
+**How to apply:** Rewrite only the bounded MP4/SPS initialization metadata in-process, preserving track identities, timescales, and all media samples. Include an HTTP regression that confirms ready legacy film metadata actually advertises HLS and its initialization responds successfully.

@@ -1,9 +1,14 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { normalizeBrandedInit } from "./brandedFilmInit";
+
+vi.mock("node:child_process", async () => ({
+  ...await vi.importActual<typeof import("node:child_process")>("node:child_process"),
+  spawn: vi.fn(() => { throw new Error("Film startup must not launch an external processor"); }),
+}));
 
 describe("branded HLS initialization", () => {
   it("normalizes legacy decoder level and SPS clock without changing fragment timescales or frames", async () => {
