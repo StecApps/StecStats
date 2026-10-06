@@ -650,6 +650,7 @@ export const GetPublicFullFilmResponse = zod.object({
   "teamScore": zod.number(),
   "opponentScore": zod.number(),
   "videoUrl": zod.string().describe('Range-capable playback URL for the branded copy only'),
+  "hlsUrl": zod.string().optional().describe('Native HLS playback playlist over the same branded copy'),
   "brandedAvailable": zod.boolean().optional()
 })
 

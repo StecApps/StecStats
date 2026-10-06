@@ -643,6 +643,8 @@ export type GetPublicFullFilm200 = {
   opponentScore: number;
   /** Range-capable playback URL for the branded copy only */
   videoUrl: string;
+  /** Native HLS playback playlist over the same branded copy */
+  hlsUrl?: string;
   brandedAvailable?: boolean;
 };
 

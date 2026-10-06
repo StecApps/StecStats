@@ -69,12 +69,26 @@ const cached = new Map<string, { expires: number; patches: HeaderPatch[] }>();
 
 export async function getBrandedHeaderPatches(
   key: string, size: number, read: (start: number, end: number) => Readable,
+  normalize?: (header: Buffer) => Promise<Buffer>,
 ): Promise<HeaderPatch[]> {
   const prior = cached.get(key);
   if (prior && prior.expires > Date.now()) return prior.patches;
   const chunks: Buffer[] = [];
   for await (const chunk of read(0, Math.min(size - 1, 65_535))) chunks.push(Buffer.from(chunk));
-  const patches = legacyBrandedHeaderPatches(Buffer.concat(chunks));
+  const header = Buffer.concat(chunks);
+  let patches = legacyBrandedHeaderPatches(header);
+  if (patches.length && normalize) {
+    const init = await normalize(header);
+    const moov = header.indexOf(Buffer.from("moov")) - 4;
+    // Progressive byte ranges cannot change offsets. HLS uses its separate init
+    // even when normalization changes header length.
+    if (moov >= 0 && moov + header.readUInt32BE(moov) === init.length) {
+      patches = [];
+      for (let offset = 0; offset < init.length; offset++) {
+        if (header[offset] !== init[offset]) patches.push({ offset, before: header[offset], after: init[offset] });
+      }
+    }
+  }
   if (cached.size >= 256) cached.delete(cached.keys().next().value!);
   cached.set(key, { expires: Date.now() + 300_000, patches });
   return patches;

@@ -419,6 +419,7 @@ paths:
                   teamScore: { type: integer }
                   opponentScore: { type: integer }
                   videoUrl: { type: string, description: Range-capable playback URL for the branded copy only }
+                  hlsUrl: { type: string, description: Native HLS playback playlist over the same branded copy, when its fragment index is available }
                   brandedAvailable: { type: boolean }
 
   /games/{gameId}:

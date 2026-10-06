@@ -9,9 +9,26 @@ import { getEntitlementsForUser, isPro } from "../lib/entitlements";
 import { ObjectStorageService } from "../lib/objectStorage";
 import { queueBrandedFilm, readBrandedFilm } from "../lib/brandedFilmExports";
 import { brandedHeaderTransform, getBrandedHeaderPatches } from "../lib/brandedFilmPlayback";
+import { getBrandedHls } from "../lib/brandedFilmHls";
+import { getBrandedInit } from "../lib/brandedFilmInit";
 
 const storage = new ObjectStorageService();
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const mediaBuckets = new Map<string, { count: number; resetAt: number }>();
+// HLS needs a range request roughly every two seconds. Do not share the
+// low-volume game-JSON limiter with segments (including families on one Wi-Fi).
+const filmMediaRateLimit: RequestHandler = (req, res, next) => {
+  const ip = String(req.headers["x-forwarded-for"] ?? req.socket.remoteAddress ?? "unknown").split(",")[0].trim();
+  const now = Date.now(), prior = mediaBuckets.get(ip);
+  if (!prior || prior.resetAt <= now) {
+    if (mediaBuckets.size >= 4096) mediaBuckets.delete(mediaBuckets.keys().next().value!);
+    mediaBuckets.set(ip, { count: 1, resetAt: now + 60_000 });
+  } else if (++prior.count > 600) {
+    res.setHeader("Retry-After", Math.ceil((prior.resetAt - now) / 1000));
+    return void res.status(429).json({ error: "Too many video requests. Retry shortly." });
+  }
+  next();
+};
 
 export function registerFilmRoutes(
   router: IRouter,
@@ -129,16 +146,30 @@ export function registerFilmRoutes(
       return void res.status(404).json({ error: "Branded full film not available" });
     }
     res.setHeader("Cache-Control", "no-store");
+    let hlsUrl: string | undefined;
+    try {
+      const file = await storage.getObjectEntityFile(branded.objectPath);
+      const [meta] = await file.getMetadata();
+      const key = `${branded.objectPath}:${meta.generation}:${meta.size}`;
+      await Promise.all([
+        getBrandedHls(key, Number(meta.size), (start, end) => file.createReadStream({ start, end })),
+        getBrandedInit(key, Number(meta.size), (start, end) => file.createReadStream({ start, end })),
+      ]);
+      hlsUrl = `/api/games/public/${token}/film-hls.m3u8`;
+    } catch (err) { req.log.warn({ err }, "Branded HLS index unavailable; retaining branded MP4 playback"); }
     res.json({
       teamName: team?.name ?? "", opponent: game.opponent, date: game.date,
       result: game.result, teamScore: game.teamScore, opponentScore: game.opponentScore,
       // Serve the branded copy with range-safe legacy header correction, not a download URL.
       videoUrl: `/api/games/public/${token}/film-file`,
+      hlsUrl,
       brandedAvailable: true,
     });
   });
 
-  router.get(["/games/public/:shareToken/film-file", "/games/public/:shareToken/film-branded-file"], publicRateLimit, async (req, res) => {
+  router.get(["/games/public/:shareToken/film-file", "/games/public/:shareToken/film-branded-file",
+    "/games/public/:shareToken/film-stream.mp4", "/games/public/:shareToken/film-init.mp4",
+    "/games/public/:shareToken/film-hls.m3u8"], filmMediaRateLimit, async (req, res) => {
     const token = String(req.params.shareToken);
     if (!uuid.test(token)) return void res.status(404).json({ error: "Not found" });
     const game = await db.query.gamesTable.findFirst({ where: eq(gamesTable.filmShareToken, token) });
@@ -157,6 +188,30 @@ export function registerFilmRoutes(
     const [meta] = await file.getMetadata();
     const size = Number(meta.size);
     if (!Number.isSafeInteger(size) || size <= 0) return void res.status(404).json({ error: "Recording unavailable" });
+    if (req.path.endsWith("/film-init.mp4")) {
+      try {
+        const init = await getBrandedInit(`${branded.objectPath}:${meta.generation}:${meta.size}`, size,
+          (start, end) => file.createReadStream({ start, end }));
+        res.setHeader("Cache-Control", "private, no-store");
+        res.type("video/mp4").send(init);
+      } catch (err) {
+        req.log.warn({ err }, "Could not serve branded initialization");
+        res.status(503).json({ error: "Video initialization is unavailable. Please retry." });
+      }
+      return;
+    }
+    if (req.path.endsWith("/film-hls.m3u8")) {
+      try {
+        const playlist = await getBrandedHls(`${branded.objectPath}:${meta.generation}:${meta.size}`, size,
+          (start, end) => file.createReadStream({ start, end }));
+        res.setHeader("Cache-Control", "private, no-store");
+        res.type("application/vnd.apple.mpegurl").send(playlist);
+      } catch (err) {
+        req.log.warn({ err }, "Could not serve branded HLS index");
+        res.status(503).json({ error: "Video streaming is unavailable. Please retry." });
+      }
+      return;
+    }
     const range = String(req.headers.range ?? "");
     const match = /^bytes=(\d*)-(\d*)$/.exec(range);
     if (range && (!match || (!match[1] && !match[2]) || (!match[1] && Number(match[2]) <= 0))) { res.setHeader("Content-Range", `bytes */${size}`); return void res.sendStatus(416); }
@@ -179,6 +234,8 @@ export function registerFilmRoutes(
       const patches = await getBrandedHeaderPatches(
         `${branded.objectPath}:${meta.generation}`, size,
         (from, to) => file.createReadStream({ start: from, end: to }),
+        () => getBrandedInit(`${branded.objectPath}:${meta.generation}:${meta.size}`, size,
+          (from, to) => file.createReadStream({ start: from, end: to })),
       );
       await pipeline(file.createReadStream({ start, end }), brandedHeaderTransform(start, patches), res);
     }

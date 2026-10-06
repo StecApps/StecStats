@@ -172,7 +172,7 @@ describe("full-film capabilities", () => {
     }
     state.branded = { status: "ready", sourceObjectPath: state.game.videoObjectPath, sourceGeneration: "1", objectPath: "/objects/uploads/7/branded" };
     state.generation = "2";
-    for (const suffix of ["film", "film-file", "film-branded-file"]) {
+    for (const suffix of ["film", "film-file", "film-branded-file", "film-hls.m3u8", "film-stream.mp4", "film-init.mp4"]) {
       expect((await fetch(`${base}/games/public/${state.game.filmShareToken}/${suffix}`)).status).toBe(404);
     }
     expect(state.lastSignedPath).toBeNull();
@@ -188,7 +188,7 @@ describe("full-film capabilities", () => {
   it("blocks metadata and bytes after account deletion begins", async () => {
     state.game.filmShareToken = "bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb";
     state.active = false;
-    for (const suffix of ["film", "film-file"]) expect((await fetch(`${base}/games/public/${state.game.filmShareToken}/${suffix}`)).status).toBe(404);
+    for (const suffix of ["film", "film-file", "film-hls.m3u8", "film-stream.mp4", "film-init.mp4"]) expect((await fetch(`${base}/games/public/${state.game.filmShareToken}/${suffix}`)).status).toBe(404);
   });
   it("serves bounded/suffix ranges and rejects malformed ranges", async () => {
     state.game.filmShareToken = "bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb";
@@ -202,5 +202,18 @@ describe("full-film capabilities", () => {
     const head = await fetch(url + "?download=1", { method: "HEAD" });
     expect(head.headers.get("content-disposition")).toBe('attachment; filename="StecStats-branded-full-game-44.mp4"');
     expect(await head.text()).toBe("");
+  });
+  it("serves the HLS byte alias as branded-only MP4 and refuses invalid streaming indexes", async () => {
+    state.game.filmShareToken = "bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb";
+    state.branded = { status: "ready", sourceObjectPath: state.game.videoObjectPath, sourceGeneration: "1", objectPath: "/objects/uploads/7/branded" };
+    const root = `${base}/games/public/${state.game.filmShareToken}`;
+    const segment = await fetch(root + "/film-stream.mp4", { headers: { Range: "bytes=0-7" } });
+    expect(segment.status).toBe(206);
+    expect(segment.headers.get("content-disposition")).toBeNull();
+    expect(await segment.text()).toBe("BRANDEDD");
+    expect((await fetch(root + "/film-hls.m3u8")).status).toBe(503);
+    await fetch(`${base}/games/44/film-share`, { ...owned, method: "DELETE" });
+    expect((await fetch(root + "/film-stream.mp4")).status).toBe(404);
+    expect((await fetch(root + "/film-hls.m3u8")).status).toBe(404);
   });
 });

@@ -38,3 +38,9 @@ Public film links must let recipients watch on the page; downloading is optional
 **Why:** The user clarified, “I can see the link but this doesn't just play the video.” They need an emailed watch link, not merely another way to download a large file.
 
 **How to apply:** Keep page links distinct from file-download links. Reuse the already-prepared branded copy rather than requiring another download or branding run, and verify actual playback separately from link creation and file delivery.
+
+Large branded fragmented MP4s need a native-HLS watch path on iPads; correcting the AVC level alone is not sufficient proof of compatibility.
+
+**Why:** The user’s iPad Chrome still showed a black player after the live AVC-level correction. Legacy exports also declared an unrealistic SPS frame clock despite normal frame timestamps.
+
+**How to apply:** Reuse the existing fragments through bounded SDK byte ranges and a separately normalized initialization movie. Preserve original track IDs and timescales when rewriting decoder settings, and never change stored master footage. Keep segment traffic separate from low-volume page/API limits. Confirm visible, advancing playback on a codec-capable browser; software decoding or a successful HTTP response is not that confirmation.

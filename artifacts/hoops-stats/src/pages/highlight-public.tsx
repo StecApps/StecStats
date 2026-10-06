@@ -10,6 +10,7 @@ interface PublicReel {
   teamScore: number;
   opponentScore: number;
   videoUrl: string;
+  hlsUrl?: string;
   brandedAvailable?: boolean;
 }
 
@@ -57,6 +58,9 @@ function PublicReelPage({ reelType }: { reelType: "highlight" | "lowlight" | "fi
   const [status, setStatus] = useState<Status>("loading");
   const [highlight, setHighlight] = useState<PublicReel | null>(null);
   const [filmPlaybackError, setFilmPlaybackError] = useState(false);
+  const [nativeHls] = useState(() => typeof document !== "undefined" &&
+    !!(document.createElement("video").canPlayType("application/vnd.apple.mpegurl") ||
+      document.createElement("video").canPlayType("application/x-mpegURL")));
   const videoRef = useRef<HTMLVideoElement>(null);
 
   useEffect(() => {
@@ -190,19 +194,20 @@ function PublicReelPage({ reelType }: { reelType: "highlight" | "lowlight" | "fi
             <div className="w-full rounded-xl overflow-hidden bg-black mb-4 shadow-2xl">
               <video
                 ref={videoRef}
-                src={highlight.videoUrl}
+                src={reelType === "film" && nativeHls ? highlight.hlsUrl ?? highlight.videoUrl : highlight.videoUrl}
                 controls
                 autoPlay
                 playsInline
                 preload="metadata"
                 className="w-full max-h-[70vh] object-contain"
+                onCanPlay={() => { if (reelType === "film") setFilmPlaybackError(false); }}
                 onError={() => { if (reelType === "film") setFilmPlaybackError(true); else setStatus("error"); }}
               />
             </div>
 
             {reelType === "film" && <div className="text-center space-y-2 mb-4">
               {filmPlaybackError ? <div role="alert" className="rounded-md border border-destructive/40 p-3 text-sm">
-                <p>The video could not start in this browser. Downloading is optional—not required to use this link.</p>
+                <p>The video could not start. Please retry playback. You don’t need to download the file just to share this page.</p>
                 <button type="button" className="mt-2 font-semibold text-primary underline" onClick={() => {
                   setFilmPlaybackError(false);
                   videoRef.current?.load();
