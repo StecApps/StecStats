@@ -21,6 +21,12 @@ The Cloud organization showed `iam.disableServiceAccountKeyCreation` when creati
 
 **How to apply:** Use the existing Replit Secret at runtime without printing its contents or embedding it in code. Restrict access to the specific Ads customer and obtain budget/launch approval before write operations. If the key is revoked or rotated and new creation remains blocked, offer an owner-only OAuth flow with offline access rather than disabling the organization policy.
 
+Do not assume the development workspace contains the same Google Ads customer configuration as production.
+
+**Why:** Read-only campaign review authenticated successfully with the existing service account, but the development customer setting was absent. That was a configuration gap, not a revoked credential or a reason to request a new key.
+
+**How to apply:** For read-only reviews, use Google's accessible-customer listing and verify the returned business and campaign names before selecting the account. Keep unrelated products' results separate, and never change production configuration just to retrieve a report.
+
 Google Ads' configured **Enabled** status does not mean a campaign is currently serving; inspect the effective primary/serving status and schedule before telling the owner ads are live. In the current API version, the campaign schedule uses datetime fields rather than the older date-only names.
 
 **Why:** An earlier StecStats campaign remained Enabled in configuration after its end date, while the API reported its effective status as Ended and recent impressions as zero. A check of the configured status alone would have been misleading.
