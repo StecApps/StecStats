@@ -245,6 +245,7 @@ export async function renewReelLease(
   kind: ReelKind,
   token: string,
   now?: Date,
+  database: ReelLeaseDb = db,
 ): Promise<boolean> {
   const c = columnsFor(kind);
   const leaseExpiresAt = now
@@ -253,7 +254,7 @@ export async function renewReelLease(
   const values = kind === "highlight"
     ? { highlightLeaseExpiresAt: leaseExpiresAt }
     : { lowlightLeaseExpiresAt: leaseExpiresAt };
-  const rows = await db
+  const rows = await database
     .update(gamesTable)
     .set(values)
     .where(
