@@ -10,6 +10,7 @@ import {
   Upload,
 } from "lucide-react";
 import MarketingHeader from "@/components/marketing-header";
+import { rememberTemplateVisit, trackTemplateDownloadClick, trackTemplateSignupClick } from "@/lib/marketingFunnel";
 
 const EXCEL_DOWNLOAD_URL = `${import.meta.env.BASE_URL}basketball-stats-template.xlsx`;
 const CSV_DOWNLOAD_URL = `${import.meta.env.BASE_URL}basketball-stats-template.csv`;
@@ -82,10 +83,11 @@ function usePageMetadata() {
 
 export default function BasketballStatsTemplate() {
   usePageMetadata();
+  useEffect(() => { rememberTemplateVisit(); }, []);
 
   return (
     <div className="flex min-h-[100dvh] flex-col bg-background text-foreground">
-      <MarketingHeader />
+      <MarketingHeader onSignupClick={trackTemplateSignupClick} />
 
       <main className="flex-1">
         <section className="relative overflow-hidden border-b border-border/60">
@@ -110,6 +112,7 @@ export default function BasketballStatsTemplate() {
                 <a
                    href={EXCEL_DOWNLOAD_URL}
                    download="basketball-stats-template.xlsx"
+                   onClick={() => trackTemplateDownloadClick("xlsx")}
                   data-testid="link-download-basketball-stats-template"
                   className="inline-flex min-h-12 items-center justify-center gap-2 rounded-md bg-primary px-6 py-3 text-sm font-bold uppercase tracking-wide text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
                 >
@@ -127,7 +130,7 @@ export default function BasketballStatsTemplate() {
               </div>
               <p className="mt-3 text-sm text-muted-foreground">
                 Prefer a plain file?{" "}
-                <a href={CSV_DOWNLOAD_URL} download="basketball-stats-template.csv" className="font-semibold text-primary underline underline-offset-4 hover:text-primary/80">
+                <a href={CSV_DOWNLOAD_URL} download="basketball-stats-template.csv" onClick={() => trackTemplateDownloadClick("csv")} className="font-semibold text-primary underline underline-offset-4 hover:text-primary/80">
                   Download the CSV version
                 </a>
               </p>
@@ -308,6 +311,7 @@ export default function BasketballStatsTemplate() {
                 <Link
                   href="/sign-up"
                   data-testid="link-sign-up-for-stats"
+                  onClick={trackTemplateSignupClick}
                   className="inline-flex min-h-12 items-center justify-center gap-2 rounded-md bg-primary px-6 py-3 text-sm font-bold uppercase tracking-wide text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
                 >
                   Start tracking free

@@ -9,6 +9,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { useToast } from "@/hooks/use-toast";
 import { Loader2, Upload, FileType, CheckCircle2, ArrowRight, ArrowLeft, FileSpreadsheet } from "lucide-react";
 import { Link } from "wouter";
+import { trackEvent } from "@/lib/analytics";
+import { funnelContext } from "@/lib/marketingFunnel";
 
 type TargetField = {
   key: string;
@@ -169,6 +171,7 @@ export default function ImportData() {
   const [parseErrors, setParseErrors] = useState<string[]>([]);
   const [mappedRows, setMappedRows] = useState<any[]>([]);
   const [importResult, setImportResult] = useState<any>(null);
+  const [importFormat, setImportFormat] = useState<"csv" | "xlsx">("xlsx");
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const importData = useImportData();
@@ -188,6 +191,7 @@ export default function ImportData() {
   };
 
   const handleFile = async (file: File) => {
+    setImportFormat(file.name.toLowerCase().endsWith(".csv") || file.type === "text/csv" ? "csv" : "xlsx");
     setFileName(file.name);
     let allRows: string[][] = [];
 
@@ -332,14 +336,20 @@ export default function ImportData() {
   };
 
   const handleImport = async () => {
-    if (mappedRows.length === 0) return;
+    if (mappedRows.length === 0 || importData.isPending) return;
+    const eventData = { format: importFormat, row_count: mappedRows.length, ...funnelContext() };
+    trackEvent("stats_import_started", eventData);
     try {
       const res = await importData.mutateAsync({ data: { rows: mappedRows } });
+      trackEvent("stats_import_completed", {
+        ...eventData, games_created: res.gamesCreated, stat_lines_created: res.statLinesCreated,
+      });
       setImportResult(res);
       queryClient.invalidateQueries();
       toast({ title: "Import successful" });
       setStep("done");
     } catch (err) {
+      trackEvent("stats_import_failed", eventData);
       toast({ title: "Import failed", variant: "destructive" });
     }
   };

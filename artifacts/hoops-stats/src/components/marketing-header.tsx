@@ -1,7 +1,7 @@
 import { Link } from "wouter";
 import { Show } from "@clerk/react";
 
-export default function MarketingHeader() {
+export default function MarketingHeader({ onSignupClick }: { onSignupClick?: () => void }) {
   return (
     <header className="sticky top-0 z-50 w-full border-b border-border/40 bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60">
       <div className="container flex h-20 sm:h-24 max-w-screen-xl items-center justify-between mx-auto px-4 md:px-8">
@@ -36,6 +36,7 @@ export default function MarketingHeader() {
             </Link>
             <Link
               href="/sign-up"
+              onClick={onSignupClick}
               className="inline-flex items-center justify-center rounded-md bg-primary text-primary-foreground px-2.5 sm:px-4 py-2 text-xs sm:text-sm whitespace-nowrap font-semibold hover:bg-primary/90 transition-colors"
             >
               Get Started

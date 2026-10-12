@@ -36,7 +36,7 @@ import Layout from "@/components/layout";
 import FeedbackButton from "@/components/feedback-button";
 import PlayerProfile from "@/pages/player-profile";
 import HighlightPublic, { LowlightPublic, FilmPublic } from "@/pages/highlight-public";
-import { trackEvent } from "@/lib/analytics";
+import { trackSignupStarted, trackSignupCompleted } from "@/lib/marketingFunnel";
 import { captureAdsAttributionFromUrl, getPendingAdsAttribution, submitPendingAdsAttribution } from "@/lib/adsAttribution";
 
 const queryClient = new QueryClient();
@@ -462,34 +462,12 @@ function VideoUploadBanner() {
 
 const PENDING_VIDEO_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
-declare function gtag(...args: unknown[]): void;
-const SIGNUP_STARTED_KEY = "stec:signup-started-at";
-const ADS_SIGNUP_SEND_TO = "AW-11081270024/mCeNCLGi_IkdEIiG-6Mp";
-
 function SignupConversionTracker() {
   const { user, isLoaded } = useUser();
 
   useEffect(() => {
     if (!isLoaded || !user) return;
-    // Having no players is not proof of a new signup. Only count an account
-    // created after this browser session opened the signup form.
-    let startedAt: number;
-    try { startedAt = Number(sessionStorage.getItem(SIGNUP_STARTED_KEY)); } catch { return; }
-    const createdAt = user.createdAt?.getTime();
-    if (!startedAt || !Number.isFinite(startedAt) || !createdAt ||
-        createdAt < startedAt - 60_000 || createdAt > Date.now() ||
-        Date.now() - createdAt > 24 * 60 * 60 * 1000) return;
-    const recordedKey = `stec:signup-completed:${user.id}`;
-    try {
-      if (localStorage.getItem(recordedKey)) return;
-    } catch { return; }
-
-    trackEvent("signup_completed", { entry_path: "/sign-up" });
-    try { gtag("event", "conversion", { send_to: ADS_SIGNUP_SEND_TO }); } catch {}
-    try {
-      localStorage.setItem(recordedKey, "1");
-      sessionStorage.removeItem(SIGNUP_STARTED_KEY);
-    } catch {}
+    trackSignupCompleted(user.id, user.createdAt?.getTime());
   }, [isLoaded, user]);
 
   return null;
@@ -716,7 +694,7 @@ function SignInPage() {
 
 function SignUpPage() {
   useEffect(() => {
-    try { sessionStorage.setItem(SIGNUP_STARTED_KEY, String(Date.now())); } catch {}
+    trackSignupStarted();
   }, []);
 
   return (
