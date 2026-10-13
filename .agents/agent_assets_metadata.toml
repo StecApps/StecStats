@@ -489,3 +489,17 @@ mtime_ms = 1791143719697
 storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:aae487fc-cd3a-4c3a-8c60-4afde524dae2/f911ef90-058b-47ea-b12c-bf713ef07277/b67a1f6b-1196-4e3e-94eb-e1a8a6744d83"
 storage_version_token = "1791143801719916"
 content_type = "image/jpeg"
+
+[[outputs]]
+id = "cIuHZgzAoga0lp_CLuryQ"
+uri = "file://.local/outputs/stecstats-acquisition.chart.html"
+type = "text"
+title = "Template ads spent more, with no reported signups"
+description = "October 5–11, 2026. Templates: $8.86 / 9 clicks; Tracker: $1.40 / 2 clicks. Too sparse to identify a winner."
+logical_id = "a59a849a-be97-44a0-8a8d-6f78df708e0e"
+content_hash = "sha256:ab80b447cdf553267becea8376db0d4b22336d5351610c77783b94e977b4d3ae"
+size = 2872
+mtime_ms = 1791850320070
+storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:aae487fc-cd3a-4c3a-8c60-4afde524dae2/a59a849a-be97-44a0-8a8d-6f78df708e0e/ab224c64-8e27-44b2-adc3-400b2b4b4b19"
+storage_version_token = "1791850320558419"
+content_type = "text/html;profile=replit-chart"
