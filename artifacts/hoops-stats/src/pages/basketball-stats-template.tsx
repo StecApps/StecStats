@@ -106,7 +106,7 @@ export default function BasketballStatsTemplate() {
               </h1>
               <p className="mt-7 max-w-xl text-base leading-relaxed text-muted-foreground sm:text-lg">
                  Download a ready-to-use basketball stats workbook, fill in your team&apos;s
-                 numbers, and keep every game in one place. No account needed to download it.
+                 numbers, and keep your own game log. Both downloads are free, with no account or card needed.
               </p>
               <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:items-center">
                 <a
@@ -134,11 +134,29 @@ export default function BasketballStatsTemplate() {
                   Download the CSV version
                 </a>
               </p>
-              <p className="mt-4 flex items-start gap-2 text-xs leading-relaxed text-muted-foreground">
-                <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />
-                 No sign-up for either download. To import and track stats across games, create a free
-                account. No card required.
-              </p>
+              <div className="mt-6 rounded-lg border border-primary/25 bg-card/80 p-5" data-testid="template-free-account-benefit">
+                <p className="flex items-center gap-2 text-sm font-bold text-foreground">
+                  <Check className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+                  Turn your filled sheet into season stats.
+                </p>
+                <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+                  Create a free StecStats account to import your Excel or CSV file, review
+                  the column mapping, and track one player&apos;s current-season stats and basic box scores.
+                </p>
+                <Link
+                  href="/sign-up"
+                  onClick={trackTemplateSignupClick}
+                  data-testid="link-sign-up-template-import"
+                  className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-md border border-primary/40 px-4 py-2 text-sm font-semibold text-primary transition-colors hover:bg-primary/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                >
+                  Create free account to import
+                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                </Link>
+                <p className="mt-3 text-xs leading-relaxed text-muted-foreground">
+                  No card required. Download now; create an account only when you want to import.
+                  Video and highlights require Pro.
+                </p>
+              </div>
             </div>
 
              <div className="relative min-w-0 w-full max-w-xl justify-self-center md:justify-self-end" aria-label="Preview of a basketball stats sheet">
@@ -250,7 +268,47 @@ export default function BasketballStatsTemplate() {
               <h3 className="font-display text-xl font-bold uppercase text-foreground">Import and track</h3>
               <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
                 Create a free account, upload your filled CSV or Excel (.xlsx) game-stats file,
-                check the column mapping, then track stats across games.
+                check the column mapping and preview, then track one player&apos;s stats across
+                games in the current season.
+              </p>
+            </div>
+          </div>
+          <div className="mt-8 grid gap-6 rounded-lg border border-border bg-card p-6 sm:p-7 md:grid-cols-2 md:items-center" data-testid="template-product-proof">
+            <div>
+              <p className="text-xs font-bold uppercase tracking-[0.2em] text-primary">What your numbers become</p>
+              <h3 className="mt-3 font-display text-2xl font-bold uppercase leading-tight text-foreground">
+                From a spreadsheet row to a basic box score.
+              </h3>
+              <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
+                StecStats imports the player, game details, and made/attempted shots from
+                your file. Review the mapped rows before confirming the import, then
+                find the game and its player stats in your account.
+              </p>
+              <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
+                Start with one player and current-season stats on Free. Unlimited players,
+                full career stats, video, and highlights are Pro features.
+              </p>
+            </div>
+            <div className="min-w-0 rounded-md border border-border bg-background/60 p-5">
+              <p className="text-xs font-semibold text-muted-foreground">Illustrative example · not customer data or an app screenshot</p>
+              <p className="mt-3 font-semibold text-foreground">A. Rivers vs. Eastview</p>
+              <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+                Template row: 3/4 free throws, 5/8 two-pointers, 2/5 three-pointers.
+              </p>
+              <dl className="mt-4 grid grid-cols-3 gap-3 border-t border-border pt-4">
+                {[
+                  ["Points", "19"],
+                  ["Field goals", "7/13"],
+                  ["Free throws", "3/4"],
+                ].map(([label, value]) => (
+                  <div key={label}>
+                    <dt className="text-xs text-muted-foreground">{label}</dt>
+                    <dd className="mt-1 font-display text-2xl font-bold text-primary">{value}</dd>
+                  </div>
+                ))}
+              </dl>
+              <p className="mt-3 text-xs leading-relaxed text-muted-foreground">
+                3 free-throw points + 10 two-point points + 6 three-point points = 19 points.
               </p>
             </div>
           </div>
@@ -303,8 +361,9 @@ export default function BasketballStatsTemplate() {
                   Let the season add up.
                 </h2>
                 <p className="mt-4 text-sm leading-relaxed text-muted-foreground sm:text-base">
-                  Free stats tracking requires an account, but no card. Video and highlights are
-                  Pro features and are not included in the free plan.
+                  Import your filled Excel or CSV file and track one player&apos;s current-season
+                  stats and basic box scores with a free account. No card required.
+                  Unlimited players, full career stats, video, and highlights require Pro.
                 </p>
               </div>
               <div className="flex shrink-0 flex-col gap-3 sm:flex-row md:flex-col lg:flex-row">
