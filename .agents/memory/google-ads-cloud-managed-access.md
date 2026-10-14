@@ -98,3 +98,9 @@ Template-entry context is not proof of paid-ad attribution, and a download-butto
 **Why:** The same ungated template is available to organic visitors and paid visitors. Combining those audiences, or treating a click as a completed download, would exaggerate the paid campaign's results.
 
 **How to apply:** Use website events to diagnose the overall download-to-signup-to-import path. Attribute paid outcomes only through verified ad-click attribution or Google Ads reporting. Keep these intermediate website events separate from the campaign's verified-signup conversion goal.
+
+Acquisition should reach people outside the owner's personal circle without requiring the owner to become public or create a Facebook page.
+
+**Why:** The owner explicitly requested behind-the-scenes help and rejected relying on personal-network outreach or a Facebook page.
+
+**How to apply:** Offer StecStats-branded acquisition rather than personal posting or introductions. Keep campaign spending and launch decisions subject to the existing approval boundaries.
