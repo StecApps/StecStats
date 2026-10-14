@@ -81,6 +81,12 @@ Keep template-download and browser-tracker search intent separate, with matching
 
 **How to apply:** Preserve effective inherited bids when moving keywords between groups. Query Google Ads nested fields individually rather than selecting whole message objects, validate mutations before applying them, and compare live budget, targeting, goals, and keyword bids afterward. Allow Ad Strength and policy review to finish before reporting a new rating.
 
+GAQL verification queries must respect resource compatibility and field sortability, not ordinary SQL assumptions.
+
+**Why:** A combined readback failed because a resource field was incompatible with its FROM resource; another failed because a selected field was not permitted in ORDER BY. These were query-validation failures, not credential or mutation failures.
+
+**How to apply:** Check the current field contract, split resource snapshots when necessary, and canonically sort returned rows locally before comparing snapshots. Do not repeat mutations merely because a verification query was invalid.
+
 Disclose AI-generated ad images through Google's synthetic-content attestation rather than modifying an already-approved creative with a text stamp. Crops of real app screenshots remain non-synthetic.
 
 **Why:** Google's current AI disclosure setting provides consumer-facing transparency, including visible regional labels, while preserving the user's approved images. A successful upload or Enabled association is not proof of policy approval.
@@ -104,3 +110,9 @@ Acquisition should reach people outside the owner's personal circle without requ
 **Why:** The owner explicitly requested behind-the-scenes help and rejected relying on personal-network outreach or a Facebook page.
 
 **How to apply:** Offer StecStats-branded acquisition rather than personal posting or introductions. Keep campaign spending and launch decisions subject to the existing approval boundaries.
+
+The owner approved pausing paid template acquisition while retaining the existing tracker ads, bids and campaign budget.
+
+**Why:** The acquisition objective is a genuine free account, not a spreadsheet download; template searches were consuming most of the observed spend.
+
+**How to apply:** Keep the free template accessible on the website, but obtain approval before resuming its paid ad group. This decision does not authorize higher bids, a higher budget, new campaigns or changes to unrelated products.
