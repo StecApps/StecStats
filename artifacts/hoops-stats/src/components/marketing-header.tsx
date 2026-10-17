@@ -1,5 +1,6 @@
 import { Link } from "wouter";
 import { Show } from "@clerk/react";
+import { clearPendingCheckoutIntent } from "@/lib/checkout-intent";
 
 export default function MarketingHeader({ onSignupClick }: { onSignupClick?: () => void }) {
   return (
@@ -36,7 +37,7 @@ export default function MarketingHeader({ onSignupClick }: { onSignupClick?: () 
             </Link>
             <Link
               href="/sign-up"
-              onClick={onSignupClick}
+              onClick={() => { clearPendingCheckoutIntent(); onSignupClick?.(); }}
               className="inline-flex items-center justify-center rounded-md bg-primary text-primary-foreground px-2.5 sm:px-4 py-2 text-xs sm:text-sm whitespace-nowrap font-semibold hover:bg-primary/90 transition-colors"
             >
               Get Started

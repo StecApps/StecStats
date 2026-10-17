@@ -1,0 +1,147 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import express from "express";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+
+const { stripe, user, dbWhere } = vi.hoisted(() => ({
+  user: { id: 987654, email: "trial-test@example.com", stripeCustomerId: "cus_trial" },
+  dbWhere: vi.fn().mockResolvedValue(undefined),
+  stripe: {
+    products: { search: vi.fn() },
+    prices: { list: vi.fn() },
+    customers: { create: vi.fn() },
+    checkout: { sessions: { create: vi.fn() } },
+    billingPortal: {
+      configurations: { list: vi.fn(), create: vi.fn() },
+      sessions: { create: vi.fn() },
+    },
+  },
+}));
+
+vi.mock("@workspace/db", () => ({
+  db: { update: () => ({ set: () => ({ where: dbWhere }) }) },
+  usersTable: { id: "id" },
+}));
+vi.mock("../../middlewares/requireAuth", () => ({
+  requireAuth: (req: any, _res: any, next: () => void) => {
+    req.appUser = user;
+    req.log = { error: vi.fn(), warn: vi.fn() };
+    next();
+  },
+}));
+vi.mock("../../lib/stripeClient", () => ({
+  getUncachableStripeClient: async () => stripe,
+  getStripeSync: vi.fn(),
+}));
+vi.mock("../../lib/entitlements", () => ({ getEntitlements: vi.fn() }));
+
+import billingRouter from "../billing";
+import { getEntitlements } from "../../lib/entitlements";
+
+let server: Server;
+let base: string;
+beforeAll(async () => {
+  const app = express();
+  app.use(express.json());
+  app.use(billingRouter);
+  server = createServer(app);
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+});
+afterAll(async () => {
+  await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+});
+beforeEach(() => {
+  vi.resetAllMocks();
+  user.stripeCustomerId = "cus_trial";
+  stripe.products.search.mockResolvedValue({ data: [{ id: "prod_pro", name: "STECSTATS Pro" }] });
+  stripe.prices.list.mockResolvedValue({ data: [
+    { id: "price_month", recurring: { interval: "month" } },
+    { id: "price_year", recurring: { interval: "year" } },
+  ] });
+  stripe.customers.create.mockResolvedValue({ id: "cus_fresh" });
+  stripe.checkout.sessions.create.mockResolvedValue({ url: "https://checkout.stripe.com/test-session" });
+  stripe.billingPortal.configurations.list.mockImplementation(() => (async function* () {})());
+  stripe.billingPortal.configurations.create.mockResolvedValue({ id: "bpc_stec" });
+  stripe.billingPortal.sessions.create.mockResolvedValue({ url: "https://billing.stripe.com/test-portal" });
+  vi.mocked(getEntitlements).mockResolvedValue({
+    plan: "free", status: null, trialEnd: null, currentPeriodEnd: null,
+    cancelAtPeriodEnd: false, hasSoccer: false,
+  });
+});
+
+const post = (path: string, body = {}) => fetch(`${base}${path}`, {
+  method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+});
+
+describe("optional card-backed Pro trial", () => {
+  for (const interval of ["month", "year"]) {
+    it(`collects a card and delays ${interval} billing for 14 days`, async () => {
+      const result = await post("/billing/checkout", { interval, tier: "pro" });
+      expect(result.status).toBe(200);
+      const params = stripe.checkout.sessions.create.mock.calls[0][0];
+      expect(params).toMatchObject({
+        customer: "cus_trial", mode: "subscription",
+        payment_method_collection: "always", payment_method_types: ["card"],
+        line_items: [{ price: `price_${interval}`, quantity: 1 }],
+        subscription_data: {
+          trial_period_days: 14,
+          trial_settings: { end_behavior: { missing_payment_method: "cancel" } },
+        },
+      });
+      expect(params.custom_text.submit.message).toContain("renews automatically");
+      expect(params.success_url).toContain("/billing?checkout=success");
+    });
+  }
+
+  it("keeps the same trial rules when recovering a stale Stripe customer", async () => {
+    stripe.checkout.sessions.create.mockRejectedValueOnce({ code: "resource_missing" });
+    const result = await post("/billing/checkout", { interval: "month", tier: "pro" });
+    expect(result.status).toBe(200);
+    const retry = stripe.checkout.sessions.create.mock.calls[1][0];
+    expect(retry.customer).toBe("cus_fresh");
+    expect(retry.payment_method_collection).toBe("always");
+    expect(retry.subscription_data.trial_period_days).toBe(14);
+    expect(dbWhere).toHaveBeenCalledOnce();
+  });
+
+  it("does not start checkout when only viewing billing status", async () => {
+    const result = await fetch(`${base}/billing/status`);
+    expect(result.status).toBe(200);
+    expect(await result.json()).toMatchObject({ plan: "free" });
+    expect(stripe.checkout.sessions.create).not.toHaveBeenCalled();
+    expect(stripe.customers.create).not.toHaveBeenCalled();
+  });
+});
+
+describe("self-service trial cancellation", () => {
+  it("creates an app-owned portal with cancellation at the end of the trial/period", async () => {
+    const result = await post("/billing/portal");
+    expect(result.status).toBe(200);
+    expect(stripe.billingPortal.configurations.create).toHaveBeenCalledWith(expect.objectContaining({
+      metadata: { app: "stecstats", purpose: "subscription_management" },
+      features: expect.objectContaining({
+        subscription_cancel: { enabled: true, mode: "at_period_end", proration_behavior: "none" },
+      }),
+    }), expect.objectContaining({ idempotencyKey: expect.any(String) }));
+    expect(stripe.billingPortal.sessions.create).toHaveBeenCalledWith(expect.objectContaining({
+      customer: "cus_trial", configuration: "bpc_stec",
+    }));
+    expect(dbWhere).not.toHaveBeenCalled();
+  });
+
+  it("reuses the app-owned portal without editing another product's default", async () => {
+    stripe.billingPortal.configurations.list.mockImplementation(() => (async function* () {
+      yield { id: "bpc_other", metadata: { app: "other" } };
+      yield {
+        id: "bpc_existing", metadata: { app: "stecstats", purpose: "subscription_management" },
+        features: { subscription_cancel: { enabled: true, mode: "at_period_end" } },
+      };
+    })());
+    expect((await post("/billing/portal")).status).toBe(200);
+    expect(stripe.billingPortal.configurations.create).not.toHaveBeenCalled();
+    expect(stripe.billingPortal.sessions.create).toHaveBeenCalledWith(expect.objectContaining({
+      configuration: "bpc_existing",
+    }));
+  });
+});

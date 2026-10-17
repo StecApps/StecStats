@@ -202,3 +202,4 @@
 
 .scoring-first :is(a, button):focus-visible { outline: 2px solid var(--sf-orange); outline-offset: 4px; }
 .scoring-first .sf-footer > a { color: #aaa497; }
+.scoring-first .sf-pro-note a { color: #ff986f; text-decoration: underline; text-underline-offset: 3px; }

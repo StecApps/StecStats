@@ -9,8 +9,9 @@ import { Check, Sparkles, Loader2 } from "lucide-react";
 import MarketingHeader from "@/components/marketing-header";
 import { useToast } from "@/hooks/use-toast";
 import { trackEvent } from "@/lib/analytics";
+import { clearPendingCheckoutIntent, PENDING_CHECKOUT_KEY } from "@/lib/checkout-intent";
 
-export const PENDING_CHECKOUT_KEY = "stec-pending-checkout";
+export { PENDING_CHECKOUT_KEY };
 export const FAILED_CHECKOUT_KEY = "stec-failed-checkout";
 
 export type CheckoutIntent = { interval: "month" | "year"; tier: "pro" | "premium" };
@@ -46,6 +47,12 @@ export default function Pricing() {
   const { isSignedIn, isLoaded } = useUser();
   const [interval, setInterval] = useState<"month" | "year">("month");
   const checkout = useCreateCheckoutSession();
+
+  const handleStartFree = () => {
+    // A previously abandoned trial must not hijack a later free signup.
+    clearPendingCheckoutIntent();
+    setLocation(isSignedIn ? "/dashboard" : "/sign-up");
+  };
 
   const handleStartTrial = async (tier: "pro" | "premium" = "pro") => {
     if (!isLoaded) return;
@@ -109,15 +116,16 @@ export default function Pricing() {
               <Button
                 variant="outline"
                 className="w-full font-display uppercase tracking-wide"
-                onClick={() => setLocation(isSignedIn ? "/dashboard" : "/sign-up")}
+                onClick={handleStartFree}
                 data-testid="button-start-free"
               >
                 {isSignedIn ? "Go to Dashboard" : "Start Free"}
               </Button>
+              <p className="text-xs text-muted-foreground">No card required. Stay on Free for as long as you like.</p>
             </CardContent>
           </Card>
 
-          <Card className="border-primary/50 shadow-md relative overflow-hidden">
+          <Card id="pro-trial" className="border-primary/50 shadow-md relative overflow-hidden">
             <div className="absolute top-0 right-0 bg-primary text-primary-foreground text-[10px] font-bold uppercase tracking-widest px-3 py-1 rounded-bl-lg">
               14-day free trial
             </div>
@@ -150,14 +158,21 @@ export default function Pricing() {
                 data-testid="button-start-trial"
               >
                 {checkout.isPending ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : null}
-                Start Free Trial
+                Try Pro Free for 14 Days
               </Button>
+              <p className="text-xs leading-relaxed text-muted-foreground" data-testid="trial-terms">
+                Optional trial with all Pro features. Card required; no subscription charge for 14 days.
+                Then {interval === "month" ? "$9.99/month" : "$79/year"}, billed automatically unless you cancel
+                before your trial ends. Stripe shows your exact first charge date before you confirm.
+                Cancel through Billing → Manage subscription.
+              </p>
             </CardContent>
           </Card>
         </div>
 
         <p className="text-xs text-muted-foreground max-w-md text-center">
-          No credit card surprises — cancel anytime from your billing page. Prices in USD.
+          Free never requires a card. The optional Pro trial renews into your selected paid plan.
+          Prices in USD. Canceling your subscription does not delete your saved stats.
         </p>
       </main>
     </div>

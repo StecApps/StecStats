@@ -420,6 +420,13 @@ export default function Billing() {
               {portal.isPending ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : null}
               Manage subscription
             </Button>
+            {isTrialing && (
+              <p className="mt-3 text-sm text-muted-foreground">
+                {status?.cancelAtPeriodEnd
+                  ? `Your trial is canceled${trialEnd ? ` and Pro access continues until ${trialEnd}` : ""}. Your saved stats will not be deleted.`
+                  : `Your selected plan renews automatically${trialEnd ? ` on ${trialEnd}` : " when your trial ends"}. To avoid the charge, choose Manage subscription and cancel before then.`}
+              </p>
+            )}
           </CardContent>
         )}
       </Card>
@@ -565,7 +572,7 @@ export default function Billing() {
                     data-testid="button-upgrade-monthly"
                   >
                     {checkout.isPending ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : null}
-                    Monthly
+                    Try Pro — Monthly
                   </Button>
                   <Button
                     variant="secondary"
@@ -575,9 +582,17 @@ export default function Billing() {
                     data-testid="button-upgrade-yearly"
                   >
                     {checkout.isPending ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : null}
-                    Yearly
+                    Try Pro — Yearly
                   </Button>
                 </div>
+              )}
+              {!isPro && (
+                <p className="text-xs leading-relaxed text-muted-foreground">
+                  Optional 14-day trial with all Pro features. Card required. No subscription charge for 14 days,
+                  then $9.99/month or $79/year for the plan you select, automatically billed unless you cancel
+                  before the trial ends. Review the exact first charge date in Stripe Checkout.
+                  Prefer not to add a card? Keep using Free.
+                </p>
               )}
             </CardContent>
           </Card>

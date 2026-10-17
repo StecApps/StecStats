@@ -10,6 +10,7 @@ import {
 import { requireAuth } from "../middlewares/requireAuth";
 import { getUncachableStripeClient, getStripeSync } from "../lib/stripeClient";
 import { getEntitlements } from "../lib/entitlements";
+import { stecStatsPortalConfiguration, trialCheckoutOptions } from "../lib/stripeTrial";
 
 const router: IRouter = Router();
 
@@ -92,7 +93,7 @@ router.post("/billing/checkout", requireAuth, async (req, res) => {
       customer: customerId,
       mode: "subscription",
       line_items: [{ price: price.id, quantity: 1 }],
-      subscription_data: { trial_period_days: 14 },
+      ...trialCheckoutOptions(),
       success_url: `${baseUrl}/billing?checkout=success`,
       cancel_url: `${baseUrl}/billing?checkout=cancel`,
     });
@@ -112,7 +113,7 @@ router.post("/billing/checkout", requireAuth, async (req, res) => {
         customer: customerId,
         mode: "subscription",
         line_items: [{ price: price.id, quantity: 1 }],
-        subscription_data: { trial_period_days: 14 },
+        ...trialCheckoutOptions(),
         success_url: `${baseUrl}/billing?checkout=success`,
         cancel_url: `${baseUrl}/billing?checkout=cancel`,
       });
@@ -138,8 +139,10 @@ router.post("/billing/portal", requireAuth, async (req, res) => {
 
   const stripe = await getUncachableStripeClient();
   const baseUrl = getAppBaseUrl(req);
+  const configuration = await stecStatsPortalConfiguration(stripe);
   const session = await stripe.billingPortal.sessions.create({
     customer: appUser.stripeCustomerId,
+    configuration,
     return_url: `${baseUrl}/billing`,
   });
 
