@@ -1,142 +1,192 @@
-import { Link } from "wouter";
-import { Trophy, Radio, BarChart3, Sparkles, ArrowRight, Users, Film } from "lucide-react";
-import MarketingHeader from "@/components/marketing-header";
+import './home.css';
+import { useEffect, useMemo, useState } from 'react';
+import { Link } from 'wouter';
+import { ArrowRight, ChevronDown, RotateCcw, Undo2, LockKeyhole, CircleHelp, Play } from 'lucide-react';
+import { DemoShotCounter as StatCounter } from '@/components/marketing/demo-shot-counter';
+
+type ShotType = 'two' | 'three' | 'free';
+type ShotCounts = Record<ShotType, { made: number; attempt: number }>;
+type ScoringAction = { type: ShotType; made: boolean };
+
+
+const openingCounts: ShotCounts = {
+  two: { made: 4, attempt: 6 },
+  three: { made: 0, attempt: 2 },
+  free: { made: 0, attempt: 0 },
+};
+
+const pointsFor = (counts: ShotCounts) => counts.two.made * 2 + counts.three.made * 3 + counts.free.made;
 
 export default function Home() {
+  const [actions, setActions] = useState<ScoringAction[]>([]);
+  const [notice, setNotice] = useState('');
+  // The demo stays entirely in memory and never writes a real game.
+  const shots = useMemo(() => actions.reduce<ShotCounts>((counts, action) => {
+    counts[action.type].attempt += 1;
+    counts[action.type].made += action.made ? 1 : 0;
+    return counts;
+  }, structuredClone(openingCounts)), [actions]);
+  const points = pointsFor(shots);
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(''), 1600);
+    return () => window.clearTimeout(timer);
+  }, [notice, actions]);
+  const playerScoreAtOpen = pointsFor(openingCounts);
+  const teamScore = 26 + points - playerScoreAtOpen;
+  const totalMade = shots.two.made + shots.three.made;
+  const totalAttempts = shots.two.attempt + shots.three.attempt;
+
+  const recordShot = (type: ShotType, made: boolean) => {
+    setActions((current) => [...current, { type, made }]);
+    setNotice(made ? 'Made shot added' : 'Miss recorded');
+  };
+
+  const undoAction = (actionIndex: number) => {
+    const action = actions[actionIndex];
+    if (!action) return;
+    setActions((current) => current.filter((_, index) => index !== actionIndex));
+    setNotice('Last tap undone');
+  };
+
+  const undoLast = () => undoAction(actions.length - 1);
+  const undoType = (type: ShotType, made: boolean) => {
+    setActions(current => {
+      const index = current.map(action => action.type === type && action.made === made).lastIndexOf(true);
+      return index < 0 ? current : current.filter((_, position) => position !== index);
+    });
+    setNotice('Tap undone');
+  };
+
+  const resetDemo = () => {
+    setActions([]);
+    setNotice('Demo reset');
+  };
+
   return (
-    <div className="min-h-[100dvh] flex flex-col">
-      <MarketingHeader />
+    <div className="dark stec-home scoring-first">
+      <header className="sf-header">
+        <div className="sf-header-inner">
+          <Link href="/" className="sf-brand" aria-label="StecStats home">
+            <img src="/logo.png" alt="StecStats" />
+          </Link>
+          <nav className="sf-nav" aria-label="Main navigation">
+            <Link href="/pricing">Pricing</Link>
+            <Link href="/sign-in">Sign in</Link>
+            <Link href="/sign-up" className="sf-nav-cta">Start free <ArrowRight size={15} /></Link>
+          </nav>
+        </div>
+      </header>
 
-      <main className="flex-1 flex flex-col items-center">
-        {/* HERO */}
-        <section className="w-full relative overflow-hidden">
-          <div className="pointer-events-none absolute inset-0 [background:radial-gradient(ellipse_60%_60%_at_50%_0%,hsl(var(--primary)/0.18),transparent_65%)]" />
-          <div className="relative max-w-4xl mx-auto px-4 py-16 md:py-24 flex flex-col items-center text-center gap-6">
-            <span className="inline-flex items-center gap-2 rounded-full border border-border/60 bg-card/60 px-4 py-1.5 text-[0.65rem] font-bold uppercase tracking-[0.25em] text-primary">
-              <Sparkles className="w-3 h-3" /> Built for youth basketball families
-            </span>
-
-            <h1 className="font-display font-bold uppercase leading-[0.95] tracking-tight text-5xl md:text-7xl text-secondary max-w-3xl">
-              Track your player's basketball stats — free.
-            </h1>
-
-            <p className="max-w-xl text-lg text-muted-foreground">
-              Enter points, rebounds, assists, steals, blocks, turnovers, and shooting results
-              during games. Review game-by-game results and current-season totals.
-            </p>
-
-            <div className="flex flex-col sm:flex-row items-center gap-3 pt-2">
-              <Link
-                href="/sign-up"
-                className="inline-flex items-center justify-center gap-2 rounded-md bg-primary text-primary-foreground px-8 py-3 text-sm font-bold uppercase tracking-wide hover:bg-primary/90 transition-colors"
-              >
-                Create Your Free Account <ArrowRight className="w-4 h-4" />
-              </Link>
-              <Link
-                href="/pricing"
-                className="inline-flex items-center justify-center rounded-md border border-border bg-card px-8 py-3 text-sm font-bold uppercase tracking-wide hover:bg-accent transition-colors"
-              >
-                See Pricing
-              </Link>
+      <main>
+        <section className="sf-stage">
+          <div className="sf-stage-inner">
+            <div className="sf-intro">
+              <div className="sf-eyebrow"><span className="sf-eyebrow-dot" /> A better view from the bleachers</div>
+              <h1>Every bucket.<br /><em>Right there.</em></h1>
+              <p className="sf-intro-copy">A simple game log for the player you came to watch.</p>
+              <div className="sf-intro-actions">
+                <Link href="/sign-up" className="sf-primary-cta">Create a free account <ArrowRight size={16} /></Link>
+                <span className="sf-no-card">No credit card</span>
+              </div>
+              <div className="sf-free-note">
+                <span className="sf-check">✓</span>
+                <span><strong>Free to follow one player</strong><br />One team · current-season stats</span>
+              </div>
+              <div className="sf-pro-note">
+                <LockKeyhole size={14} />
+                <span>Multi-team career stats and video are Pro.</span>
+              </div>
             </div>
-            <p className="max-w-lg text-xs leading-relaxed text-muted-foreground">
-              Free includes one player, one team, and current-season stats. No credit card required.
-              {" "}Works in your phone, tablet, or computer browser — no app store download.
-            </p>
-            <Link href="/basketball-stats-template" className="text-sm font-medium text-primary underline underline-offset-4 hover:text-primary/80">
-              Already use a spreadsheet? Explore free Excel and CSV templates
-            </Link>
+
+            <section className="sf-demo" aria-label="Interactive sample scoring demonstration">
+              <div className="sf-demo-topline">
+                <div className="sf-live-label"><span className="sf-demo-dot" /> DEMO <span className="sf-demo-sep">/</span> SAMPLE GAME</div>
+                <button className="sf-reset" type="button" onClick={resetDemo} aria-label="Reset sample game">
+                  <RotateCcw size={14} /> Reset
+                </button>
+              </div>
+
+              <div className="sf-game-snapshot" aria-label="Still frame from a StecStats basketball game clip with a sample score overlay">
+                <img src="/images/home-game-still.jpg" width="1280" height="720" decoding="async" fetchPriority="high" alt="Youth basketball players on court during a real StecStats game clip" />
+                <div className="sf-video-sheen" />
+                <div className="sf-clip-caption"><Play size={12} fill="currentColor" /><span>GAME CLIP</span><i /> FRAME FROM A REAL GAME</div>
+                <div className="sf-video-scorebug">
+                  <span className="sf-scorebug-label">SAMPLE SCORE OVERLAY</span>
+                  <div className="sf-scorebug-match">
+                    <span>WESTSIDE</span><strong>{teamScore}</strong><i>–</i><strong>24</strong><span>RIVERSIDE</span>
+                  </div>
+                  <span className="sf-scorebug-clock">Q3 · 04:18</span>
+                </div>
+              </div>
+
+              <div className="sf-scoreboard">
+                <div className="sf-game-meta">
+                  <span>WESTSIDE SPARKS U13</span>
+                  <span className="sf-quarter">Q3 <i /> 04:18</span>
+                  <span>RIVERSIDE</span>
+                </div>
+                <div className="sf-scoreline">
+                  <div className="sf-side-score"><span className="sf-team-mark">W</span><strong>{teamScore}</strong></div>
+                  <div className="sf-score-dash">:</div>
+                  <div className="sf-side-score sf-opponent"><strong>24</strong><span className="sf-team-mark">R</span></div>
+                </div>
+                <div className="sf-player-line">
+                  <div className="sf-player-avatar">MC</div>
+                  <div className="sf-player-name"><strong>Maya Chen</strong><span>#12 · GUARD</span></div>
+                  <div className="sf-player-stat"><strong>{points}</strong><span>PTS</span></div>
+                  <div className="sf-player-stat"><strong>{totalMade}/{totalAttempts}</strong><span>FG</span></div>
+                  <div className="sf-player-stat sf-pct"><strong>{totalAttempts ? Math.round((totalMade / totalAttempts) * 100) : 0}%</strong><span>FG%</span></div>
+                </div>
+              </div>
+
+              <div className="sf-counter-heading">
+                <div><span className="sf-counter-title">Log a shot</span><span className="sf-counter-subtitle">Tap the result as it happens</span></div>
+                <div className="sf-count-hint"><span>MADE</span><span className="sf-count-slash">/</span><span>ATT</span></div>
+              </div>
+              <div className="sf-counters">
+                <div className="sf-counter-wrap">
+                  <StatCounter canUndoMake={actions.some(a => a.type === 'two' && a.made)} canUndoMiss={actions.some(a => a.type === 'two' && !a.made)} label="2-POINT" made={shots.two.made} attempt={shots.two.attempt} onMake={() => recordShot('two', true)} onMiss={() => recordShot('two', false)} onUndoMake={() => undoType('two', true)} onUndoMiss={() => undoType('two', false)} />
+                </div>
+                <div className="sf-counter-wrap">
+                  <StatCounter canUndoMake={actions.some(a => a.type === 'three' && a.made)} canUndoMiss={actions.some(a => a.type === 'three' && !a.made)} label="3-POINT" made={shots.three.made} attempt={shots.three.attempt} onMake={() => recordShot('three', true)} onMiss={() => recordShot('three', false)} onUndoMake={() => undoType('three', true)} onUndoMiss={() => undoType('three', false)} />
+                </div>
+                <div className="sf-counter-wrap sf-free-throw">
+                  <StatCounter canUndoMake={actions.some(a => a.type === 'free' && a.made)} canUndoMiss={actions.some(a => a.type === 'free' && !a.made)} label="FREE THROW" made={shots.free.made} attempt={shots.free.attempt} onMake={() => recordShot('free', true)} onMiss={() => recordShot('free', false)} onUndoMake={() => undoType('free', true)} onUndoMiss={() => undoType('free', false)} />
+                </div>
+              </div>
+              <div className="sf-demo-footer">
+                <button className="sf-undo" type="button" onClick={undoLast} disabled={!actions.length}><Undo2 size={14} /> Undo last tap</button>
+                <span className="sf-privacy"><CircleHelp size={13} /> Sample data only. Not a live game.</span>
+                <span className={`sf-notice ${notice ? 'is-visible' : ''}`} role="status">{notice}</span>
+              </div>
+            </section>
+          </div>
+          <div className="sf-stage-bottom">
+            <span>MADE FOR THE PARENTS IN THE STANDS</span>
+            <ChevronDown size={15} />
+            <span>Simple to start. Easy to keep.</span>
           </div>
         </section>
 
-        {/* WEDGE / VALUE PROP */}
-        <section className="w-full max-w-5xl mx-auto px-4 py-10">
-          <div className="grid md:grid-cols-3 gap-4">
-            <div className="rounded-lg border border-border bg-card p-6 flex flex-col gap-3">
-              <Trophy className="w-6 h-6 text-primary" />
-              <h3 className="font-display text-xl font-bold uppercase">Your current season — free</h3>
-              <p className="text-sm text-muted-foreground">
-                Keep one player's game history, basic box scores, and current-season totals together.
-              </p>
-            </div>
-            <div className="rounded-lg border border-border bg-card p-6 flex flex-col gap-3">
-              <BarChart3 className="w-6 h-6 text-primary" />
-              <h3 className="font-display text-xl font-bold uppercase">Enter stats during games</h3>
-              <p className="text-sm text-muted-foreground">
-                Tap to enter made and missed shots, rebounds, assists, steals, blocks, and turnovers.
-                You enter the stats; StecStats calculates the totals.
-              </p>
-            </div>
-            <div className="rounded-lg border border-border bg-card p-6 flex flex-col gap-3">
-              <Radio className="w-6 h-6 text-primary" />
-              <h3 className="font-display text-xl font-bold uppercase">Live streaming — Pro</h3>
-              <p className="text-sm text-muted-foreground">
-                Share a live game link with family and fans. Viewers don't need an account;
-                anyone with the link can open it.
-              </p>
-            </div>
-            <div className="rounded-lg border border-border bg-card p-6 flex flex-col gap-3">
-              <Film className="w-6 h-6 text-primary" />
-              <h3 className="font-display text-xl font-bold uppercase">Video & highlights — Pro</h3>
-              <p className="text-sm text-muted-foreground">
-                Save game video and generate highlight reels from the plays you mark while tracking stats.
-              </p>
-            </div>
-            <div className="rounded-lg border border-border bg-card p-6 flex flex-col gap-3">
-              <Users className="w-6 h-6 text-primary" />
-              <h3 className="font-display text-xl font-bold uppercase">Teams & career history — Pro</h3>
-              <p className="text-sm text-muted-foreground">
-                Import existing CSV or Excel (.xlsx) game stats. Pro brings multiple players,
-                teams, and seasons together in a career dashboard.
-              </p>
-            </div>
-            <div className="rounded-lg border border-border bg-card p-6 flex flex-col gap-3">
-              <Sparkles className="w-6 h-6 text-primary" />
-              <h3 className="font-display text-xl font-bold uppercase">Private by design</h3>
-              <p className="text-sm text-muted-foreground">
-                Your dashboard requires an account. Game and player-profile links you choose
-                to share can be opened by anyone who has the link.
-              </p>
-            </div>
-          </div>
-        </section>
-
-        {/* CTA FOOTER */}
-        <section className="w-full border-t border-border/60 bg-card/30">
-          <div className="max-w-3xl mx-auto px-4 py-14 flex flex-col items-center text-center gap-4">
-            <h2 className="font-display font-bold uppercase text-3xl md:text-4xl text-secondary">
-              Ready to track your player's next game?
-            </h2>
-            <Link
-              href="/sign-up"
-              className="inline-flex items-center justify-center gap-2 rounded-md bg-primary text-primary-foreground px-8 py-3 text-sm font-bold uppercase tracking-wide hover:bg-primary/90 transition-colors"
-            >
-              Create Your Free Account <ArrowRight className="w-4 h-4" />
-            </Link>
-            <p className="text-xs text-muted-foreground">
-              One player. One team. Current-season stats. No credit card required.
-            </p>
+        <section className="sf-proof" aria-label="What you get">
+          <div className="sf-proof-inner">
+            <div className="sf-proof-lead"><span className="sf-section-mark">01</span><strong>One player.<br />A season of progress.</strong></div>
+            <div className="sf-proof-item"><span className="sf-proof-icon">01</span><div><strong>Track the game</strong><span>Shots, rebounds, assists and more.</span></div></div>
+            <div className="sf-proof-item"><span className="sf-proof-icon">02</span><div><strong>See the season</strong><span>Game-by-game stats, in one place.</span></div></div>
+            <div className="sf-proof-end"><Link href="/sign-up">Keep their season <ArrowRight size={15} /></Link></div>
           </div>
         </section>
       </main>
 
-      <footer className="border-t border-border/60 bg-background">
-        <div className="max-w-5xl mx-auto px-4 py-8 flex flex-col md:flex-row items-center justify-between gap-5">
-          <div className="flex items-center gap-2 text-sm text-muted-foreground">
-            <span>Basketball stat tracking for youth basketball families.</span>
-          </div>
-          <nav aria-label="Legal" className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-sm">
-            <Link href="/privacy" className="text-muted-foreground hover:text-foreground transition-colors">
-              Privacy Policy
-            </Link>
-            <Link href="/terms" className="text-muted-foreground hover:text-foreground transition-colors">
-              Terms of Service
-            </Link>
-            <Link href="/account-deletion" className="text-muted-foreground hover:text-foreground transition-colors">
-              Account Deletion
-            </Link>
-          </nav>
-        </div>
+      <footer className="sf-footer">
+        <span className="sf-footer-brand">StecStats <i /> Basketball, kept close.</span>
+        <nav aria-label="Legal">
+          <Link href="/privacy">Privacy Policy</Link>
+          <Link href="/terms">Terms of Service</Link>
+          <Link href="/account-deletion">Account Deletion</Link>
+        </nav>
+        <Link href="/basketball-stats-template">Free stats templates</Link>
       </footer>
     </div>
   );

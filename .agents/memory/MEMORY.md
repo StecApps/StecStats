@@ -118,3 +118,4 @@
 - [iPad stat-card sharing](ipad-stat-card-share.md) — prepare the PNG first; iOS sharing needs a fresh user tap, and off-screen capture must not be transparent.
 - [Google Ads Cloud-managed API access](google-ads-cloud-managed-access.md) — legacy API Center still shows a token, but Google now gates live API access by Cloud project; Explorer supports production reporting.
 - [Failed publish can still apply schema](failed-publish-schema.md) — a VM readiness failure can leave new production tables in place while the previous app version serves traffic.
+- [Homepage marketing direction](homepage-marketing-direction.md) — approved visual-first scoring demo with own game footage; keep illustrative scores clearly labeled.
