@@ -1,0 +1,100 @@
+@import url('https://fonts.googleapis.com/css2?family=Teko:wght@400;600;700&family=Inter:wght@400;500;600;700&family=Space+Mono:wght@400;700&display=swap');
+:root {
+  --button-outline: rgba(0,0,0, .10);
+  --badge-outline: rgba(0,0,0, .05);
+
+  --opaque-button-border-intensity: -8;
+
+  --elevate-1: rgba(0,0,0, .03);
+  --elevate-2: rgba(0,0,0, .08);
+
+  --background: 0 0% 98%;
+  --foreground: 20 14% 4%;
+  --border: 20 5% 90%;
+  --card: 0 0% 100%;
+  --card-foreground: 20 14% 4%;
+  --card-border: 20 5% 90%;
+
+  --sidebar: 0 0% 98%;
+  --sidebar-foreground: 20 14% 4%;
+  --sidebar-border: 20 5% 90%;
+  --sidebar-primary: 15 100% 55%;
+  --sidebar-primary-foreground: 0 0% 100%;
+  --sidebar-accent: 20 5% 90%;
+  --sidebar-accent-foreground: 20 14% 4%;
+  --sidebar-ring: 15 100% 55%;
+
+  --popover: 0 0% 100%;
+  --popover-foreground: 20 14% 4%;
+  --popover-border: 20 5% 90%;
+
+  --primary: 15 100% 55%; /* Hoops Orange */
+  --primary-foreground: 0 0% 100%;
+
+  --secondary: 20 14% 4%; /* Near Black */
+  --secondary-foreground: 0 0% 100%;
+
+  --muted: 20 5% 90%;
+  --muted-foreground: 20 5% 45%;
+
+  --accent: 20 5% 90%;
+  --accent-foreground: 20 14% 4%;
+
+  --destructive: 0 84% 60%;
+  --destructive-foreground: 0 0% 100%;
+
+  --input: 20 5% 85%;
+  --ring: 15 100% 55%;
+
+  --app-font-sans: 'Inter', sans-serif;
+  --app-font-serif: Georgia, serif;
+  --app-font-mono: 'Space Mono', monospace;
+  --app-font-display: 'Teko', sans-serif;
+  
+  --radius: 0.25rem;
+}
+
+.dark {
+  --background: 20 14% 4%;
+  --foreground: 0 0% 98%;
+  --border: 22 8% 16%;
+  --card: 20 12% 7%;
+  --card-foreground: 0 0% 98%;
+  --card-border: 22 8% 16%;
+
+  --sidebar: 20 14% 6%;
+  --sidebar-foreground: 0 0% 98%;
+  --sidebar-border: 20 5% 15%;
+  --sidebar-primary: 15 100% 55%;
+  --sidebar-primary-foreground: 0 0% 100%;
+  --sidebar-accent: 20 5% 15%;
+  --sidebar-accent-foreground: 0 0% 98%;
+  --sidebar-ring: 15 100% 55%;
+
+  --popover: 20 14% 6%;
+  --popover-foreground: 0 0% 98%;
+  --popover-border: 20 5% 15%;
+
+  --primary: 15 100% 55%;
+  --primary-foreground: 0 0% 100%;
+
+  --secondary: 0 0% 98%;
+  --secondary-foreground: 20 14% 4%;
+
+  --muted: 20 8% 12%;
+  --muted-foreground: 24 6% 70%;
+
+  --accent: 20 8% 14%;
+  --accent-foreground: 0 0% 98%;
+
+  --destructive: 0 84% 60%;
+  --destructive-foreground: 0 0% 100%;
+
+  --input: 20 5% 25%;
+  --ring: 15 100% 55%;
+}
+
+
+.stec-home { font-family: 'Inter', sans-serif; }
+.stec-home .font-display { font-family: 'Teko', sans-serif; }
+.stec-home .font-mono { font-family: 'Space Mono', monospace; }
