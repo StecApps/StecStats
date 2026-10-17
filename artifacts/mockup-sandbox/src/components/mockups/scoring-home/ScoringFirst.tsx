@@ -2,7 +2,7 @@ import './_group.css';
 import './scoring-first.css';
 import { useMemo, useState } from 'react';
 import type { ComponentProps } from 'react';
-import { ArrowRight, ChevronDown, RotateCcw, Undo2, LockKeyhole, CircleHelp } from 'lucide-react';
+import { ArrowRight, ChevronDown, RotateCcw, Undo2, LockKeyhole, CircleHelp, Play } from 'lucide-react';
 import { StatCounter } from './_StatCounter';
 
 type ShotType = 'two' | 'three' | 'free';
@@ -118,6 +118,19 @@ export default function ScoringFirst() {
                 <button className="sf-reset" type="button" onClick={resetDemo} aria-label="Reset sample game">
                   <RotateCcw size={14} /> Reset
                 </button>
+              </div>
+
+              <div className="sf-game-snapshot" aria-label="Still frame from a StecStats basketball game clip with a sample score overlay">
+                <img src="/__mockup/images/scoring-first-live-game.jpg" alt="Youth basketball players on court during a real StecStats game clip" />
+                <div className="sf-video-sheen" />
+                <div className="sf-clip-caption"><Play size={12} fill="currentColor" /><span>GAME CLIP</span><i /> FRAME FROM A REAL GAME</div>
+                <div className="sf-video-scorebug">
+                  <span className="sf-scorebug-label">SAMPLE SCORE OVERLAY</span>
+                  <div className="sf-scorebug-match">
+                    <span>WESTSIDE</span><strong>{teamScore}</strong><i>–</i><strong>24</strong><span>RIVERSIDE</span>
+                  </div>
+                  <span className="sf-scorebug-clock">Q3 · 04:18</span>
+                </div>
               </div>
 
               <div className="sf-scoreboard">

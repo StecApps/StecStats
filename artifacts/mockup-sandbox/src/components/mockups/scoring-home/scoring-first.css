@@ -53,6 +53,20 @@
 .sf-reset, .sf-undo { display: inline-flex; align-items: center; gap: 7px; color: #aba69b; background: transparent; border: 0; cursor: pointer; font-size: 11px; transition: color .18s; }
 .sf-reset:hover, .sf-undo:hover:not(:disabled) { color: var(--sf-text); }
 .sf-scoreboard { padding: 20px 22px 0; }
+.sf-game-snapshot { height: clamp(205px, 27vw, 275px); position: relative; overflow: hidden; isolation: isolate; background: #22211e; }
+.sf-game-snapshot > img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 50% 45%; }
+.sf-video-sheen { position: absolute; inset: 0; z-index: 1; background: linear-gradient(180deg,rgba(0,0,0,.18),transparent 33%,rgba(0,0,0,.14) 53%,rgba(0,0,0,.86) 100%); pointer-events: none; }
+.sf-clip-caption { position: absolute; left: 18px; top: 17px; z-index: 2; display: flex; align-items: center; gap: 8px; padding: 7px 10px; border: 1px solid rgba(255,255,255,.2); border-radius: 3px; background: rgba(15,15,14,.62); backdrop-filter: blur(8px); color: #f3eee4; font-size: 8px; letter-spacing: .12em; font-weight: 800; }
+.sf-clip-caption svg { color: var(--sf-orange); }
+.sf-clip-caption i { width: 3px; height: 3px; border-radius: 50%; background: #807b72; }
+.sf-clip-caption span { color: #ff986f; }
+.sf-video-scorebug { position: absolute; z-index: 2; right: 18px; bottom: 15px; left: 18px; display: flex; flex-direction: column; gap: 5px; max-width: 355px; }
+.sf-scorebug-label { color: #ffab89; font-size: 8px; letter-spacing: .14em; font-weight: 800; }
+.sf-scorebug-match { display: flex; align-items: baseline; gap: 9px; color: #f3eee4; font-family: 'Teko', sans-serif; }
+.sf-scorebug-match span { color: rgba(245,239,230,.8); font-family: 'Inter', sans-serif; font-size: 8px; letter-spacing: .08em; font-weight: 800; }
+.sf-scorebug-match strong { font-size: clamp(33px, 4vw, 46px); font-weight: 600; line-height: .8; }
+.sf-scorebug-match i { color: #c0b8ac; font-family: 'Space Mono',monospace; font-size: 15px; font-style: normal; }
+.sf-scorebug-clock { color: rgba(239,233,223,.8); font-family: 'Space Mono',monospace; font-size: 9px; }
 .sf-game-meta { display: flex; align-items: center; justify-content: space-between; color: #9c978b; font-size: 9px; font-weight: 800; letter-spacing: .11em; }
 .sf-quarter { display: inline-flex; align-items: center; gap: 7px; color: #e9e3d8; font-family: 'Space Mono', monospace; font-size: 10px; letter-spacing: -.04em; }
 .sf-quarter i { width: 1px; height: 10px; background: #5a554d; }
