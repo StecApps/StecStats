@@ -1,5 +1,5 @@
 import { Link } from "wouter";
-import { Trophy, Radio, BarChart3, Sparkles, ArrowRight, Users, Film, Youtube } from "lucide-react";
+import { Trophy, Radio, BarChart3, Sparkles, ArrowRight, Users, Film } from "lucide-react";
 import MarketingHeader from "@/components/marketing-header";
 
 export default function Home() {
@@ -17,13 +17,12 @@ export default function Home() {
             </span>
 
             <h1 className="font-display font-bold uppercase leading-[0.95] tracking-tight text-5xl md:text-7xl text-secondary max-w-3xl">
-              Youth basketball stats. Every team & season. One place.
+              Track your player's basketball stats — free.
             </h1>
 
             <p className="max-w-xl text-lg text-muted-foreground">
-              Track your player's games across travel teams, school seasons, and tournaments —
-              import existing CSV or Excel (.xlsx) game stats, then add live box scores,
-              video recording, and highlight reels in one private dashboard.
+              Enter points, rebounds, assists, steals, blocks, turnovers, and shooting results
+              during games. Review game-by-game results and current-season totals.
             </p>
 
             <div className="flex flex-col sm:flex-row items-center gap-3 pt-2">
@@ -31,7 +30,7 @@ export default function Home() {
                 href="/sign-up"
                 className="inline-flex items-center justify-center gap-2 rounded-md bg-primary text-primary-foreground px-8 py-3 text-sm font-bold uppercase tracking-wide hover:bg-primary/90 transition-colors"
               >
-                Get Started Free <ArrowRight className="w-4 h-4" />
+                Create Your Free Account <ArrowRight className="w-4 h-4" />
               </Link>
               <Link
                 href="/pricing"
@@ -41,11 +40,11 @@ export default function Home() {
               </Link>
             </div>
             <p className="max-w-lg text-xs leading-relaxed text-muted-foreground">
-              Track stats free, no card required. Pro unlocks video and highlights.
-              {" "}Use StecStats in your phone, tablet, or computer browser — no app store download.
+              Free includes one player, one team, and current-season stats. No credit card required.
+              {" "}Works in your phone, tablet, or computer browser — no app store download.
             </p>
             <Link href="/basketball-stats-template" className="text-sm font-medium text-primary underline underline-offset-4 hover:text-primary/80">
-              Need a starting point? Get the free basketball stats CSV template
+              Already use a spreadsheet? Explore free Excel and CSV templates
             </Link>
           </div>
         </section>
@@ -55,44 +54,48 @@ export default function Home() {
           <div className="grid md:grid-cols-3 gap-4">
             <div className="rounded-lg border border-border bg-card p-6 flex flex-col gap-3">
               <Trophy className="w-6 h-6 text-primary" />
-              <h3 className="font-display text-xl font-bold uppercase">Rosters & career stats</h3>
+              <h3 className="font-display text-xl font-bold uppercase">Your current season — free</h3>
               <p className="text-sm text-muted-foreground">
-                Track points, rebounds, assists and more for every player — across every team they've ever played for.
+                Keep one player's game history, basic box scores, and current-season totals together.
               </p>
             </div>
             <div className="rounded-lg border border-border bg-card p-6 flex flex-col gap-3">
               <BarChart3 className="w-6 h-6 text-primary" />
-              <h3 className="font-display text-xl font-bold uppercase">Live box scores</h3>
+              <h3 className="font-display text-xl font-bold uppercase">Enter stats during games</h3>
               <p className="text-sm text-muted-foreground">
-                Record the game from the sideline and watch the stat sheet build itself in real time.
+                Tap to enter made and missed shots, rebounds, assists, steals, blocks, and turnovers.
+                You enter the stats; StecStats calculates the totals.
               </p>
             </div>
             <div className="rounded-lg border border-border bg-card p-6 flex flex-col gap-3">
               <Radio className="w-6 h-6 text-primary" />
-              <h3 className="font-display text-xl font-bold uppercase">Invite-link streaming</h3>
+              <h3 className="font-display text-xl font-bold uppercase">Live streaming — Pro</h3>
               <p className="text-sm text-muted-foreground">
-                Send grandparents and out-of-town family a private link to watch the game live — no app or account needed.
+                Share a live game link with family and fans. Viewers don't need an account;
+                anyone with the link can open it.
               </p>
             </div>
             <div className="rounded-lg border border-border bg-card p-6 flex flex-col gap-3">
               <Film className="w-6 h-6 text-primary" />
-              <h3 className="font-display text-xl font-bold uppercase">Highlight reels</h3>
+              <h3 className="font-display text-xl font-bold uppercase">Video & highlights — Pro</h3>
               <p className="text-sm text-muted-foreground">
-                Automatically stitch a player's best moments from a single game — or a whole season — into one shareable video.
+                Save game video and generate highlight reels from the plays you mark while tracking stats.
               </p>
             </div>
             <div className="rounded-lg border border-border bg-card p-6 flex flex-col gap-3">
               <Users className="w-6 h-6 text-primary" />
-              <h3 className="font-display text-xl font-bold uppercase">One player, every team</h3>
+              <h3 className="font-display text-xl font-bold uppercase">Teams & career history — Pro</h3>
               <p className="text-sm text-muted-foreground">
-                Travel team in the spring, school team in the winter — upload CSV or Excel (.xlsx) game stats and see career totals in one dashboard.
+                Import existing CSV or Excel (.xlsx) game stats. Pro brings multiple players,
+                teams, and seasons together in a career dashboard.
               </p>
             </div>
             <div className="rounded-lg border border-border bg-card p-6 flex flex-col gap-3">
               <Sparkles className="w-6 h-6 text-primary" />
               <h3 className="font-display text-xl font-bold uppercase">Private by design</h3>
               <p className="text-sm text-muted-foreground">
-                Your team's data stays yours. Nothing is public except the game links you choose to share.
+                Your dashboard requires an account. Game and player-profile links you choose
+                to share can be opened by anyone who has the link.
               </p>
             </div>
           </div>
@@ -102,14 +105,17 @@ export default function Home() {
         <section className="w-full border-t border-border/60 bg-card/30">
           <div className="max-w-3xl mx-auto px-4 py-14 flex flex-col items-center text-center gap-4">
             <h2 className="font-display font-bold uppercase text-3xl md:text-4xl text-secondary">
-              Ready to see your player's whole career in one place?
+              Ready to track your player's next game?
             </h2>
             <Link
               href="/sign-up"
               className="inline-flex items-center justify-center gap-2 rounded-md bg-primary text-primary-foreground px-8 py-3 text-sm font-bold uppercase tracking-wide hover:bg-primary/90 transition-colors"
             >
-              Get Started Free <ArrowRight className="w-4 h-4" />
+              Create Your Free Account <ArrowRight className="w-4 h-4" />
             </Link>
+            <p className="text-xs text-muted-foreground">
+              One player. One team. Current-season stats. No credit card required.
+            </p>
           </div>
         </section>
       </main>
@@ -117,8 +123,7 @@ export default function Home() {
       <footer className="border-t border-border/60 bg-background">
         <div className="max-w-5xl mx-auto px-4 py-8 flex flex-col md:flex-row items-center justify-between gap-5">
           <div className="flex items-center gap-2 text-sm text-muted-foreground">
-            <Youtube className="h-5 w-5 text-red-500" aria-hidden="true" />
-            <span>Live streaming and video uploads powered by YouTube</span>
+            <span>Basketball stat tracking for youth basketball families.</span>
           </div>
           <nav aria-label="Legal" className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-sm">
             <Link href="/privacy" className="text-muted-foreground hover:text-foreground transition-colors">
