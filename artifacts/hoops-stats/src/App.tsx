@@ -12,8 +12,9 @@ import { Loader2, RefreshCw, CheckCircle2, AlertCircle, X } from "lucide-react";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useToast } from "@/hooks/use-toast";
-import { backgroundUpload, PENDING_VIDEO_UPLOAD_KEY, PENDING_VIDEO_UPLOADS_KEY } from "@/lib/backgroundUpload";
-import { getOrderedChunks, deleteSession } from "@/lib/recordingStore";
+import { backgroundUpload } from "@/lib/backgroundUpload";
+import { deleteSession } from "@/lib/recordingStore";
+import { preparePendingRecording, readPendingQueue, removePendingEntry } from "@/lib/pendingVideoRecovery";
 import { uploadVideoBlob } from "@/lib/videoUpload";
 import NotFound from "@/pages/not-found";
 import Home from "@/pages/home";
@@ -460,7 +461,6 @@ function VideoUploadBanner() {
   );
 }
 
-const PENDING_VIDEO_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
 function SignupConversionTracker() {
   const { user, isLoaded } = useUser();
@@ -530,39 +530,6 @@ function AdsAttributionSubmitter() {
   return null;
 }
 
-type PendingEntry = { gameId: number; opponent: string; sessionId: string; mimeType: string | null; savedAt: number };
-
-/** Read all pending entries from the new array key + old single-slot key. */
-function readPendingQueue(): PendingEntry[] {
-  const results: PendingEntry[] = [];
-  try {
-    // New array-based queue (current format).
-    const arr = JSON.parse(localStorage.getItem(PENDING_VIDEO_UPLOADS_KEY) ?? "[]");
-    if (Array.isArray(arr)) results.push(...(arr as PendingEntry[]));
-  } catch { /* ignore */ }
-  try {
-    // Legacy single-slot key — migrate into results if present.
-    const raw = localStorage.getItem(PENDING_VIDEO_UPLOAD_KEY);
-    if (raw) {
-      const entry = JSON.parse(raw) as PendingEntry;
-      if (entry?.gameId && !results.some(e => e.gameId === entry.gameId)) {
-        results.push(entry);
-      }
-      localStorage.removeItem(PENDING_VIDEO_UPLOAD_KEY);
-    }
-  } catch { /* ignore */ }
-  return results;
-}
-
-function removePendingEntry(gameId: number) {
-  try {
-    const arr = JSON.parse(localStorage.getItem(PENDING_VIDEO_UPLOADS_KEY) ?? "[]");
-    const filtered = (Array.isArray(arr) ? arr as PendingEntry[] : []).filter(e => e.gameId !== gameId);
-    if (filtered.length === 0) localStorage.removeItem(PENDING_VIDEO_UPLOADS_KEY);
-    else localStorage.setItem(PENDING_VIDEO_UPLOADS_KEY, JSON.stringify(filtered));
-  } catch { /* ignore */ }
-}
-
 /**
  * On mount, picks up any game recordings that were saved but whose video
  * upload didn't complete (network drop, page reload, app close). Processes
@@ -578,12 +545,8 @@ function PendingVideoUploadRecoverer() {
     const queue = readPendingQueue();
     if (queue.length === 0) return;
 
-    // Filter out stale entries (older than 7 days).
-    const now = Date.now();
-    const fresh = queue.filter(e => now - e.savedAt <= PENDING_VIDEO_MAX_AGE_MS);
-    const stale = queue.filter(e => now - e.savedAt > PENDING_VIDEO_MAX_AGE_MS);
-    stale.forEach(e => { removePendingEntry(e.gameId); deleteSession(e.sessionId).catch(() => {}); });
-    if (fresh.length === 0) return;
+    // Age alone is not permission to delete the only remaining copy.
+    const fresh = queue;
 
     // Don't double-start if backgroundUpload is already running for the first
     // entry in the queue (e.g. this component unmounted and remounted).
@@ -598,27 +561,16 @@ function PendingVideoUploadRecoverer() {
     (async () => {
       for (const pending of fresh) {
         try {
-          const gameRes = await fetch(`/api/games/${pending.gameId}`);
-          if (!gameRes.ok) {
-            removePendingEntry(pending.gameId);
-            deleteSession(pending.sessionId).catch(() => {});
-            continue;
-          }
-          const game = await gameRes.json();
-          if (game.videoObjectPath) {
+          const recording = await preparePendingRecording(pending);
+          if (recording.kind === "attached") {
             // Already uploaded (possibly by the original in-memory upload).
             removePendingEntry(pending.gameId);
             deleteSession(pending.sessionId).catch(() => {});
             continue;
           }
 
-          const chunks = await getOrderedChunks(pending.sessionId);
-          if (chunks.length === 0) {
-            removePendingEntry(pending.gameId);
-            continue;
-          }
-
-          const blob = new Blob(chunks, { type: pending.mimeType || "video/webm" });
+          if (recording.kind !== "ready") continue;
+          const blob = recording.blob;
           const { gameId, opponent, sessionId } = pending;
 
           // Await so the next game in the queue only starts after this one

@@ -6,12 +6,14 @@ description: How IndexedDB session lifetime and localStorage markers keep game f
 # Background upload resilience
 
 ## The rule
-The IndexedDB recording session must NOT be deleted before the background upload completes. Only delete it inside `onVideoReady` after the video is confirmed attached to the game in the database.
+The IndexedDB recording and durable recovery marker must survive until the server confirms the correct game's video attachment. Failed lookups (including 401, 403, 404, and 5xx), temporarily missing chunks, age limits, and legacy-marker reads must never automatically erase the only remaining footage.
 
 ## Why
-The previous pattern deleted the IDB session immediately on navigate-to-dashboard, before upload. If the upload failed (network error) the raw chunks were gone and there was no way to retry. A parent would lose footage of their kid's big game permanently.
+**Why:** Stats save before the video upload finishes. Real phone uploads can complete much later through retries; deleting local footage during navigation, transient sign-in failures, or arbitrary recovery expiry can turn a recoverable delay into permanent loss.
 
 ## How to apply
+
+**How to apply:** Treat recovery reads as non-destructive and clean up only the game whose attachment is confirmed. Before declaring film lost or recovered, verify the server's actual media state. An issued upload URL or empty storage placeholder does not prove that the video arrived.
 In `record.tsx` background-upload path:
 1. Capture `recordingSessionIdRef.current` into `capturedSessionId` BEFORE clearing it.
 2. Write `stec:pending-video-upload` to localStorage: `{ gameId, opponent, sessionId, mimeType, savedAt }`.
