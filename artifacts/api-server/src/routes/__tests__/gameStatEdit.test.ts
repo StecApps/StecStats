@@ -90,8 +90,16 @@ const { COACH_A, currentUser, store } = vi.hoisted(() => {
     events: [] as any[],
     resetStats: () => {
       store.stats = initialStats();
+      store.events = [];
+      store.players = [{ id: 20, ownerId: 1, name: "Jordan", photoObjectPath: null, photoUpdatedAt: null }];
       store.games[0].result = "W";
       Object.assign(store.games[0], {
+        videoObjectPath: null,
+        videoOffsetMs: null,
+        lowlightObjectPath: null,
+        lowlightStatus: "idle",
+        lowlightRunToken: null,
+        lowlightLeaseExpiresAt: null,
         highlightObjectPath: null,
         highlightClipManifest: null,
         highlightPlaybackVersion: null,
@@ -160,6 +168,10 @@ vi.mock("../../lib/videoDuration", () => ({
   scheduleVideoDurationProbe: vi.fn(),
 }));
 
+vi.mock("../../lib/gameFilmRetention", () => ({
+  retainGameMasterFilm: vi.fn().mockResolvedValue(undefined),
+}));
+
 vi.mock("../../lib/highlightGenerator", () => ({
   PROXY_VERSION: 1,
   ensureGameProxyInBackground: vi.fn(),
@@ -190,13 +202,18 @@ vi.mock("@workspace/db", () => {
     let pendingStatsDelete = false;
 
     return {
-      select: vi.fn().mockReturnValue({
-        from: vi.fn().mockReturnValue({
-          where: vi.fn().mockReturnValue({
-            for: vi.fn().mockImplementation(async () => [store.games[0]]),
+      select: vi.fn().mockImplementation(() => ({
+        from: vi.fn().mockImplementation((table: string) => ({
+          where: vi.fn().mockImplementation(() => {
+            const rows = table === GAMES_T ? [{ ...store.games[0] }]
+              : table === PGS_T ? store.stats.filter(s => s.gameId === 10).map(s => ({ ...s }))
+              : store.events.filter(e => e.gameId === 10).map(e => ({ ...e }));
+            return Object.assign(Promise.resolve(rows), {
+              for: vi.fn().mockResolvedValue(rows),
+            });
           }),
-        }),
-      }),
+        })),
+      })),
       update: vi.fn().mockImplementation((table: string) => ({
         set: vi.fn().mockImplementation((vals: any) => ({
           where: vi.fn().mockImplementation(() => {
@@ -216,6 +233,13 @@ vi.mock("@workspace/db", () => {
           // Flag it; the subsequent insert will tell us which gameId to remove.
           if (table === PGS_T)    pendingStatsDelete = true;
           if (table === EVENTS_T) store.events.length = 0;
+          if (table === GAMES_T && store.targetDeleteGameId != null) {
+            const id = store.targetDeleteGameId;
+            store.games = store.games.filter(g => g.id !== id);
+            store.stats = store.stats.filter(s => s.gameId !== id);
+            store.events = store.events.filter(e => e.gameId !== id);
+            store.targetDeleteGameId = null;
+          }
           return Promise.resolve(undefined);
         }),
       })),
@@ -489,7 +513,7 @@ describe("PATCH /api/games/:gameId — made ≤ attempted invariant", () => {
 // ---------------------------------------------------------------------------
 
 describe("PATCH /api/games/:gameId — career stat round-trip", () => {
-  it("fences and clears combined and segmented Highlight derivatives on every stat/event replacement", async () => {
+  it("fences and clears combined and segmented Highlight derivatives on a real stat change", async () => {
     Object.assign(store.games[0], {
       highlightObjectPath: "/objects/uploads/1/old-highlight.mp4",
       highlightClipManifest: [{
@@ -516,6 +540,81 @@ describe("PATCH /api/games/:gameId — career stat round-trip", () => {
       highlightLeaseExpiresAt: null,
     });
   });
+
+  it.each(["ready", "queued", "processing"])("preserves both reels and worker leases on an unchanged save (%s)", async (status) => {
+    Object.assign(store.games[0], {
+      highlightStatus: status,
+      highlightObjectPath: "/objects/uploads/1/saved-highlight.mp4",
+      highlightClipManifest: [{ index: 0, durationMs: 1000, objectPath: "/objects/uploads/1/highlight_clips/10/saved/clip_0.mp4" }],
+      highlightPlaybackVersion: 2,
+      highlightRunToken: "highlight-worker",
+      highlightLeaseExpiresAt: new Date("2030-01-01"),
+      lowlightStatus: status,
+      lowlightObjectPath: "/objects/uploads/1/saved-lowlight.mp4",
+      lowlightRunToken: "lowlight-worker",
+      lowlightLeaseExpiresAt: new Date("2030-01-01"),
+    });
+    const saved = structuredClone(store.games[0]);
+    const res = await patchGame(10, buildPatchBody());
+    expect(res.status).toBe(200);
+    for (const key of [
+      "highlightStatus", "highlightObjectPath", "highlightClipManifest",
+      "highlightPlaybackVersion", "highlightRunToken", "highlightLeaseExpiresAt",
+      "lowlightStatus", "lowlightObjectPath", "lowlightRunToken", "lowlightLeaseExpiresAt",
+    ]) expect(store.games[0][key]).toEqual(saved[key]);
+    const body = await res.json() as any;
+    expect(body.highlightStatus).toBe(status);
+    expect(body.lowlightStatus).toBe(status);
+  });
+
+  it("keeps reels when only game details change and video fields are omitted", async () => {
+    Object.assign(store.games[0], {
+      videoObjectPath: "/objects/uploads/1/master.mp4",
+      videoOffsetMs: 1000,
+      highlightStatus: "ready",
+      highlightObjectPath: "/objects/uploads/1/highlight.mp4",
+      lowlightStatus: "ready",
+      lowlightObjectPath: "/objects/uploads/1/lowlight.mp4",
+    });
+    const { videoObjectPath: _path, videoOffsetMs: _offset, ...body } = buildPatchBody();
+    const res = await patchGame(10, { ...body, opponent: "Corrected name", teamScore: 81 });
+    expect(res.status).toBe(200);
+    expect(store.games[0]).toMatchObject({
+      videoObjectPath: "/objects/uploads/1/master.mp4", videoOffsetMs: 1000,
+      highlightStatus: "ready", lowlightStatus: "ready",
+    });
+  });
+
+  it.each(["event time", "event delta", "event player", "event field", "offset", "remove event", "remove video"])(
+    "resets both reels when changing %s",
+    async (change) => {
+      const event = { playerId: 20, statField: "twoMade", delta: 1, videoTimestampMs: 5000 };
+      store.events = [{ ...event, gameId: 10, id: 7 }];
+      Object.assign(store.games[0], {
+        videoObjectPath: "/objects/uploads/1/master.mp4", videoOffsetMs: 0,
+        highlightStatus: "ready", highlightObjectPath: "/objects/uploads/1/highlight.mp4",
+        lowlightStatus: "ready", lowlightObjectPath: "/objects/uploads/1/lowlight.mp4",
+      });
+      const body = { ...buildPatchBody(), videoObjectPath: store.games[0].videoObjectPath, videoOffsetMs: 0, events: [{ ...event }] };
+      if (change === "event time") body.events[0].videoTimestampMs++;
+      if (change === "event delta") body.events[0].delta = -1;
+      if (change === "event player") {
+        store.players.push({ id: 21, ownerId: 1, name: "Other player" });
+        body.events[0].playerId = 21;
+      }
+      if (change === "event field") body.events[0].statField = "threeMade";
+      if (change === "offset") body.videoOffsetMs = 2000;
+      if (change === "remove event") body.events = [];
+      if (change === "remove video") body.videoObjectPath = null;
+      const res = await patchGame(10, body);
+      expect(res.status).toBe(200);
+      expect(store.games[0]).toMatchObject({
+        highlightStatus: "idle", highlightObjectPath: null,
+        lowlightStatus: "idle", lowlightObjectPath: null,
+        highlightRunToken: null, lowlightRunToken: null,
+      });
+    },
+  );
 
   it("PATCH response points field reflects twoMade*2 + threeMade*3 + ftMade*1", async () => {
     // 4 FT + 2 twos + 2 threes = 4 + 4 + 6 = 14 pts

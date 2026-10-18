@@ -40,6 +40,7 @@ import { getEntitlementsForUser, getEntitlements, isPro } from "../lib/entitleme
 import { registerFilmRoutes } from "./film";
 import { scheduleVideoDurationProbe } from "../lib/videoDuration";
 import { retainGameMasterFilm } from "../lib/gameFilmRetention";
+import { reelInputsChanged } from "../lib/reelInputs";
 import {
   buildContinuous720pEncodeArgs,
   buildContinuousConcatArgs,
@@ -932,7 +933,9 @@ router.patch("/games/:gameId", requireAuth, async (req, res) => {
     }
   }
 
-  const videoObjectPath = body.videoObjectPath
+  const videoObjectPath = body.videoObjectPath === undefined
+    ? existing.videoObjectPath
+    : body.videoObjectPath
     ? objectStorageService.normalizeObjectEntityPath(body.videoObjectPath)
     : null;
 
@@ -950,26 +953,43 @@ router.patch("/games/:gameId", requireAuth, async (req, res) => {
     }
   }
 
-  // PATCH replaces the complete stats/events collection, and videoOffsetMs can
-  // remap every moment. Fence workers before committing so an old run cannot
-  // republish derivatives generated from the previous timeline.
-  cancelHighlightGeneration(gameId);
   let capturedHighlight: Awaited<ReturnType<typeof captureAndInvalidateHighlight>> = null;
   await db.transaction(async (tx) => {
-    capturedHighlight = await captureAndInvalidateHighlight(tx, gameId, ownerId);
+    // Serialize saves against reel publication and other saves. Compare under
+    // the same lock used by publication/invalidation, not a stale GET snapshot.
+    const [current] = await tx.select().from(gamesTable)
+      .where(and(eq(gamesTable.id, gameId), eq(gamesTable.ownerId, ownerId)))
+      .for("update");
+    if (!current) throw new Error("Game disappeared during save");
+    const currentStats = await tx.select().from(playerGameStatsTable)
+      .where(eq(playerGameStatsTable.gameId, gameId));
+    const currentEvents = await tx.select().from(gameEventsTable)
+      .where(eq(gameEventsTable.gameId, gameId));
+    const videoOffsetMs = body.videoOffsetMs === undefined
+      ? current.videoOffsetMs : body.videoOffsetMs;
+    const savedVideoObjectPath = body.videoObjectPath === undefined
+      ? current.videoObjectPath : videoObjectPath;
+    const invalidateReels = reelInputsChanged(
+      { ...current, stats: currentStats, events: currentEvents },
+      { videoObjectPath: savedVideoObjectPath, videoOffsetMs, stats: body.stats, events: body.events },
+    );
+    if (invalidateReels) {
+      cancelHighlightGeneration(gameId);
+      capturedHighlight = await captureAndInvalidateHighlight(tx, gameId, ownerId);
+    }
     // Record masters before changing active linkage. This is deliberately
     // before the UPDATE so a transaction rollback cannot expose an untracked
     // outgoing master to generic cleanup.
-    if (existing.videoObjectPath && videoObjectPath !== existing.videoObjectPath) {
+    if (current.videoObjectPath && savedVideoObjectPath !== current.videoObjectPath) {
       await retainGameMasterFilm(
         tx,
         ownerId,
         gameId,
-        objectStorageService.normalizeObjectEntityPath(existing.videoObjectPath),
+        objectStorageService.normalizeObjectEntityPath(current.videoObjectPath),
       );
     }
-    if (videoObjectPath && videoObjectPath !== existing.videoObjectPath) {
-      await retainGameMasterFilm(tx, ownerId, gameId, videoObjectPath);
+    if (savedVideoObjectPath && savedVideoObjectPath !== current.videoObjectPath) {
+      await retainGameMasterFilm(tx, ownerId, gameId, savedVideoObjectPath);
     }
 
     await tx
@@ -981,19 +1001,21 @@ router.patch("/games/:gameId", requireAuth, async (req, res) => {
         result: body.result,
         teamScore: body.teamScore,
         opponentScore: body.opponentScore,
-        videoObjectPath,
-        videoOffsetMs: body.videoOffsetMs ?? null,
-        lowlightObjectPath: null,
-        lowlightStatus: "idle",
-        lowlightError: null,
-        lowlightStartedAt: null,
-        lowlightProgressStage: null,
-        lowlightProgressCompleted: null,
-        lowlightProgressTotal: null,
-        lowlightGeneratorVersion: null,
-        lowlightRunToken: null,
-        lowlightLeaseExpiresAt: null,
-        ...(videoObjectPath !== existing.videoObjectPath ? { videoDurationMs: null } : {}),
+        videoObjectPath: savedVideoObjectPath,
+        videoOffsetMs,
+        ...(invalidateReels ? {
+          lowlightObjectPath: null,
+          lowlightStatus: "idle",
+          lowlightError: null,
+          lowlightStartedAt: null,
+          lowlightProgressStage: null,
+          lowlightProgressCompleted: null,
+          lowlightProgressTotal: null,
+          lowlightGeneratorVersion: null,
+          lowlightRunToken: null,
+          lowlightLeaseExpiresAt: null,
+        } : {}),
+        ...(savedVideoObjectPath !== current.videoObjectPath ? { videoDurationMs: null } : {}),
       })
       .where(and(eq(gamesTable.id, gameId), eq(gamesTable.ownerId, ownerId)));
 
