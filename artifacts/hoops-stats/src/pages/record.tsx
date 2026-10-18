@@ -4486,7 +4486,7 @@ export default function RecordGame() {
 
       {isRecording && (
         <div className="fixed inset-0 z-[9999] flex flex-col tablet-landscape:flex-row bg-black">
-          <div ref={previewContainerRef} className="relative flex-[5] tablet-landscape:flex-1 min-h-0 tablet-landscape:min-w-0 bg-black" style={{ touchAction: "none" }} onPointerUp={handlePreviewTap}>
+          <div ref={previewContainerRef} className="relative flex-[4] tablet-landscape:flex-1 min-h-0 tablet-landscape:min-w-0 bg-black" style={{ touchAction: "none" }} onPointerUp={handlePreviewTap}>
             <video
               ref={livePreviewRef}
               muted
@@ -4520,8 +4520,9 @@ export default function RecordGame() {
               </div>
             )}
 
+            <div className="absolute top-0 left-0 right-0 z-20 flex flex-col gap-2 pointer-events-none" style={{ paddingTop: "max(0.75rem, env(safe-area-inset-top))", paddingLeft: "max(0.75rem, env(safe-area-inset-left))", paddingRight: "max(0.75rem, env(safe-area-inset-right))" }}>
             {showRotateTip && (
-              <div className="absolute inset-x-3 top-3 z-10 flex items-center justify-between gap-3 rounded-lg bg-black/70 px-3 py-2 text-white backdrop-blur-sm tablet-landscape:hidden">
+              <div className="pointer-events-auto flex items-center justify-between gap-3 rounded-lg bg-black/70 px-3 py-2 text-white backdrop-blur-sm tablet-landscape:hidden">
                 <span className="text-xs font-medium">
                   {canvasRef.current && canvasRef.current.width < canvasRef.current.height
                     ? "Heads up: this clip started in portrait, so it's locked to a portrait frame — rotating now won't make it fill the screen. Stop and restart in landscape if you want a full-screen video."
@@ -4538,8 +4539,8 @@ export default function RecordGame() {
               </div>
             )}
 
-            <div className="absolute top-0 left-0 right-0 flex items-start justify-between gap-2 p-3">
-              <div className="flex flex-col gap-2">
+            <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2 [&_button]:pointer-events-auto">
+              <div className="flex flex-col gap-2 min-w-0">
                 <span className="flex items-center gap-2 text-sm font-semibold text-white bg-black/50 rounded-full px-3 py-1 backdrop-blur-sm">
                   <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse shrink-0" />
                   {formatMs(elapsedMs)}
@@ -4548,12 +4549,12 @@ export default function RecordGame() {
                   )}
                 </span>
                 {isLive && liveCode && (
-                  <div className="flex flex-col gap-1 rounded-lg bg-black/50 px-3 py-2 backdrop-blur-sm text-white max-w-[70vw]">
+                  <div className="flex flex-col gap-1 rounded-lg bg-black/50 px-3 py-2 backdrop-blur-sm text-white pointer-events-auto max-w-full">
                     <span className="flex items-center gap-2 text-xs font-semibold">
                       <Radio className="w-3 h-3" /> LIVE
                       <span className="flex items-center gap-1 text-white/70"><Users className="w-3 h-3" /> {viewerCount}</span>
                     </span>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <span className="text-xs font-mono bg-white/10 rounded px-2 py-0.5">{liveCode}</span>
                       <Button variant="ghost" size="sm" className="h-6 px-2 text-white hover:bg-white/20" onClick={shareWatchLink}>
                         <Share2 className="w-3 h-3 mr-1" /> Invite
@@ -4567,9 +4568,37 @@ export default function RecordGame() {
                     )}
                   </div>
                 )}
+            {/* Quick stats overlay — compact per-player totals visible during recording */}
+            {showQuickStats && selectedPlayerIds.length > 0 && (
+              <div className="pointer-events-auto bg-black/80 backdrop-blur-sm rounded-xl p-2.5 text-white w-full max-w-[220px] max-h-28 overflow-y-auto">
+                <div className="flex items-center justify-between mb-1.5">
+                  <p className="text-[9px] font-bold uppercase tracking-widest text-white/50">Live Stats</p>
+                  <button
+                    type="button"
+                    onClick={() => setShowQuickStats(false)}
+                    className="text-white/40 hover:text-white/80 text-xs leading-none ml-2"
+                    aria-label="Close stats"
+                  >✕</button>
+                </div>
+                {selectedPlayerIds.map(pid => {
+                  const player = players?.find(p => p.id === pid);
+                  const s = stats[pid];
+                  if (!player || !s) return null;
+                  const pts = s.ftMade + 2 * s.twoMade + 3 * s.threeMade;
+                  return (
+                    <div key={pid} className="flex items-center gap-2 py-1 border-b border-white/10 last:border-0">
+                      <span className="text-xs font-semibold flex-1 truncate">{player.name}</span>
+                      <span className="text-primary font-bold text-sm tabular-nums">{pts}<span className="text-[10px] font-normal text-white/40">p</span></span>
+                      <span className="text-[10px] text-white/55 tabular-nums">{s.rebounds}r {s.assists}a {s.steals}s</span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
               </div>
 
-              <div className="flex flex-col items-end gap-2">
+              <div className="flex flex-col items-end gap-2 shrink-0">
                   {canSwitchCamera && canCycleLens && (
                     <Button variant="secondary" size="sm" className="bg-black/50 text-white hover:bg-black/70 backdrop-blur-sm border-0" onClick={cycleLens}>
                       <Aperture className="w-4 h-4 mr-1" />
@@ -4612,6 +4641,7 @@ export default function RecordGame() {
                   </div>
                 </div>
             </div>
+            </div>
 
             {/* Audience-view PIP: shows the outgoing stream with object-contain
                 (the same framing viewers see) so the broadcaster knows exactly
@@ -4649,35 +4679,7 @@ export default function RecordGame() {
               </button>
             )}
 
-            {/* Quick stats overlay — compact per-player totals visible during recording */}
-            {showQuickStats && selectedPlayerIds.length > 0 && (
-              <div className="absolute top-3 left-3 z-20 bg-black/80 backdrop-blur-sm rounded-xl p-2.5 text-white min-w-[170px] max-w-[220px]">
-                <div className="flex items-center justify-between mb-1.5">
-                  <p className="text-[9px] font-bold uppercase tracking-widest text-white/50">Live Stats</p>
-                  <button
-                    type="button"
-                    onClick={() => setShowQuickStats(false)}
-                    className="text-white/40 hover:text-white/80 text-xs leading-none ml-2"
-                    aria-label="Close stats"
-                  >✕</button>
-                </div>
-                {selectedPlayerIds.map(pid => {
-                  const player = players?.find(p => p.id === pid);
-                  const s = stats[pid];
-                  if (!player || !s) return null;
-                  const pts = s.ftMade + 2 * s.twoMade + 3 * s.threeMade;
-                  return (
-                    <div key={pid} className="flex items-center gap-2 py-1 border-b border-white/10 last:border-0">
-                      <span className="text-xs font-semibold flex-1 truncate">{player.name}</span>
-                      <span className="text-primary font-bold text-sm tabular-nums">{pts}<span className="text-[10px] font-normal text-white/40">p</span></span>
-                      <span className="text-[10px] text-white/55 tabular-nums">{s.rebounds}r {s.assists}a {s.steals}s</span>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-
-            <div className="absolute bottom-0 left-0 right-0 flex flex-wrap items-center justify-center gap-2 p-3">
+            <div className="absolute bottom-0 left-0 right-0 flex flex-wrap items-center justify-center gap-2 p-3" style={{ paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))", paddingLeft: "max(0.75rem, env(safe-area-inset-left))", paddingRight: "max(0.75rem, env(safe-area-inset-right))" }}>
               {isRecordingPaused ? (
                 <Button
                   variant="secondary"
@@ -4768,7 +4770,7 @@ export default function RecordGame() {
             </div>
           </div>
 
-          <div className="flex-[2] md:flex-1 min-h-0 tablet-landscape:min-w-0 tablet-landscape:w-[35%] tablet-landscape:flex-none tablet-landscape-lg:w-[300px] overflow-y-auto bg-background p-3 space-y-4 tablet-landscape-lg:p-2.5 tablet-landscape-lg:space-y-3">
+          <div style={{ paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))", paddingRight: "max(0.75rem, env(safe-area-inset-right))" }} className="flex-[3] md:flex-1 min-h-0 overscroll-contain tablet-landscape:min-w-0 tablet-landscape:w-[35%] tablet-landscape:flex-none tablet-landscape-lg:w-[300px] overflow-y-auto bg-background p-3 space-y-4 tablet-landscape-lg:p-2.5 tablet-landscape-lg:space-y-3">
             {liveScoreboardHud}
             {cameraError && <p className="text-sm text-destructive">{cameraError}</p>}
 
@@ -4893,7 +4895,7 @@ function StatCounter({ label, made, attempt, onMake, onMiss, onUndoMake, onUndoM
         <div className="grid grid-cols-2 divide-x divide-border border-t bg-muted/40">
           <Button
             variant="ghost"
-            className="rounded-none h-7 tablet-landscape-lg:h-6 min-w-0 text-[10px] font-semibold text-muted-foreground hover:text-green-400 hover:bg-green-950/40 disabled:opacity-30 disabled:pointer-events-none px-1"
+            className="rounded-none h-11 tablet-landscape-lg:h-6 min-w-0 text-[10px] font-semibold text-muted-foreground hover:text-green-400 hover:bg-green-950/40 disabled:opacity-30 disabled:pointer-events-none px-1"
             onClick={onUndoMake}
             disabled={made <= 0}
             title="Undo last make"
@@ -4902,7 +4904,7 @@ function StatCounter({ label, made, attempt, onMake, onMiss, onUndoMake, onUndoM
           </Button>
           <Button
             variant="ghost"
-            className="rounded-none h-7 tablet-landscape-lg:h-6 min-w-0 text-[10px] font-semibold text-muted-foreground hover:text-red-400 hover:bg-red-950/40 disabled:opacity-30 disabled:pointer-events-none px-1"
+            className="rounded-none h-11 tablet-landscape-lg:h-6 min-w-0 text-[10px] font-semibold text-muted-foreground hover:text-red-400 hover:bg-red-950/40 disabled:opacity-30 disabled:pointer-events-none px-1"
             onClick={onUndoMiss}
             disabled={misses <= 0}
             title="Undo last miss"
