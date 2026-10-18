@@ -3643,7 +3643,7 @@ export default function RecordGame() {
   );
 
   return (
-    <div className="flex flex-col space-y-6 pb-40 md:pb-24">
+    <div className="record-setup-page flex flex-col space-y-6 pb-40 md:pb-24">
       {sidelineMode && isRecording && (
         <SidelineMode
           players={(players ?? []).filter(p => selectedPlayerIds.includes(p.id))}
@@ -3707,19 +3707,19 @@ export default function RecordGame() {
       )}
 
       <Card className="border-border/60 bg-card/40">
-        <CardContent className="p-6 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+        <CardContent className="record-setup-fields p-6 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
           <div className="space-y-2">
             <Label>Team / Season</Label>
             <div className="flex gap-2">
               <Select value={teamId} onValueChange={setTeamId}>
                 <SelectTrigger className="flex-1"><SelectValue placeholder="Select team" /></SelectTrigger>
-                <SelectContent>
+                <SelectContent className="record-team-options max-h-[var(--radix-select-content-available-height)]">
                   {teams?.map(t => <SelectItem key={t.id} value={t.id.toString()}>{t.name}</SelectItem>)}
                 </SelectContent>
               </Select>
               <Dialog open={isAddTeamOpen} onOpenChange={setIsAddTeamOpen}>
-                <DialogTrigger asChild><Button variant="outline" size="icon"><Plus className="w-4 h-4" /></Button></DialogTrigger>
-                <DialogContent>
+                <DialogTrigger asChild><Button variant="outline" size="icon" aria-label="Add team or season"><Plus className="w-4 h-4" /></Button></DialogTrigger>
+                <DialogContent className="record-setup-dialog">
                   <DialogHeader><DialogTitle>New Team/Season</DialogTitle></DialogHeader>
                   <div className="space-y-4 py-2">
                     <Input value={newTeamName} onChange={e => setNewTeamName(e.target.value)} placeholder="e.g. 2024 Summer League" />
@@ -3763,7 +3763,7 @@ export default function RecordGame() {
                   {date ? format(date, "PPP") : <span>Pick a date</span>}
                 </Button>
               </PopoverTrigger>
-              <PopoverContent className="w-auto p-0">
+              <PopoverContent className="w-auto p-0 max-h-[calc(100dvh-1rem)] overflow-y-auto">
                 <Calendar mode="single" selected={date} onSelect={(d) => d && setDate(d)} initialFocus />
               </PopoverContent>
             </Popover>
@@ -3784,8 +3784,8 @@ export default function RecordGame() {
         <div className="flex items-center justify-between">
           <h2 className="flex items-center gap-3 text-2xl font-display font-bold uppercase text-foreground"><span className="w-1.5 h-6 rounded-full bg-primary shadow-[0_0_12px_hsl(var(--primary)/0.6)]" />Choose players</h2>
           <Dialog open={isAddPlayerOpen} onOpenChange={setIsAddPlayerOpen}>
-            <DialogTrigger asChild><Button variant="outline" size="sm" className="h-8"><UserPlus className="w-4 h-4 mr-2"/> New Player</Button></DialogTrigger>
-            <DialogContent>
+            <DialogTrigger asChild><Button variant="outline" size="sm" className="record-add-player h-8"><UserPlus className="w-4 h-4 mr-2"/> New Player</Button></DialogTrigger>
+            <DialogContent className="record-setup-dialog">
               <DialogHeader><DialogTitle>New Player</DialogTitle></DialogHeader>
               <Input value={newPlayerName} onChange={e => setNewPlayerName(e.target.value)} placeholder="Player Name" />
               <DialogFooter><Button onClick={handleCreatePlayer}>Add</Button></DialogFooter>
@@ -3793,7 +3793,7 @@ export default function RecordGame() {
           </Dialog>
         </div>
         <p className="text-sm text-muted-foreground">Select the players you will score before starting the camera.</p>
-        {rosterChips}
+        <div className="record-setup-roster">{rosterChips}</div>
       </div>
 
       <Card className="border-border/60 bg-card/40">
@@ -4463,7 +4463,7 @@ export default function RecordGame() {
         {statTrackerCards}
       </div>
 
-      <div className="fixed left-0 right-0 p-4 bg-background/95 backdrop-blur-md border-t z-40 shadow-[0_-10px_40px_rgba(0,0,0,0.1)] bottom-[calc(4rem+env(safe-area-inset-bottom))] md:bottom-0">
+      <div className="record-save-bar fixed left-0 right-0 p-4 bg-background/95 backdrop-blur-md border-t z-40 shadow-[0_-10px_40px_rgba(0,0,0,0.1)] bottom-[calc(4rem+env(safe-area-inset-bottom))] md:bottom-0">
         <div className="container max-w-screen-2xl mx-auto flex justify-between items-center gap-3">
           <div className="font-display font-bold text-2xl uppercase shrink-0">
             <span className="text-primary">{teamScore}</span>

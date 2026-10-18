@@ -29,6 +29,91 @@
  */
 @custom-variant tablet-landscape-lg (@media (orientation: landscape) and (pointer: coarse) and (min-width: 1000px));
 
+/* Short touch viewports need a setup form, not the desktop-sized chrome.
+ * Scope this to game setup; the full-screen recording overlay keeps its own
+ * camera/scoring layout, and full-height tablets/desktops remain unchanged. */
+@media (orientation: landscape) and (max-height: 600px) and (pointer: coarse) {
+  .record-layout > header {
+    position: static;
+  }
+
+  .record-layout > header > div {
+    padding-left: max(0.75rem, env(safe-area-inset-left));
+    padding-right: max(0.75rem, env(safe-area-inset-right));
+  }
+
+  .record-layout > main {
+    padding-top: 0.75rem;
+    padding-left: max(0.75rem, env(safe-area-inset-left));
+    padding-right: max(0.75rem, env(safe-area-inset-right));
+  }
+
+  .record-setup-page {
+    gap: 1rem;
+    padding-bottom: calc(5rem + env(safe-area-inset-bottom));
+  }
+
+  .record-setup-page > * {
+    margin-block: 0;
+  }
+
+  .record-setup-page > div > h1 {
+    font-size: 1.75rem;
+    line-height: 1.15;
+  }
+
+  .record-setup-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.75rem 1rem;
+    padding: 0.75rem;
+  }
+
+  .record-setup-fields > div {
+    min-width: 0;
+  }
+
+  .record-setup-fields input,
+  .record-setup-fields button,
+  .record-setup-roster button,
+  .record-add-player,
+  .record-team-options [role="option"],
+  .record-setup-dialog input,
+  .record-setup-dialog button {
+    min-height: 44px;
+  }
+
+  .record-setup-fields input,
+  .record-setup-dialog input {
+    font-size: 16px;
+  }
+
+  .record-setup-fields button[role="combobox"] {
+    min-width: 0;
+  }
+
+  .record-setup-dialog {
+    top: max(0.5rem, env(safe-area-inset-top));
+    translate: -50% 0;
+    max-height: calc(100dvh - max(0.5rem, env(safe-area-inset-top)) - max(0.5rem, env(safe-area-inset-bottom)));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 1rem;
+    gap: 0.75rem;
+  }
+
+  .record-save-bar {
+    position: static;
+    padding: 0.75rem;
+    box-shadow: none;
+  }
+
+  .record-save-bar button {
+    min-height: 44px;
+    height: auto;
+    padding-block: 0.5rem;
+  }
+}
+
 @theme inline {
   --color-background: hsl(var(--background));
   --color-foreground: hsl(var(--foreground));

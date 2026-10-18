@@ -75,7 +75,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
   const mobileNavItems = navItems.filter(item => item.href !== "/pricing");
 
   return (
-    <div className="min-h-[100dvh] flex flex-col w-full">
+    <div className={cn("min-h-[100dvh] flex flex-col w-full", location.startsWith("/record") && "record-layout")}>
       <header className="sticky top-0 z-50 w-full border-b border-border/40 bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60">
         <div className="container mx-auto flex h-14 max-w-screen-2xl items-center px-4 md:min-h-24 md:h-auto md:py-3 xl:h-24 xl:px-8 xl:py-0">
           {/* Desktop nav */}
