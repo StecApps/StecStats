@@ -5,6 +5,13 @@ description: How IndexedDB session lifetime and localStorage markers keep game f
 
 # Background upload resilience
 
+## Post-game expectation
+The user wants highlights and lowlights to start automatically after the game's video finishes uploading, with an explanation immediately after saving the game that uploading can wait for internet.
+
+**Why:** The user wants to finish the game without separately starting both reels later.
+
+**How to apply:** Say “upload,” not device “download.” Explain that phone-browser transfers require StecStats to remain open or be reopened; do not promise uploads while the browser is suspended. Reels require matching tagged plays, and completed reels must survive upload retries.
+
 ## The rule
 The IndexedDB recording and durable recovery marker must survive until the server confirms the correct game's video attachment. Failed lookups (including 401, 403, 404, and 5xx), temporarily missing chunks, age limits, and legacy-marker reads must never automatically erase the only remaining footage.
 

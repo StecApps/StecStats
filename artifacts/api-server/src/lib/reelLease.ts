@@ -85,8 +85,9 @@ export async function launchReelJob(
   extra: Record<string, unknown>,
   musicTrackPath: string | undefined,
   runner: ReelJobRunner,
+  onlyIdle = false,
 ): Promise<ReelLease | null> {
-  const lease = await claimReelLease(gameId, kind, extra);
+  const lease = await claimReelLease(gameId, kind, extra, undefined, db, onlyIdle);
   if (lease) {
     runClaimedReelJob(gameId, kind, lease.token, musicTrackPath, runner);
   }
@@ -144,6 +145,7 @@ export async function claimReelLease(
   extra: Record<string, unknown> = {},
   now?: Date,
   database: ReelLeaseDb = db,
+  onlyIdle = false,
 ): Promise<ReelLease | null> {
   const token = randomUUID();
   const startedAtValue = now ?? sql<Date>`NOW()`;
@@ -180,6 +182,9 @@ export async function claimReelLease(
     .where(
       and(
         eq(gamesTable.id, gameId),
+        // Automatic post-upload launches may only claim idle reels. Never
+        // replace ready output, restart a failed job, or interrupt another run.
+        onlyIdle ? eq(c.status, "idle") : undefined,
         or(
           and(
             sql`${c.status} IS DISTINCT FROM 'queued'`,

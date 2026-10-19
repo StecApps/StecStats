@@ -77,7 +77,7 @@ vi.mock("@workspace/db", () => ({
 vi.mock("drizzle-orm", () => ({
   eq: (field: string, value: unknown): Predicate => ({ op: "eq", field, value }),
   lt: (field: string, value: unknown): Predicate => ({ op: "lt", field, value }),
-  and: (...children: Predicate[]): Predicate => ({ op: "and", children }),
+  and: (...children: (Predicate | undefined)[]): Predicate => ({ op: "and", children: children.filter((p): p is Predicate => p !== undefined) }),
   or: (...children: Predicate[]): Predicate => ({ op: "or", children }),
   isNull: (field: string): Predicate => ({ op: "isNull", field }),
   sql: (strings: TemplateStringsArray, field?: string): Predicate =>
@@ -117,6 +117,24 @@ beforeEach(() => {
 });
 
 describe("database-owned reel leases", () => {
+  it.each(["highlight", "lowlight"] as const)(
+    "automatic %s claims preserve every non-idle state, including ready output",
+    async (kind) => {
+      const now = new Date("2026-10-18T12:00:00Z");
+      for (const status of ["ready", "failed", "queued", "processing"]) {
+        row.value = { id: 42, [`${kind}Status`]: status, [`${kind}RunToken`]: null };
+        expect(await claimReelLease(42, kind, {}, now, undefined, true)).toBeNull();
+        expect(row.value[`${kind}Status`]).toBe(status);
+      }
+      row.value = { id: 42, [`${kind}Status`]: "idle" };
+      const [first, replay] = await Promise.all([
+        claimReelLease(42, kind, {}, now, undefined, true),
+        claimReelLease(42, kind, {}, now, undefined, true),
+      ]);
+      expect(first).not.toBeNull();
+      expect(replay).toBeNull();
+    },
+  );
   it.each(["highlight", "lowlight"] as const)(
     "allows only one autoscaled instance to claim a %s run",
     async (kind) => {

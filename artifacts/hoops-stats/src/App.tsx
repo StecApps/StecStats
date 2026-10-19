@@ -378,6 +378,13 @@ function VideoUploadBanner() {
 
   return (
     <div className="fixed bottom-20 md:bottom-4 right-4 z-50 bg-zinc-900 border border-zinc-700 rounded-xl p-3 shadow-2xl flex items-center gap-3 w-72">
+      {state.status === "waiting" && (
+        <div>
+          <p className="text-sm font-medium text-white">Waiting for internet</p>
+          <p className="text-xs text-zinc-400">Your video will upload when Wi-Fi or internet returns. Keep StecStats open, or reopen it to resume.</p>
+          <p className="text-xs text-zinc-400 mt-1">Highlights and lowlights start automatically after upload for tagged plays.</p>
+        </div>
+      )}
       {state.status === "uploading" && (
         <>
           <Loader2 className="w-4 h-4 animate-spin text-orange-500 flex-shrink-0" />
@@ -418,7 +425,7 @@ function VideoUploadBanner() {
           <CheckCircle2 className="w-4 h-4 text-green-500 flex-shrink-0" />
           <div>
             <p className="text-sm font-medium text-white">Video saved!</p>
-            <p className="text-xs text-zinc-400">Highlights are generating in the background</p>
+            <p className="text-xs text-zinc-400">Highlights and lowlights start automatically for tagged plays. You can close StecStats now.</p>
           </div>
         </>
       )}
@@ -436,7 +443,8 @@ function VideoUploadBanner() {
           <AlertCircle className="w-4 h-4 text-red-400 flex-shrink-0" />
           <div className="flex-1 min-w-0">
             <p className="text-sm font-medium text-white">Upload failed</p>
-            <p className="text-xs text-zinc-400 truncate">{state.error ?? "Check your connection and tap Retry"}</p>
+            <p className="text-xs text-zinc-400">{state.error ?? "Check your connection and tap Retry"}</p>
+            <p className="text-xs text-zinc-400 mt-1">Keep StecStats open. Upload retries when internet returns; reopen StecStats if you leave.</p>
           </div>
           {backgroundUpload.hasRetry() && (
             <button
@@ -540,7 +548,9 @@ function PendingVideoUploadRecoverer() {
   const startedRef = useRef(false);
 
   useEffect(() => {
+    const recover = () => {
     if (startedRef.current) return;
+    if (navigator.onLine === false) return;
 
     const queue = readPendingQueue();
     if (queue.length === 0) return;
@@ -551,8 +561,9 @@ function PendingVideoUploadRecoverer() {
     // Don't double-start if backgroundUpload is already running for the first
     // entry in the queue (e.g. this component unmounted and remounted).
     const current = backgroundUpload.getSnapshot();
-    const firstUploading = current && fresh.some(e => e.gameId === current.gameId);
-    if (firstUploading) return;
+    if (current && ["waiting", "uploading", "retrying", "attaching"].includes(current.status)) return;
+    // Respect an explicit cancellation until Retry is tapped or the app reopens.
+    if (current?.status === "failed" && current.error?.startsWith("Upload cancelled")) return;
 
     startedRef.current = true;
 
@@ -563,7 +574,18 @@ function PendingVideoUploadRecoverer() {
         try {
           const recording = await preparePendingRecording(pending);
           if (recording.kind === "attached") {
-            // Already uploaded (possibly by the original in-memory upload).
+            // Replay attachment so a response lost after linking the video (or
+            // a transient queueing failure) still starts its eligible reels.
+            const gameRes = await fetch(`/api/games/${pending.gameId}`);
+            if (!gameRes.ok) continue;
+            const game = await gameRes.json();
+            if (game.id !== pending.gameId || !game.videoObjectPath) continue;
+            const attached = await fetch(`/api/games/${pending.gameId}/video`, {
+              method: "PATCH",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ videoObjectPath: game.videoObjectPath }),
+            });
+            if (!attached.ok) continue;
             removePendingEntry(pending.gameId);
             deleteSession(pending.sessionId).catch(() => {});
             continue;
@@ -589,8 +611,7 @@ function PendingVideoUploadRecoverer() {
               if (!patchRes.ok) throw new Error("Failed to attach video to game");
               deleteSession(sessionId).catch(() => {});
               removePendingEntry(gameId);
-              fetch(`/api/games/${gameId}/highlight`, { method: "POST" }).catch(() => {});
-              fetch(`/api/games/${gameId}/lowlight`, { method: "POST" }).catch(() => {});
+              // The server queued eligible reels before confirming attachment.
             },
           );
         } catch {
@@ -600,6 +621,14 @@ function PendingVideoUploadRecoverer() {
       }
       startedRef.current = false;
     })();
+    };
+    recover();
+    window.addEventListener("online", recover);
+    window.addEventListener("focus", recover);
+    return () => {
+      window.removeEventListener("online", recover);
+      window.removeEventListener("focus", recover);
+    };
   }, []);
 
   return null;

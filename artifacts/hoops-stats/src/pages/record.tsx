@@ -3304,7 +3304,11 @@ export default function RecordGame() {
       // upload succeeds. Cleanup happens inside onVideoReady below.
       recordingSessionIdRef.current = null;
       navigate("/dashboard");
-      toast({ title: "Game saved!", description: "Video is uploading in the background." });
+      toast({
+        title: "Game over — stats saved!",
+        description: "Your video will upload when Wi-Fi or internet is available. Keep StecStats open, or reopen it to resume. Highlights and lowlights start automatically after upload when matching plays were tagged.",
+        duration: 20000,
+      });
 
       const capturedSegs = segmentsToMerge;
       const capturedBlob = blobToUpload;
@@ -3355,9 +3359,7 @@ export default function RecordGame() {
             if (filtered.length === 0) localStorage.removeItem(PENDING_VIDEO_UPLOADS_KEY);
             else localStorage.setItem(PENDING_VIDEO_UPLOADS_KEY, JSON.stringify(filtered));
           } catch {}
-          // Trigger highlight and lowlight generation (fire-and-forget)
-          fetch(`/api/games/${capturedGameId}/highlight`, { method: 'POST' }).catch(() => {});
-          fetch(`/api/games/${capturedGameId}/lowlight`, { method: 'POST' }).catch(() => {});
+          // The attachment endpoint has durably queued eligible reels.
         },
       );
       return;

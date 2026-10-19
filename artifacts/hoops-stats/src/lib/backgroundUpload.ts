@@ -1,7 +1,7 @@
 export const PENDING_VIDEO_UPLOAD_KEY = "stec:pending-video-upload";   // legacy single-slot (still read for back-compat)
 export const PENDING_VIDEO_UPLOADS_KEY = "stec:pending-video-uploads"; // current array-based queue
 
-export type UploadStatus = 'uploading' | 'retrying' | 'attaching' | 'done' | 'failed';
+export type UploadStatus = 'waiting' | 'uploading' | 'retrying' | 'attaching' | 'done' | 'failed';
 
 export interface BackgroundUploadState {
   gameId: number;
@@ -43,6 +43,21 @@ function isCancelled(err: unknown): boolean {
   return err instanceof Error && (err.message === 'Upload cancelled' || err.name === 'AbortError');
 }
 
+export function waitForUploadConnection(signal: AbortSignal): Promise<void> {
+  if (signal.aborted) return Promise.reject(new DOMException("Upload cancelled", "AbortError"));
+  if (navigator.onLine !== false) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const cleanup = () => {
+      window.removeEventListener("online", online);
+      signal.removeEventListener("abort", abort);
+    };
+    const online = () => { cleanup(); resolve(); };
+    const abort = () => { cleanup(); reject(new DOMException("Upload cancelled", "AbortError")); };
+    window.addEventListener("online", online);
+    signal.addEventListener("abort", abort, { once: true });
+  });
+}
+
 async function runUpload(
   gameId: number,
   opponent: string,
@@ -52,17 +67,21 @@ async function runUpload(
   const MAX_ATTEMPTS = 3;
 
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
-    _abortController = new AbortController();
-    _state = { gameId, opponent, progress: 0, status: 'uploading' };
+    const controller = new AbortController();
+    _abortController = controller;
+    _state = { gameId, opponent, progress: 0, status: navigator.onLine === false ? 'waiting' : 'uploading' };
     notify();
 
     try {
+      await waitForUploadConnection(controller.signal);
+      _state = { gameId, opponent, progress: 0, status: 'uploading' };
+      notify();
       const objectPath = await doUpload((pct) => {
         if (_state) {
           _state = { ..._state, progress: pct };
           notify();
         }
-      }, _abortController.signal);
+      }, controller.signal);
 
       if (!objectPath) {
         _state = null;
@@ -151,6 +170,7 @@ export const backgroundUpload = {
 
   retry() {
     if (!_retryFns) return;
+    if (_state && ['waiting', 'uploading', 'retrying', 'attaching'].includes(_state.status)) return;
     const { gameId, opponent, doUpload, onVideoReady } = _retryFns;
     void runUpload(gameId, opponent, doUpload, onVideoReady);
   },

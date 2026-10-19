@@ -21,6 +21,7 @@ import { describe, it, expect, vi, beforeAll, afterAll, beforeEach, afterEach } 
 import express from "express";
 import { createServer, type Server } from "http";
 import type { AddressInfo } from "net";
+import { queueUploadedGameReels } from "../../lib/autoGameReels";
 
 // ---------------------------------------------------------------------------
 // In-memory store — mutated by PATCH, read by GET /summary
@@ -166,6 +167,10 @@ vi.mock("../../lib/objectAcl", () => ({
 
 vi.mock("../../lib/videoDuration", () => ({
   scheduleVideoDurationProbe: vi.fn(),
+}));
+
+vi.mock("../../lib/autoGameReels", () => ({
+  queueUploadedGameReels: vi.fn().mockResolvedValue(undefined),
 }));
 
 vi.mock("../../lib/gameFilmRetention", () => ({
@@ -393,6 +398,7 @@ vi.mock("@workspace/db", () => {
 // ---------------------------------------------------------------------------
 import gamesRouter   from "../games";
 import playersRouter from "../players";
+import { db } from "@workspace/db";
 
 // ---------------------------------------------------------------------------
 // Express app — both routers mounted so we can test the full round-trip
@@ -422,6 +428,7 @@ afterAll(async () => {
 
 beforeEach(() => {
   store.resetStats();
+  vi.mocked(queueUploadedGameReels).mockClear();
 });
 
 // ---------------------------------------------------------------------------
@@ -470,6 +477,31 @@ async function getPlayerSummary(playerId: number) {
 // ---------------------------------------------------------------------------
 // Tests — made ≤ attempted invariant
 // ---------------------------------------------------------------------------
+
+describe("background video attachment automatically queues reels", () => {
+  it("queues server-side even when an already-attached video PATCH is replayed", async () => {
+    store.games[0].videoObjectPath = "/objects/uploads/master.mp4";
+    store.games[0].highlightStatus = "ready";
+    const response = await fetch(`${baseUrl}/api/games/10/video`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ videoObjectPath: store.games[0].videoObjectPath }),
+    });
+    expect(response.status).toBe(200);
+    expect(queueUploadedGameReels).toHaveBeenCalledWith(10);
+    expect(store.games[0].highlightStatus).toBe("ready");
+  });
+  it("does not queue anything for an unauthorized game", async () => {
+    vi.mocked(db.query.gamesTable.findFirst).mockResolvedValueOnce(undefined);
+    const response = await fetch(`${baseUrl}/api/games/999/video`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ videoObjectPath: "/objects/uploads/master.mp4" }),
+    });
+    expect(response.status).toBe(404);
+    expect(queueUploadedGameReels).not.toHaveBeenCalled();
+  });
+});
 
 describe("PATCH /api/games/:gameId — made ≤ attempted invariant", () => {
   it("accepts ftMade === ftAttempted (boundary condition)", async () => {

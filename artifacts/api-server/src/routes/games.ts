@@ -41,6 +41,7 @@ import { registerFilmRoutes } from "./film";
 import { scheduleVideoDurationProbe } from "../lib/videoDuration";
 import { retainGameMasterFilm } from "../lib/gameFilmRetention";
 import { reelInputsChanged } from "../lib/reelInputs";
+import { queueUploadedGameReels } from "../lib/autoGameReels";
 import {
   buildContinuous720pEncodeArgs,
   buildContinuousConcatArgs,
@@ -1756,8 +1757,8 @@ router.get("/games/:gameId/video-probe", requireAuth, async (req, res) => {
  * stats are saved immediately (without waiting for the upload to finish) and
  * the video is linked once the upload completes.
  *
- * Resets highlight/lowlight status to idle so the client can trigger
- * generation after the video is confirmed attached.
+ * Queues eligible highlights and lowlights server-side before acknowledging
+ * attachment. Replaying the same attachment preserves ready/active reels.
  */
 router.patch("/games/:gameId/video", requireAuth, async (req, res) => {
   const gameId = Number(req.params.gameId);
@@ -1836,7 +1837,10 @@ router.patch("/games/:gameId/video", requireAuth, async (req, res) => {
     scheduleVideoDurationProbe(gameId, videoObjectPath);
   }
 
-  req.log.info({ gameId, videoObjectPath }, "game video attached via background upload");
+  // Persist the reel launches before acknowledging attachment. If queueing
+  // fails, the client retains its recovery copy and can safely replay this PATCH.
+  await queueUploadedGameReels(gameId);
+  req.log.info({ gameId, videoObjectPath }, "game video attached and eligible reels queued");
   res.json({ ok: true });
 });
 
