@@ -116,3 +116,9 @@ The owner approved pausing paid template acquisition while retaining the existin
 **Why:** The acquisition objective is a genuine free account, not a spreadsheet download; template searches were consuming most of the observed spend.
 
 **How to apply:** Keep the free template accessible on the website, but obtain approval before resuming its paid ad group. This decision does not authorize higher bids, a higher budget, new campaigns or changes to unrelated products.
+
+Reconcile Ads conversion totals with first-party account attribution before declaring that a campaign produced no accounts.
+
+**Why:** Google reported zero Conversions and All conversions despite a production account record carrying a click identifier that matched this campaign's Google Ads click report. Matching tag and goal configuration alone does not prove event delivery.
+
+**How to apply:** Check both reporting columns and independently validate stored attribution against click_view for a single day in the Ads account's timezone. Compare hashes rather than printing click identifiers. A new local account record is not necessarily a newly created Clerk identity, an outside-circle customer, or revenue. Do not upload invented conversions or declare measurement repaired without delivery evidence.
