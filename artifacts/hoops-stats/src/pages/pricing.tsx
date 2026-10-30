@@ -50,12 +50,19 @@ export default function Pricing() {
 
   const handleStartFree = () => {
     // A previously abandoned trial must not hijack a later free signup.
+    trackEvent("signup_cta_clicked", { location: "pricing_free" });
     clearPendingCheckoutIntent();
     setLocation(isSignedIn ? "/dashboard" : "/sign-up");
   };
 
   const handleStartTrial = async (tier: "pro" | "premium" = "pro") => {
     if (!isLoaded) return;
+
+    trackEvent("subscription_trial_selected", {
+      tier,
+      interval,
+      location: "pricing",
+    });
 
     if (!isSignedIn) {
       sessionStorage.setItem(PENDING_CHECKOUT_KEY, encodeCheckoutIntent({ interval, tier }));

@@ -44,6 +44,15 @@ describe("marketing tracking", () => {
     ]);
     expect(gtag).not.toHaveBeenCalled();
   });
+  it("tracks signup button placement without sending identity data", async () => {
+    const m = await import("./marketingFunnel");
+    m.trackSignupCtaClick("home_hero");
+    expect(track).toHaveBeenCalledWith("signup_cta_clicked", {
+      location: "home_hero",
+      entry_source: "website",
+    });
+    expect(JSON.stringify(track.mock.calls)).not.toMatch(/email|user.?id/i);
+  });
   it("preserves template intent and counts one signup start across rerenders", async () => {
     const m = await import("./marketingFunnel");
     m.trackTemplateSignupClick();

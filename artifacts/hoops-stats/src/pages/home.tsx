@@ -1,9 +1,11 @@
 import './home.css';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'wouter';
 import { ArrowRight, ChevronDown, RotateCcw, Undo2, LockKeyhole, CircleHelp, Play } from 'lucide-react';
 import { DemoShotCounter as StatCounter } from '@/components/marketing/demo-shot-counter';
 import { clearPendingCheckoutIntent } from '@/lib/checkout-intent';
+import { trackEvent } from '@/lib/analytics';
+import { trackSignupCtaClick } from '@/lib/marketingFunnel';
 
 type ShotType = 'two' | 'three' | 'free';
 type ShotCounts = Record<ShotType, { made: number; attempt: number }>;
@@ -21,6 +23,7 @@ const pointsFor = (counts: ShotCounts) => counts.two.made * 2 + counts.three.mad
 export default function Home() {
   const [actions, setActions] = useState<ScoringAction[]>([]);
   const [notice, setNotice] = useState('');
+  const demoEngagementTracked = useRef(false);
   // The demo stays entirely in memory and never writes a real game.
   const shots = useMemo(() => actions.reduce<ShotCounts>((counts, action) => {
     counts[action.type].attempt += 1;
@@ -39,6 +42,10 @@ export default function Home() {
   const totalAttempts = shots.two.attempt + shots.three.attempt;
 
   const recordShot = (type: ShotType, made: boolean) => {
+    if (!demoEngagementTracked.current) {
+      demoEngagementTracked.current = true;
+      trackEvent("sample_scoring_demo_used", { location: "home" });
+    }
     setActions((current) => [...current, { type, made }]);
     setNotice(made ? 'Made shot added' : 'Miss recorded');
   };
@@ -74,7 +81,7 @@ export default function Home() {
           <nav className="sf-nav" aria-label="Main navigation">
             <Link href="/pricing">Pricing</Link>
             <Link href="/sign-in">Sign in</Link>
-            <Link href="/sign-up" onClick={clearPendingCheckoutIntent} className="sf-nav-cta">Start free <ArrowRight size={15} /></Link>
+            <Link href="/sign-up" onClick={() => { trackSignupCtaClick("home_header"); clearPendingCheckoutIntent(); }} className="sf-nav-cta">Start free <ArrowRight size={15} /></Link>
           </nav>
         </div>
       </header>
@@ -87,7 +94,7 @@ export default function Home() {
               <h1>Every bucket.<br /><em>Right there.</em></h1>
               <p className="sf-intro-copy">A simple game log for the player you came to watch.</p>
               <div className="sf-intro-actions">
-                <Link href="/sign-up" onClick={clearPendingCheckoutIntent} className="sf-primary-cta">Create a free account <ArrowRight size={16} /></Link>
+                <Link href="/sign-up" onClick={() => { trackSignupCtaClick("home_hero"); clearPendingCheckoutIntent(); }} className="sf-primary-cta">Create a free account <ArrowRight size={16} /></Link>
                 <span className="sf-no-card">No credit card</span>
               </div>
               <div className="sf-free-note">
@@ -175,7 +182,7 @@ export default function Home() {
             <div className="sf-proof-lead"><span className="sf-section-mark">01</span><strong>One player.<br />A season of progress.</strong></div>
             <div className="sf-proof-item"><span className="sf-proof-icon">01</span><div><strong>Track the game</strong><span>Shots, rebounds, assists and more.</span></div></div>
             <div className="sf-proof-item"><span className="sf-proof-icon">02</span><div><strong>See the season</strong><span>Game-by-game stats, in one place.</span></div></div>
-            <div className="sf-proof-end"><Link href="/sign-up" onClick={clearPendingCheckoutIntent}>Keep their season <ArrowRight size={15} /></Link></div>
+            <div className="sf-proof-end"><Link href="/sign-up" onClick={() => { trackSignupCtaClick("home_proof"); clearPendingCheckoutIntent(); }}>Keep their season <ArrowRight size={15} /></Link></div>
           </div>
         </section>
       </main>

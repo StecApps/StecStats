@@ -38,6 +38,9 @@ export function trackTemplateSignupClick() {
   rememberTemplateVisit();
   trackEvent("template_signup_clicked", { entry_path: "/basketball-stats-template" });
 }
+export function trackSignupCtaClick(location: "home_header" | "home_hero" | "home_proof" | "pricing_free") {
+  trackEvent("signup_cta_clicked", { location, ...funnelContext() });
+}
 export function trackSignupStarted() {
   const existing = Number(read("session", START_KEY)) || memoryStart;
   if (recent(existing)) { memoryStart = existing; return; }
