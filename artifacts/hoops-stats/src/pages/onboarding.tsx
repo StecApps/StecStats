@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { useUser } from "@clerk/react";
 import { useLocation } from "wouter";
 import {
   useListPlayers,
@@ -16,7 +17,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Loader2, User, Trophy, ArrowRight, PartyPopper, Link, Plus, Zap, CheckCircle2, X } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
-import { trackEvent } from "@/lib/analytics";
+import { trackActivationMilestone, trackEvent } from "@/lib/analytics";
 
 type Step = "player" | "team" | "done";
 
@@ -24,6 +25,7 @@ export default function Onboarding() {
   const [, setLocation] = useLocation();
   const queryClient = useQueryClient();
   const { toast } = useToast();
+  const { user } = useUser();
 
   const { data: players, isLoading: playersLoading } = useListPlayers();
   const { data: teams, isLoading: teamsLoading } = useListTeams();
@@ -129,6 +131,9 @@ export default function Onboarding() {
       }
       try {
         const player = await createPlayer.mutateAsync({ data: { name: playerName.trim() } });
+        if (totalPlayers === 0) {
+          trackActivationMilestone("first_player_added", user?.id, user?.createdAt?.getTime(), "onboarding");
+        }
         queryClient.invalidateQueries({ queryKey: getListPlayersQueryKey() });
         setConfirmedPlayers((prev) => [...prev, { id: player.id, name: player.name }]);
         setPlayerName("");

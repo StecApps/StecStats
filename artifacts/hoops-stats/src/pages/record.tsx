@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from "react";
-import { useAuth } from "@clerk/react";
+import { useAuth, useUser } from "@clerk/react";
 import { backgroundUpload, PENDING_VIDEO_UPLOADS_KEY } from "@/lib/backgroundUpload";
 import { uploadVideoBlob } from "@/lib/videoUpload";
 import FilmRoom from "@/components/film-room";
@@ -37,6 +37,7 @@ import { Loader2, Plus, ArrowLeft, Minus, UserPlus, Check, X, CalendarDays, Vide
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
 import { format } from "date-fns";
+import { trackActivationMilestone } from "@/lib/analytics";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Calendar } from "@/components/ui/calendar";
 import { getIceServers, getTurnAvailable, refreshTurnAvailable, liveWsUrl, startLiveSession, stopLiveSession, watchUrlForCode } from "@/lib/liveStream";
@@ -127,6 +128,7 @@ function videoObjectSrc(objectPath: string, downloadFilename?: string): string {
 
 export default function RecordGame() {
   const { getToken, isLoaded: authLoaded } = useAuth();
+  const { user } = useUser();
   const params = useParams();
   const search = useSearch();
   const requestedVideoSection = new URLSearchParams(search).get("video");
@@ -3258,6 +3260,7 @@ export default function RecordGame() {
       try {
         const created = await createGame.mutateAsync({ data: bgPayload });
         newGameId = (created as any).id;
+        trackActivationMilestone("first_game_created", user?.id, user?.createdAt?.getTime(), "record");
       } catch (err) {
         savingRef.current = false;
         const description = err instanceof Error ? err.message.replace(/^HTTP \d+ [^:]*:\s*/, "") : undefined;
@@ -3435,6 +3438,7 @@ export default function RecordGame() {
         await updateGame.mutateAsync({ gameId: gameId as number, data: payload });
       } else {
         await createGame.mutateAsync({ data: payload });
+        trackActivationMilestone("first_game_created", user?.id, user?.createdAt?.getTime(), "record");
       }
       trackEvent("game_saved", {
         mode: isEditing ? "edit" : "create",
@@ -3505,6 +3509,9 @@ export default function RecordGame() {
     if (!newPlayerName) return;
     try {
       const p = await createPlayer.mutateAsync({ data: { name: newPlayerName } });
+      if (players?.length === 0) {
+        trackActivationMilestone("first_player_added", user?.id, user?.createdAt?.getTime(), "record");
+      }
       queryClient.invalidateQueries(); // refetch players
       handleTogglePlayer(p.id);
       setIsAddPlayerOpen(false);

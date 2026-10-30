@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
+import { useUser } from "@clerk/react";
 import ExcelJS from "exceljs";
-import { useImportData } from "@workspace/api-client-react";
+import { useImportData, useListPlayers } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -9,7 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { useToast } from "@/hooks/use-toast";
 import { Loader2, Upload, FileType, CheckCircle2, ArrowRight, ArrowLeft, FileSpreadsheet } from "lucide-react";
 import { Link } from "wouter";
-import { trackEvent } from "@/lib/analytics";
+import { trackActivationMilestone, trackEvent } from "@/lib/analytics";
 import { funnelContext } from "@/lib/marketingFunnel";
 
 type TargetField = {
@@ -161,6 +162,8 @@ function parseCsvText(text: string): string[][] {
 }
 
 export default function ImportData() {
+  const { user } = useUser();
+  const { data: players } = useListPlayers();
   const [step, setStep] = useState<"upload" | "mapping" | "preview" | "done">("upload");
   const [headers, setHeaders] = useState<string[]>([]);
   const [dataRows, setDataRows] = useState<string[][]>([]);
@@ -341,6 +344,12 @@ export default function ImportData() {
     trackEvent("stats_import_started", eventData);
     try {
       const res = await importData.mutateAsync({ data: { rows: mappedRows } });
+      if (res.playersCreated > 0 && players?.length === 0) {
+        trackActivationMilestone("first_player_added", user?.id, user?.createdAt?.getTime(), "import");
+      }
+      if (res.gamesCreated > 0) {
+        trackActivationMilestone("first_game_created", user?.id, user?.createdAt?.getTime(), "import");
+      }
       trackEvent("stats_import_completed", {
         ...eventData, games_created: res.gamesCreated, stat_lines_created: res.statLinesCreated,
       });

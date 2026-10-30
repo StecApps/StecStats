@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect, useCallback } from "react";
+import { useUser } from "@clerk/react";
 import { GameStatCard } from "@/components/GameStatCard";
 import { 
   useListPlayers, 
@@ -39,6 +40,7 @@ import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useToast } from "@/hooks/use-toast";
 import { Link, useLocation } from "wouter";
+import { trackActivationMilestone } from "@/lib/analytics";
 
 function videoObjectSrc(objectPath: string): string {
   return `/api/storage/objects/${objectPath.replace(/^\/objects\//, "")}`;
@@ -73,6 +75,7 @@ async function uploadPhoto(file: File): Promise<string> {
 }
 
 export default function Dashboard() {
+  const { user } = useUser();
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const { data: players, isLoading: playersLoading } = useListPlayers();
@@ -102,6 +105,9 @@ export default function Dashboard() {
     if (!newPlayerName.trim()) return;
     try {
       const p = await createPlayer.mutateAsync({ data: { name: newPlayerName.trim() } });
+      if (players?.length === 0) {
+        trackActivationMilestone("first_player_added", user?.id, user?.createdAt?.getTime(), "dashboard");
+      }
       queryClient.invalidateQueries({ queryKey: getListPlayersQueryKey() });
       setIsAddPlayerOpen(false);
       setNewPlayerName("");
