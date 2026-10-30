@@ -503,3 +503,45 @@ mtime_ms = 1791850320070
 storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:aae487fc-cd3a-4c3a-8c60-4afde524dae2/a59a849a-be97-44a0-8a8d-6f78df708e0e/ab224c64-8e27-44b2-adc3-400b2b4b4b19"
 storage_version_token = "1791850320558419"
 content_type = "text/html;profile=replit-chart"
+
+[[outputs]]
+id = "1ktqIqkMbldoZ6uq4B6_D"
+uri = "file://.local/outputs/weekly-site-traffic.chart.html"
+type = "text"
+title = "Traffic peaked at 8 pageviews on Oct 26"
+description = "Daily pageviews and unique visitors in the last seven days."
+logical_id = "110a2592-2875-4ec9-a9ae-99a6fed16808"
+content_hash = "sha256:50c5a59761b193e5b25439e7ea60cb904086059cb6caa90c98f3a7d436b9d2fb"
+size = 3757
+mtime_ms = 1793332785813
+storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:aae487fc-cd3a-4c3a-8c60-4afde524dae2/110a2592-2875-4ec9-a9ae-99a6fed16808/16dd1d74-cc49-4ca8-ad05-edc936d81671"
+storage_version_token = "1793332786236573"
+content_type = "text/html;profile=replit-chart"
+
+[[outputs]]
+id = "XXzF5TiOzMj-H7SYLiOiT"
+uri = "file://.local/outputs/weekly-signup-funnel.chart.html"
+type = "text"
+title = "1 of 14 home visitors completed signup"
+description = "Signup funnel for the last seven days."
+logical_id = "9b622521-5dbb-4a3d-a988-8221941ab3db"
+content_hash = "sha256:d5c752482984c5e2adb37ad765ce1a6af6a7923f02a46fca60f625a88a28a443"
+size = 2921
+mtime_ms = 1793332788001
+storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:aae487fc-cd3a-4c3a-8c60-4afde524dae2/9b622521-5dbb-4a3d-a988-8221941ab3db/d07cb6e6-d6b4-4d95-aa12-cb22ca8feb3f"
+storage_version_token = "1793332788266002"
+content_type = "text/html;profile=replit-chart"
+
+[[outputs]]
+id = "vLucfH_sit4qeDbUSzeiu"
+uri = "file://.local/outputs/weekly-referrer-traffic.chart.html"
+type = "text"
+title = "Direct and Google referrals led incoming visits"
+description = "Tracked sessions by referrer source for the last seven days."
+logical_id = "979d86ef-2c1e-44ee-bf27-1ef967245539"
+content_hash = "sha256:69a5ec67ad445b5b562c755f2f520da92888a6a80e93ab5c0030d01cb20627f7"
+size = 3068
+mtime_ms = 1793332808797
+storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:aae487fc-cd3a-4c3a-8c60-4afde524dae2/979d86ef-2c1e-44ee-bf27-1ef967245539/96bc5723-652d-4ff4-8afe-5209745e8bab"
+storage_version_token = "1793332809113130"
+content_type = "text/html;profile=replit-chart"
