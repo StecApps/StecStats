@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { PENDING_VIDEO_UPLOAD_KEY, PENDING_VIDEO_UPLOADS_KEY } from "./backgroundUpload";
-import { preparePendingRecording, readPendingQueue, removePendingEntry } from "./pendingVideoRecovery";
+import { pendingRecordingSessions, preparePendingRecording, queuePendingRecording, readPendingQueue, removePendingEntry } from "./pendingVideoRecovery";
 
 const pending = { gameId: 240, opponent: "Test opponent", sessionId: "test-recording", mimeType: "video/mp4", savedAt: 1 };
 function storageFor(entries: Record<string, string>) {
@@ -13,6 +13,66 @@ function storageFor(entries: Record<string, string>) {
 }
 
 describe("non-destructive recording recovery", () => {
+  it("queues every paused/split session and preserves other games", () => {
+    const storage = storageFor({});
+    queuePendingRecording(pending, storage);
+    const next = { ...pending, gameId: 241, sessions: [
+      { sessionId: "half-one", mimeType: "video/mp4" },
+      { sessionId: "half-two", mimeType: "video/mp4" },
+    ] };
+    queuePendingRecording(next, storage);
+    expect(readPendingQueue(storage)).toEqual([pending, next]);
+    removePendingEntry(241, storage);
+    expect(readPendingQueue(storage)).toEqual([pending]);
+  });
+
+  it("never silently replaces a corrupt queue or swallows a full-storage error", () => {
+    const storage = storageFor({ [PENDING_VIDEO_UPLOADS_KEY]: "corrupt" });
+    expect(() => queuePendingRecording(pending, storage)).toThrow();
+    expect(storage.getItem(PENDING_VIDEO_UPLOADS_KEY)).toBe("corrupt");
+    const fullStorage = storageFor({});
+    fullStorage.setItem = () => { throw new Error("Storage full"); };
+    expect(() => queuePendingRecording(pending, fullStorage)).toThrow("Storage full");
+  });
+
+  it("does not mistake an edited game's old video for confirmation of its new recording", async () => {
+    const game = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ id: 240, videoObjectPath: "/objects/old-film" }));
+    const loadChunks = vi.fn(async () => [new Blob(["new-film"])]);
+    const result = await preparePendingRecording({ ...pending, previousVideoObjectPath: "/objects/old-film" }, game, loadChunks);
+    expect(result.kind).toBe("ready");
+    expect(loadChunks).toHaveBeenCalledWith(pending.sessionId);
+  });
+
+  it("loads all segments after a reload without raw MP4 concatenation", async () => {
+    const entry = { ...pending, sessions: [
+      { sessionId: "first", mimeType: "video/mp4" },
+      { sessionId: "second", mimeType: "video/mp4" },
+    ] };
+    const game = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ id: 240, videoObjectPath: null }));
+    const chunks = vi.fn(async (id: string) => [new Blob([id])]);
+    const result = await preparePendingRecording(entry, game, chunks);
+    expect(result.kind).toBe("ready");
+    if (result.kind === "ready") {
+      expect(await Promise.all(result.parts.map(part => part.text()))).toEqual(["first", "second"]);
+      expect(result.parts.every(part => part.type === "video/mp4")).toBe(true);
+    }
+  });
+
+  it("defers the whole video if any saved segment is missing", async () => {
+    const entry = { ...pending, sessions: [
+      { sessionId: "first", mimeType: "video/mp4" },
+      { sessionId: "missing", mimeType: "video/mp4" },
+    ] };
+    const game = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ id: 240, videoObjectPath: null }));
+    expect(await preparePendingRecording(entry, game, async id => id === "first" ? [new Blob(["film"])] : []))
+      .toEqual({ kind: "deferred" });
+  });
+
+  it("keeps old single-session markers compatible and deduplicates new session lists", () => {
+    expect(pendingRecordingSessions(pending)).toEqual([pending]);
+    const session = { sessionId: "first", mimeType: "video/mp4" };
+    expect(pendingRecordingSessions({ ...pending, sessions: [session, session] })).toEqual([session]);
+  });
   it.each([401, 403, 404, 429, 500, 503])("defers recovery on HTTP %s without touching chunks or markers", async status => {
     const storage = storageFor({ [PENDING_VIDEO_UPLOAD_KEY]: JSON.stringify(pending) });
     const [entry] = readPendingQueue(storage);

@@ -14,8 +14,8 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { useToast } from "@/hooks/use-toast";
 import { backgroundUpload } from "@/lib/backgroundUpload";
 import { deleteSession } from "@/lib/recordingStore";
-import { preparePendingRecording, readPendingQueue, removePendingEntry } from "@/lib/pendingVideoRecovery";
-import { uploadVideoBlob } from "@/lib/videoUpload";
+import { pendingRecordingSessions, preparePendingRecording, readPendingQueue, removePendingEntry } from "@/lib/pendingVideoRecovery";
+import { uploadRecordingParts } from "@/lib/recordingVideo";
 import NotFound from "@/pages/not-found";
 import Home from "@/pages/home";
 import BasketballStatsTemplate from "@/pages/basketball-stats-template";
@@ -579,7 +579,8 @@ function PendingVideoUploadRecoverer() {
             const gameRes = await fetch(`/api/games/${pending.gameId}`);
             if (!gameRes.ok) continue;
             const game = await gameRes.json();
-            if (game.id !== pending.gameId || !game.videoObjectPath) continue;
+            if (game.id !== pending.gameId || !game.videoObjectPath ||
+                game.videoObjectPath === pending.previousVideoObjectPath) continue;
             const attached = await fetch(`/api/games/${pending.gameId}/video`, {
               method: "PATCH",
               headers: { "Content-Type": "application/json" },
@@ -587,13 +588,14 @@ function PendingVideoUploadRecoverer() {
             });
             if (!attached.ok) continue;
             removePendingEntry(pending.gameId);
-            deleteSession(pending.sessionId).catch(() => {});
+            pendingRecordingSessions(pending).forEach(session => {
+              deleteSession(session.sessionId).catch(() => {});
+            });
             continue;
           }
 
           if (recording.kind !== "ready") continue;
-          const blob = recording.blob;
-          const { gameId, opponent, sessionId } = pending;
+          const { gameId, opponent } = pending;
 
           // Await so the next game in the queue only starts after this one
           // completes or fails. On network failure the banner shows Retry;
@@ -601,7 +603,7 @@ function PendingVideoUploadRecoverer() {
           await backgroundUpload.start(
             gameId,
             opponent,
-            (onProgress, signal) => uploadVideoBlob(blob, onProgress, signal),
+            (onProgress, signal) => uploadRecordingParts(recording.parts, onProgress, signal),
             async (objectPath) => {
               const patchRes = await fetch(`/api/games/${gameId}/video`, {
                 method: "PATCH",
@@ -609,7 +611,9 @@ function PendingVideoUploadRecoverer() {
                 body: JSON.stringify({ videoObjectPath: objectPath }),
               });
               if (!patchRes.ok) throw new Error("Failed to attach video to game");
-              deleteSession(sessionId).catch(() => {});
+              pendingRecordingSessions(pending).forEach(session => {
+                deleteSession(session.sessionId).catch(() => {});
+              });
               removePendingEntry(gameId);
               // The server queued eligible reels before confirming attachment.
             },
@@ -625,9 +629,11 @@ function PendingVideoUploadRecoverer() {
     recover();
     window.addEventListener("online", recover);
     window.addEventListener("focus", recover);
+    window.addEventListener("stec:recording-ready", recover);
     return () => {
       window.removeEventListener("online", recover);
       window.removeEventListener("focus", recover);
+      window.removeEventListener("stec:recording-ready", recover);
     };
   }, []);
 

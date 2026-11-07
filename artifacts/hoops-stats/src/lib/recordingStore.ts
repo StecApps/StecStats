@@ -30,7 +30,7 @@ function openDb(): Promise<IDBDatabase> {
       }
     };
     req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
+    req.onerror = () => { dbPromise = null; reject(req.error); };
   });
   return dbPromise;
 }
@@ -46,6 +46,7 @@ export async function saveChunk(sessionId: string, seq: number, blob: Blob): Pro
     tx.objectStore(STORE_NAME).put({ sessionId, seq, blob });
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error ?? new Error("Video storage transaction aborted"));
   });
 }
 
@@ -62,12 +63,15 @@ export async function getOrderedChunks(sessionId: string): Promise<Blob[]> {
       if (cursor) {
         results.push(cursor.value);
         cursor.continue();
-      } else {
-        results.sort((a, b) => a.seq - b.seq);
-        resolve(results.map((r) => r.blob));
       }
     };
     cursorReq.onerror = () => reject(cursorReq.error);
+    tx.oncomplete = () => {
+      results.sort((a, b) => a.seq - b.seq);
+      resolve(results.map((r) => r.blob));
+    };
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error ?? new Error("Video read transaction aborted"));
   });
 }
 
@@ -96,5 +100,6 @@ export async function deleteSession(sessionId: string): Promise<void> {
     };
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error ?? new Error("Video cleanup transaction aborted"));
   });
 }

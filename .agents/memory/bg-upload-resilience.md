@@ -15,26 +15,15 @@ The user wants highlights and lowlights to start automatically after the game's 
 ## The rule
 The IndexedDB recording and durable recovery marker must survive until the server confirms the correct game's video attachment. Failed lookups (including 401, 403, 404, and 5xx), temporarily missing chunks, age limits, and legacy-marker reads must never automatically erase the only remaining footage.
 
+Footage preservation is an existing product requirement, not an optional improvement to propose again after a regression.
+
+**Why:** The user explicitly corrected a repeated loss: “We did that because this was never supposed to happen!!!”
+
+**How to apply:** Enforce preservation across every recording path, including pause, halftime splits, save timeouts, and explicit stats-only saves. Keep all independent segments until confirmed attachment or an explicit discard. Distinguish a reproducible failure path from proof of what happened on a particular phone; never promise recovery of footage that has not been verified.
+
 ## Why
 **Why:** Stats save before the video upload finishes. Real phone uploads can complete much later through retries; deleting local footage during navigation, transient sign-in failures, or arbitrary recovery expiry can turn a recoverable delay into permanent loss.
 
 ## How to apply
 
 **How to apply:** Treat recovery reads as non-destructive and clean up only the game whose attachment is confirmed. Before declaring film lost or recovered, verify the server's actual media state. An issued upload URL or empty storage placeholder does not prove that the video arrived.
-In `record.tsx` background-upload path:
-1. Capture `recordingSessionIdRef.current` into `capturedSessionId` BEFORE clearing it.
-2. Write `stec:pending-video-upload` to localStorage: `{ gameId, opponent, sessionId, mimeType, savedAt }`.
-3. Set `recordingSessionIdRef.current = null` but do NOT call `deleteSession`.
-4. Inside the `onVideoReady` callback (runs only on success): call `deleteSession(capturedSessionId)` and `localStorage.removeItem(PENDING_VIDEO_UPLOAD_KEY)`.
-
-On next app load, `PendingVideoUploadRecoverer` in `App.tsx`:
-- Reads the localStorage marker.
-- Checks if the game still has no video via `/api/games/:id`.
-- Reassembles blob from IDB chunks via `getOrderedChunks`.
-- Calls `backgroundUpload.start(...)` to retry automatically.
-
-## Auto-retry
-`backgroundUpload.ts` retries up to 3 times (4s, 8s backoff) on network errors before setting `status: 'failed'`. The banner shows a "Retry" button that re-runs the stored `doUpload`/`onVideoReady` closures (in-memory, not IDB).
-
-## Key constant
-`PENDING_VIDEO_UPLOAD_KEY = "stec:pending-video-upload"` — exported from `backgroundUpload.ts`, imported by both `record.tsx` and `App.tsx`.

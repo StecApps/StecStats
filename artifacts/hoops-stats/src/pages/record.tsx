@@ -1,6 +1,8 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useAuth, useUser } from "@clerk/react";
-import { backgroundUpload, PENDING_VIDEO_UPLOADS_KEY } from "@/lib/backgroundUpload";
+import { backgroundUpload } from "@/lib/backgroundUpload";
+import { queuePendingRecording, removePendingEntry } from "@/lib/pendingVideoRecovery";
+import { selectRecordingParts, uploadRecordingParts, type RecordingSession } from "@/lib/recordingVideo";
 import { uploadVideoBlob } from "@/lib/videoUpload";
 import FilmRoom from "@/components/film-room";
 import FullFilmActions from "@/components/full-film-actions";
@@ -76,6 +78,8 @@ type RecordDraft = {
   savedAt: number;
   sessionId: string | null;
   mimeType: string | null;
+  sessions?: RecordingSession[];
+  savedGameId?: number;
   teamId: string;
   opponent: string;
   date: string;
@@ -168,6 +172,7 @@ export default function RecordGame() {
   const createGame = useCreateGame();
   const updateGame = useUpdateGame();
   const savingRef = useRef(false);
+  const savedNewGameIdRef = useRef<number | null>(null);
   const [highlightMusicTrack, setHighlightMusicTrack] = useState<string | null>(
     () => localStorage.getItem(HIGHLIGHT_MUSIC_KEY) || null,
   );
@@ -936,6 +941,7 @@ export default function RecordGame() {
   const pendingChunkWritesRef = useRef<Map<string, Set<Promise<void>>>>(new Map());
   const chunkStorageWarnedRef = useRef<Set<string>>(new Set());
   const recordingSessionIdRef = useRef<string | null>(null);
+  const recordingSessionsRef = useRef<RecordingSession[]>([]);
   // Captures the async blob-assembly promise started by stopRecording() so
   // that handleSave() can await it if the user taps Save before onstop has
   // finished reading chunks out of IndexedDB.  Without this, recordedBlob
@@ -1333,11 +1339,14 @@ export default function RecordGame() {
     if (isEditing || !recoveryResolved || showRecoveryPrompt) return;
     if (selectedPlayerIds.length === 0 && events.length === 0) return;
     const timeout = setTimeout(() => {
+      if (savingRef.current) return;
       const draft: RecordDraft = {
         version: 1,
         savedAt: Date.now(),
         sessionId: recordingSessionIdRef.current,
         mimeType: mediaRecorderRef.current?.mimeType ?? null,
+        sessions: recordingSessionsRef.current,
+        savedGameId: savedNewGameIdRef.current ?? undefined,
         teamId,
         opponent,
         date: date.toISOString(),
@@ -1373,15 +1382,28 @@ export default function RecordGame() {
     setStats(draft.stats);
     setEvents(draft.events);
     setElapsedMs(draft.elapsedMs);
+    savedNewGameIdRef.current = draft.savedGameId ?? null;
 
     if (draft.sessionId) {
       try {
-        const chunks = await getOrderedChunks(draft.sessionId);
-        if (chunks.length > 0) {
-          const blob = new Blob(chunks, { type: draft.mimeType || "video/webm" });
-          recordingSessionIdRef.current = draft.sessionId;
-          setRecordedBlob(blob);
-          setRecordedPreviewUrl(URL.createObjectURL(blob));
+        recordingSessionIdRef.current = draft.sessionId;
+        recordingSessionsRef.current = draft.sessions?.length
+          ? draft.sessions : [{ sessionId: draft.sessionId, mimeType: draft.mimeType }];
+        didAttemptRecordingRef.current = true;
+        const parts: Blob[] = [];
+        for (const session of recordingSessionsRef.current) {
+          const chunks = await getOrderedChunks(session.sessionId);
+          if (!chunks.length) throw new Error("A recording segment is not available");
+          parts.push(new Blob(chunks, { type: session.mimeType || chunks[0].type || "video/webm" }));
+        }
+        if (parts.length > 0) {
+          if (parts.length === 1) {
+            setRecordedBlob(parts[0]);
+            setRecordedPreviewUrl(URL.createObjectURL(parts[0]));
+          } else {
+            setRecordedSegments(parts);
+          }
+          setHasRecording(true);
           toast({ title: "Game recovered", description: "Your team, stats, and video from before the crash are restored." });
         } else {
           toast({ title: "Stats recovered", description: "The video wasn't recoverable, but your team and stats are back." });
@@ -1399,7 +1421,8 @@ export default function RecordGame() {
     const draft = recoveryDraftRef.current;
     setShowRecoveryPrompt(false);
     localStorage.removeItem(DRAFT_STORAGE_KEY);
-    if (draft?.sessionId) deleteSession(draft.sessionId).catch(() => {});
+    const sessions = draft?.sessions ?? (draft?.sessionId ? [{ sessionId: draft.sessionId }] : []);
+    sessions.forEach(session => { deleteSession(session.sessionId).catch(() => {}); });
     recoveryDraftRef.current = null;
     setRecoveryResolved(true);
   };
@@ -1851,6 +1874,7 @@ export default function RecordGame() {
     pendingChunkWritesRef.current.set(sessionId, writes);
     const write = saveChunk(sessionId, seq, blob);
     writes.add(write);
+    void write.then(() => setHasRecording(true), () => {});
     void write.catch(() => {
       if (!chunkStorageWarnedRef.current.has(sessionId)) {
         chunkStorageWarnedRef.current.add(sessionId);
@@ -2167,6 +2191,10 @@ export default function RecordGame() {
   };
 
   const startRecording = async () => {
+    if (recordingSessionsRef.current.length) {
+      toast({ title: "Save or discard the existing recording first", description: "Starting over must not replace unsaved footage.", variant: "destructive" });
+      return;
+    }
     didAttemptRecordingRef.current = true;
     didDiscardVideoRef.current = false;
     setCameraError(null);
@@ -2283,6 +2311,8 @@ export default function RecordGame() {
         videoBitsPerSecond: VIDEO_BITS_PER_SECOND,
         audioBitsPerSecond: 128_000,
       });
+      recordingSessionsRef.current = [{ sessionId, mimeType: recorder.mimeType }];
+      blobAssemblyPromiseRef.current = null;
       // Chunks are written straight to IndexedDB (disk-backed) instead of
       // an in-memory array — a long game otherwise accumulates gigabytes of
       // Blob data on the JS heap and reliably OOM-crashes the tab (see
@@ -2305,7 +2335,7 @@ export default function RecordGame() {
         orientation: window.innerWidth >= window.innerHeight ? "landscape" : "portrait",
       });
       setIsRecording(true);
-      setHasRecording(true);
+      setHasRecording(false); // Confirm captured data only after a chunk is stored.
       shotDetectionUsageRef.current = 0;
       shotDetectionLimitNudgedRef.current = false;
       setShowShotUpgradeNudge(false);
@@ -2426,7 +2456,7 @@ export default function RecordGame() {
               return;
             }
             const b = new Blob(chunks, { type: mimeType });
-            deleteSession(sessionId).catch(() => {});
+            // Retain the disk backup until the server confirms video attachment.
             resolve(b);
           })
           .catch(() => resolve(null));
@@ -2451,6 +2481,7 @@ export default function RecordGame() {
     chunkSeqRef.current = 0;
     const newSessionId = createRecordingSessionId();
     recordingSessionIdRef.current = newSessionId;
+    recordingSessionsRef.current.push({ sessionId: newSessionId, mimeType });
     blobAssemblyPromiseRef.current = null;
 
     const newRecorder = new MediaRecorder(stream, {
@@ -2496,7 +2527,7 @@ export default function RecordGame() {
               return;
             }
             const b = new Blob(chunks, { type: mimeType });
-            deleteSession(sessionId).catch(() => {});
+            // Pausing must not delete the only durable copy of this segment.
             resolve(b);
           })
           .catch(() => resolve(null));
@@ -2545,6 +2576,7 @@ export default function RecordGame() {
     chunkSeqRef.current = 0;
     const newSessionId = createRecordingSessionId();
     recordingSessionIdRef.current = newSessionId;
+    recordingSessionsRef.current.push({ sessionId: newSessionId, mimeType });
     blobAssemblyPromiseRef.current = null;
 
     const newRecorder = new MediaRecorder(stream, {
@@ -2577,13 +2609,13 @@ export default function RecordGame() {
     setRecordedPreviewUrl(null);
     setRecordedBlob(null);
     setRecordedSegments([]);
+    blobAssemblyPromiseRef.current = null;
     setHasRecording(false);
     setExistingVideoObjectPath(null);
     setEvents([]);
-    if (recordingSessionIdRef.current) {
-      deleteSession(recordingSessionIdRef.current).catch(() => {});
-      recordingSessionIdRef.current = null;
-    }
+    recordingSessionsRef.current.forEach(session => { deleteSession(session.sessionId).catch(() => {}); });
+    recordingSessionsRef.current = [];
+    recordingSessionIdRef.current = null;
     toast({ title: "Video discarded", description: "Your stats are kept — the game will save without a video." });
   };
 
@@ -3170,10 +3202,8 @@ export default function RecordGame() {
         assemblyStuckIntervalRef.current = null;
       }
     };
-    // Hard 30-second cap: if the MediaRecorder's onstop never fires (e.g.
-    // the browser silently dropped the recording), resolve with null so the
-    // game saves with stats-only rather than hanging forever.
-    // assemblyCancelRef also lets the UI "Skip video" button trigger this early.
+    // Stop waiting after 30 seconds, but retain the recording and require a
+    // retry or an explicit stats-only choice rather than silently discarding it.
     const assemblyTimeout = <T,>(p: Promise<T>) => {
       let cancelFn!: () => void;
       const escape = new Promise<null>(res => {
@@ -3213,23 +3243,29 @@ export default function RecordGame() {
     // MediaRecorder format). Raw MP4 concatenation produces an invalid file
     // because each segment starts a fresh moov atom; ffmpeg's concat demuxer
     // correctly offsets the second half's timestamps so every event is seekable.
-    let segmentsToMerge: Blob[] | null = null;
-
-    if (recordedSegments.length > 0) {
-      const allParts = [...recordedSegments, ...(blobToUpload ? [blobToUpload] : [])];
-      if (allParts.length > 0) {
-        const mimeType = (blobToUpload ?? recordedSegments[0]).type || "video/webm";
-        if (allParts.length > 1) {
-          // Always merge multi-segment recordings server-side via ffmpeg.
-          // Raw blob concatenation is invalid for both MP4 (each segment has
-          // its own moov atom) and WebM (each segment has its own EBML header
-          // with timestamps that restart from 0). ffmpeg's concat demuxer
-          // correctly offsets the second half's timestamps so every event is
-          // seekable and highlights land on the right moment.
-          segmentsToMerge = allParts;
-          blobToUpload = null;
-        }
-      }
+    const recordingParts = selectRecordingParts(recordedSegments, blobToUpload);
+    const segmentsToMerge = recordingParts.length > 1 ? recordingParts : null;
+    blobToUpload = recordingParts.length === 1 ? recordingParts[0] : null;
+    const expectsLocalVideo = didAttemptRecordingRef.current && !didDiscardVideoRef.current;
+    const recordingIncomplete = recordingParts.length === 0 ||
+      recordingParts.length < recordingSessionsRef.current.length;
+    if (expectsLocalVideo && recordingIncomplete && !skipVideo) {
+      // A timeout, failed disk read, or unfinished pause is NOT a stats-only save.
+      // Stay on the recording page with the draft and every disk session intact.
+      savingRef.current = false;
+      setUploadFailed(true);
+      trackEvent("recording_save_deferred", {
+        reason: recordingParts.length ? "missing_segment" : "no_readable_video",
+        stored_session_count: recordingSessionsRef.current.length,
+        readable_part_count: recordingParts.length,
+      });
+      toast({
+        title: "Video is not ready — keep this page open",
+        description: "Your stats are kept here and local footage has not been deleted. Retry Save Game, or choose Save stats only to keep the score while video recovery remains pending.",
+        variant: "destructive",
+        duration: 20000,
+      });
+      return;
     }
 
     const isWin = teamScore > opponentScore;
@@ -3258,9 +3294,15 @@ export default function RecordGame() {
 
       let newGameId: number;
       try {
-        const created = await createGame.mutateAsync({ data: bgPayload });
-        newGameId = (created as any).id;
-        trackActivationMilestone("first_game_created", user?.id, user?.createdAt?.getTime(), "record");
+        if (savedNewGameIdRef.current) {
+          newGameId = savedNewGameIdRef.current;
+          await updateGame.mutateAsync({ gameId: newGameId, data: bgPayload });
+        } else {
+          const created = await createGame.mutateAsync({ data: bgPayload });
+          newGameId = created.id;
+          savedNewGameIdRef.current = newGameId;
+          trackActivationMilestone("first_game_created", user?.id, user?.createdAt?.getTime(), "record");
+        }
       } catch (err) {
         savingRef.current = false;
         const description = err instanceof Error ? err.message.replace(/^HTTP \d+ [^:]*:\s*/, "") : undefined;
@@ -3279,6 +3321,7 @@ export default function RecordGame() {
       // remain available for retry if the upload fails or the page refreshes.
       const capturedSessionId = recordingSessionIdRef.current;
       const capturedMimeType = mediaRecorderRef.current?.mimeType ?? null;
+      const capturedSessions = [...recordingSessionsRef.current];
 
       // Persist a pending-upload marker so PendingVideoUploadRecoverer can
       // reassemble the footage from IndexedDB and retry on the next app load.
@@ -3286,20 +3329,19 @@ export default function RecordGame() {
       // same session are all recoverable, not just the most recent one.
       if (capturedSessionId) {
         try {
-          const existing: unknown[] = JSON.parse(localStorage.getItem(PENDING_VIDEO_UPLOADS_KEY) ?? "[]");
-          const entry = {
+          queuePendingRecording({
             gameId: newGameId,
             opponent,
             sessionId: capturedSessionId,
             mimeType: capturedMimeType,
+            sessions: capturedSessions,
             savedAt: Date.now(),
-          };
-          // Deduplicate by gameId in case of a double-save
-          const deduped = (Array.isArray(existing) ? existing : []).filter(
-            (e) => (e as { gameId: number }).gameId !== newGameId,
-          );
-          localStorage.setItem(PENDING_VIDEO_UPLOADS_KEY, JSON.stringify([...deduped, entry]));
-        } catch {}
+          });
+        } catch {
+          savingRef.current = false;
+          toast({ title: "Stats saved — keep this page open", description: "Your browser could not store the video retry information. No footage has been deleted. Retry Save Game without closing this page.", variant: "destructive", duration: 20000 });
+          return;
+        }
       }
 
       localStorage.removeItem(DRAFT_STORAGE_KEY);
@@ -3313,37 +3355,13 @@ export default function RecordGame() {
         duration: 20000,
       });
 
-      const capturedSegs = segmentsToMerge;
-      const capturedBlob = blobToUpload;
       const capturedOpponent = opponent;
       const capturedGameId = newGameId;
 
       backgroundUpload.start(
         capturedGameId,
         capturedOpponent,
-        async (onProgress, signal) => {
-          if (capturedSegs) {
-            const segPaths: string[] = [];
-            for (let i = 0; i < capturedSegs.length; i++) {
-              const segPath = await uploadVideoBlob(capturedSegs[i], (pct) => {
-                onProgress(Math.round((i / capturedSegs.length) * 85 + (pct / 100) * (85 / capturedSegs.length)));
-              }, signal);
-              segPaths.push(segPath);
-            }
-            const concatRes = await fetch('/api/storage/concat-segments', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ segmentPaths: segPaths }),
-              signal,
-            });
-            if (!concatRes.ok) throw new Error('Failed to merge video halves on server');
-            const { videoObjectPath: mergedPath } = await concatRes.json();
-            return mergedPath;
-          } else if (capturedBlob) {
-            return uploadVideoBlob(capturedBlob, onProgress, signal);
-          }
-          return null;
-        },
+        (onProgress, signal) => uploadRecordingParts(recordingParts, onProgress, signal),
         async (objectPath) => {
           const patchRes = await fetch(`/api/games/${capturedGameId}/video`, {
             method: 'PATCH',
@@ -3353,15 +3371,9 @@ export default function RecordGame() {
           if (!patchRes.ok) throw new Error('Failed to attach video to game');
           // Upload succeeded — clean up IndexedDB and remove this game's
           // entry from the pending-uploads array.
-          if (capturedSessionId) deleteSession(capturedSessionId).catch(() => {});
-          try {
-            const arr: unknown[] = JSON.parse(localStorage.getItem(PENDING_VIDEO_UPLOADS_KEY) ?? "[]");
-            const filtered = (Array.isArray(arr) ? arr : []).filter(
-              (e) => (e as { gameId: number }).gameId !== capturedGameId,
-            );
-            if (filtered.length === 0) localStorage.removeItem(PENDING_VIDEO_UPLOADS_KEY);
-            else localStorage.setItem(PENDING_VIDEO_UPLOADS_KEY, JSON.stringify(filtered));
-          } catch {}
+          capturedSessions.forEach(session => { deleteSession(session.sessionId).catch(() => {}); });
+          if (!capturedSessions.length && capturedSessionId) deleteSession(capturedSessionId).catch(() => {});
+          removePendingEntry(capturedGameId);
           // The attachment endpoint has durably queued eligible reels.
         },
       );
@@ -3434,10 +3446,16 @@ export default function RecordGame() {
     };
 
     try {
+      let savedGameId = gameId as number;
       if (isEditing) {
         await updateGame.mutateAsync({ gameId: gameId as number, data: payload });
+      } else if (savedNewGameIdRef.current) {
+        savedGameId = savedNewGameIdRef.current;
+        await updateGame.mutateAsync({ gameId: savedGameId, data: payload });
       } else {
-        await createGame.mutateAsync({ data: payload });
+        const created = await createGame.mutateAsync({ data: payload });
+        savedGameId = created.id;
+        savedNewGameIdRef.current = savedGameId;
         trackActivationMilestone("first_game_created", user?.id, user?.createdAt?.getTime(), "record");
       }
       trackEvent("game_saved", {
@@ -3449,17 +3467,25 @@ export default function RecordGame() {
         result,
       });
 
-      const videoWasExpectedButMissing =
-        didAttemptRecordingRef.current &&
-        !didDiscardVideoRef.current &&
-        !videoObjectPath;
+      const videoWasExpectedButMissing = expectsLocalVideo && (skipVideo || recordingIncomplete);
+      if (videoWasExpectedButMissing && recordingSessionIdRef.current) {
+        // Explicit stats-only is not consent to discard the recording.
+        queuePendingRecording({
+          gameId: savedGameId,
+          opponent,
+          sessionId: recordingSessionIdRef.current,
+          mimeType: mediaRecorderRef.current?.mimeType ?? null,
+          sessions: [...recordingSessionsRef.current],
+          previousVideoObjectPath: existingVideoObjectPath,
+          savedAt: Date.now(),
+        });
+      }
 
       if (videoWasExpectedButMissing) {
         toast({
-          title: isEditing ? "Game updated — no video saved" : "Game saved — no video",
-          description: "Your stats were saved, but the recording wasn't captured. Open this game to try uploading it again.",
-          variant: "destructive",
-          duration: 8000,
+          title: "Stats saved — video recovery pending",
+          description: "Any locally stored footage has been retained for this game. StecStats will try it again when reopened or back online. Recovery is not guaranteed if the browser did not capture video.",
+          duration: 20000,
         });
       } else {
         toast({ title: isEditing ? "Game updated" : "Game recorded" });
@@ -3472,12 +3498,14 @@ export default function RecordGame() {
       queryClient.invalidateQueries({ queryKey: getListTeamGamesQueryKey(parseInt(teamId, 10)) });
 
       localStorage.removeItem(DRAFT_STORAGE_KEY);
-      if (recordingSessionIdRef.current) {
-        deleteSession(recordingSessionIdRef.current).catch(() => {});
+      if (!videoWasExpectedButMissing && videoObjectPath && expectsLocalVideo) {
+        recordingSessionsRef.current.forEach(session => { deleteSession(session.sessionId).catch(() => {}); });
+        removePendingEntry(savedGameId);
         recordingSessionIdRef.current = null;
       }
 
       navigate("/dashboard");
+      if (videoWasExpectedButMissing) window.dispatchEvent(new Event("stec:recording-ready"));
     } catch(err) {
       savingRef.current = false;
       const description = err instanceof Error ? err.message.replace(/^HTTP \d+ [^:]*:\s*/, "") : undefined;
