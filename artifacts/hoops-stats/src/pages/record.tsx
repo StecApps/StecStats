@@ -3,6 +3,7 @@ import { useAuth, useUser } from "@clerk/react";
 import { backgroundUpload } from "@/lib/backgroundUpload";
 import { queuePendingRecording, removePendingEntry } from "@/lib/pendingVideoRecovery";
 import { selectRecordingParts, uploadRecordingParts, type RecordingSession } from "@/lib/recordingVideo";
+import { hasRecordingChunkStalled } from "@/lib/recordingHealth";
 import { uploadVideoBlob } from "@/lib/videoUpload";
 import FilmRoom from "@/components/film-room";
 import FullFilmActions from "@/components/full-film-actions";
@@ -642,6 +643,8 @@ export default function RecordGame() {
   );
   const [isRecording, setIsRecording] = useState(false);
   const [isRecordingPaused, setIsRecordingPaused] = useState(false);
+  const [recordingCaptureWarning, setRecordingCaptureWarning] = useState<string | null>(null);
+  const captureWarningShownRef = useRef(false);
   const [hasRecording, setHasRecording] = useState(false);
   const [recordedSegments, setRecordedSegments] = useState<Blob[]>([]);
   const [recordedBlob, setRecordedBlob] = useState<Blob | null>(null);
@@ -1913,6 +1916,33 @@ export default function RecordGame() {
   };
 
   const installUnexpectedStopHandler = (recorder: MediaRecorder, sessionId: string, mimeType: string) => {
+    let lastNonEmptyChunkAt = performance.now();
+    let warningShown = false;
+    const watchdog = window.setInterval(() => {
+      if (recorder.state !== "recording") {
+        window.clearInterval(watchdog);
+        return;
+      }
+      if (warningShown || !hasRecordingChunkStalled(performance.now(), lastNonEmptyChunkAt)) return;
+
+      warningShown = true;
+      const warning = "No video data has arrived for 15 seconds. The recording may be incomplete, even if the timer is still moving. Check the camera preview and stop/save if it has frozen.";
+      setRecordingCaptureWarning(warning);
+      if (!captureWarningShownRef.current) {
+        captureWarningShownRef.current = true;
+        toast({
+          title: "Video capture may have stalled",
+          description: "The recording timer is not proof that footage is being saved. Check the camera preview; stop and save if it is frozen.",
+          variant: "destructive",
+          duration: 20000,
+        });
+      }
+    }, 1000);
+    recorder.addEventListener("dataavailable", (event) => {
+      if (event.data.size > 0) lastNonEmptyChunkAt = performance.now();
+    });
+    recorder.addEventListener("stop", () => window.clearInterval(watchdog), { once: true });
+
     recorder.onstop = () => {
       setIsRecording(false);
       setIsRecordingPaused(false);
@@ -2327,6 +2357,8 @@ export default function RecordGame() {
 
       mediaRecorderRef.current = recorder;
       recordingStartRef.current = Date.now();
+      setRecordingCaptureWarning(null);
+      captureWarningShownRef.current = false;
       recorder.start(3000);
       trackEvent("recording_started", {
         capture_mode: usesCanvasRef.current ? "canvas" : "raw",
@@ -4579,12 +4611,17 @@ export default function RecordGame() {
             <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2 [&_button]:pointer-events-auto">
               <div className="flex flex-col gap-2 min-w-0">
                 <span className="flex items-center gap-2 text-sm font-semibold text-white bg-black/50 rounded-full px-3 py-1 backdrop-blur-sm">
-                  <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse shrink-0" />
+                  <span className={`w-2 h-2 rounded-full shrink-0 ${recordingCaptureWarning ? "bg-amber-400" : "bg-red-500 animate-pulse"}`} />
                   {formatMs(elapsedMs)}
                   {recordedSegments.length > 0 && (
                     <span className="text-primary text-xs font-bold tabular-nums">H{recordedSegments.length + 1}</span>
                   )}
                 </span>
+                {recordingCaptureWarning && (
+                  <p role="alert" className="pointer-events-auto max-w-md rounded-lg border border-amber-300/50 bg-amber-950/90 px-3 py-2 text-xs font-semibold leading-relaxed text-amber-100 shadow-lg">
+                    {recordingCaptureWarning}
+                  </p>
+                )}
                 {isLive && liveCode && (
                   <div className="flex flex-col gap-1 rounded-lg bg-black/50 px-3 py-2 backdrop-blur-sm text-white pointer-events-auto max-w-full">
                     <span className="flex items-center gap-2 text-xs font-semibold">
