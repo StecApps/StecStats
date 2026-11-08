@@ -32,3 +32,9 @@ After the concat demuxer assigns continuous PTS, do not apply `setpts=PTS-STARTP
 **Why:** Switching source resolution (720p to 1080p) reinitializes the filter graph. STARTPTS then rebases the second source to zero and its video frames are dropped while audio continues.
 
 **How to apply:** Preserve the demuxer's global PTS and normalize frame rate without rebasing. Regression inputs must differ in both frame rate and resolution as well as omit duration metadata.
+
+Search hidden secondary game records as well as the film-retention ledger when looking for recovery sources.
+
+**Why:** Older merged games can still point at only one original recording while the other part remains attached to a hidden secondary game. Cached combined durations can make the linked single-part video appear longer than its actual packets.
+
+**How to apply:** Inspect each original source's video and audio timelines independently before concluding footage is lost. Preserve both sources and reconstruct the complete master only after their order and event-time mapping are established.

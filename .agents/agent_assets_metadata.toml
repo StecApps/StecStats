@@ -545,3 +545,17 @@ mtime_ms = 1793332808797
 storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:aae487fc-cd3a-4c3a-8c60-4afde524dae2/979d86ef-2c1e-44ee-bf27-1ef967245539/96bc5723-652d-4ff4-8afe-5209745e8bab"
 storage_version_token = "1793332809113130"
 content_type = "text/html;profile=replit-chart"
+
+[[outputs]]
+id = "EpJTvN3HKqp32iTlpMXBP"
+uri = "file://generated-artifacts/film-audit/StecStats-footage-audit.html"
+type = "html"
+title = "StecStats Footage Audit"
+description = "Read-only source audit of 22 prior recordings, with packet coverage, timeline comparisons, and decoded frame samples. Originals and app badges were not changed."
+logical_id = "51acb4e1-b9e2-4cb6-980d-72452a551c63"
+content_hash = "sha256:0dea1404f63d8478f79ed3890e428b08259bfe404bf44d35ccff735d9c3c16d2"
+size = 1133820
+mtime_ms = 1794172476509
+storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:aae487fc-cd3a-4c3a-8c60-4afde524dae2/51acb4e1-b9e2-4cb6-980d-72452a551c63/4e249e07-7bfc-444b-ab6b-5db9294e9c80"
+storage_version_token = "1794172542083360"
+content_type = "text/html"
