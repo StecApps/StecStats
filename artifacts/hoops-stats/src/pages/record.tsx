@@ -2554,6 +2554,10 @@ export default function RecordGame() {
 
     const mimeType = recorder.mimeType;
     const sessionId = recordingSessionIdRef.current ?? "";
+    // Finalization/IndexedDB reads are not recorded footage. Start the pause
+    // at stop(), not after the async flush, or every resume shifts film tags
+    // forward by the encoder's finalization latency.
+    const pauseStartedAt = Date.now();
 
     const blob = await new Promise<Blob | null>((resolve) => {
       recorder.onstop = () => {
@@ -2586,7 +2590,7 @@ export default function RecordGame() {
     }
 
     if (!streamRef.current || !rawStreamRef.current?.getVideoTracks().some(t => t.readyState === "live")) return;
-    pauseStartTimeRef.current = Date.now();
+    pauseStartTimeRef.current = pauseStartedAt;
     setIsRecordingPaused(true);
     // isRecording stays true — camera stays alive, stats still tracked
     toast({
@@ -3180,7 +3184,7 @@ export default function RecordGame() {
       return { ...prev, [pid]: { ...pStats, ...updates } };
     });
 
-    if (isRecording && !isRecordingPaused) {
+    if (isRecording && !isRecordingPaused && mediaRecorderRef.current?.state === "recording") {
       const videoTimestampMs = Math.max(0, Date.now() - recordingStartRef.current + timestampOffsetMs);
       setEvents(prev => [...prev, { playerId: pid, statField: field, delta: increment, videoTimestampMs }]);
     } else if (isRecording && isRecordingPaused && increment > 0) {
@@ -4581,7 +4585,7 @@ export default function RecordGame() {
       </div>
 
       {isRecording && (
-        <div className="fixed inset-0 z-[9999] flex flex-col tablet-landscape:flex-row bg-black">
+        <div data-testid="recording-overlay" className="fixed inset-0 z-[9999] flex flex-col tablet-landscape:flex-row bg-black">
           <div ref={previewContainerRef} className="relative flex-[4] tablet-landscape:flex-1 min-h-0 tablet-landscape:min-w-0 bg-black" style={{ touchAction: "none" }} onPointerUp={handlePreviewTap}>
             <video
               ref={livePreviewRef}

@@ -9,11 +9,15 @@ export type RecordingGame = {
 };
 export type RecordingEvent = { videoTimestampMs: number; delta: number; statField: string };
 
+// Frame/cluster finalization is a bounded edge effect, not a percentage of a
+// game's length. Scaling this allowance can hide entire missing minutes.
+export const RECORDING_FINALIZATION_TOLERANCE_MS = 1_250;
+
 export function hasContinuousPacketEvidence(game: RecordingGame): boolean {
   const evidence = game.videoPacketEvidence;
   return !!evidence && evidence.objectPath === game.videoObjectPath &&
     evidence.durationMs > 0 &&
-    evidence.durationMs - evidence.coveredDurationMs <= Math.max(10_000, evidence.durationMs * 0.02);
+    evidence.durationMs - evidence.coveredDurationMs <= RECORDING_FINALIZATION_TOLERANCE_MS;
 }
 export const HIGHLIGHT_FIELDS = new Set(["twoMade", "threeMade", "ftMade", "rebounds", "assists", "steals", "blocks"]);
 export const LOWLIGHT_FIELDS = new Set(["ftAttempted", "twoAttempted", "threeAttempted", "turnovers"]);
@@ -58,7 +62,7 @@ export function recordingAssessment(game: RecordingGame, eligibleEvents: Recordi
     return { recordingStatus: "uncertain" as const, recordingMessage: "Recording unverified — upload is stored, but playable footage coverage has not been confirmed. Reels may omit tagged plays. All source footage and stats are retained." };
   }
   // A small final-cluster/frame difference is not proof of lost footage.
-  const tolerance = Math.max(10_000, target * 0.02);
+  const tolerance = RECORDING_FINALIZATION_TOLERANCE_MS;
   const missingEnd = target - evidence.durationMs > tolerance;
   const missingPackets = Math.max(target, evidence.durationMs) - evidence.coveredDurationMs > tolerance;
   if (missingEnd || missingPackets) {

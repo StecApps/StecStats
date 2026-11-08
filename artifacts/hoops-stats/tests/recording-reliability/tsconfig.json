@@ -1,0 +1,11 @@
+{
+  "extends": "../../tsconfig.json",
+  "include": ["./*.ts", "./*.tsx"],
+  "exclude": [],
+  "compilerOptions": {
+    "incremental": false
+  },
+  "references": [
+    { "path": "../../../../lib/api-client-react" }
+  ]
+}

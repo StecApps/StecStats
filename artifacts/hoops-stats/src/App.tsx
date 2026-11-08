@@ -553,7 +553,7 @@ function AdsAttributionSubmitter() {
  * them in sequence so all games from a multi-game session are recovered, not
  * just the most-recently saved one.
  */
-function PendingVideoUploadRecoverer() {
+export function PendingVideoUploadRecoverer() {
   const startedRef = useRef(false);
 
   useEffect(() => {

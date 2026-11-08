@@ -26,6 +26,8 @@ const chromiumExecutable = resolveChromiumExecutable();
 
 export default defineConfig({
   testDir: "./tests",
+  // Long synthetic capture owns an isolated server/config and is opt-in.
+  testIgnore: "**/recording-reliability/**",
   timeout: 45_000,
   fullyParallel: false,
   forbidOnly: !!process.env.CI,

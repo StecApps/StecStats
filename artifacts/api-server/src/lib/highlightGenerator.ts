@@ -2110,7 +2110,7 @@ export async function countEligibleMomentsForTeam(teamId: number): Promise<numbe
   return events.filter((e) => e.delta > 0 && HIGHLIGHT_FIELDS.has(e.statField)).length;
 }
 
-function buildSegments(
+export function buildSegments(
   eligible: { videoTimestampMs: number; playerId: number; statField: string }[],
   duration: number,
   nameById: Map<number, string>,
@@ -2176,7 +2176,7 @@ function buildSegments(
  * with `prefix` so multiple games can render into the same tmp dir without
  * filename collisions. Returns the list of chunk paths in playback order.
  */
-async function renderGameSegments(
+export async function renderGameSegments(
   srcPath: string | null,
   tmpDir: string,
   prefix: string,
@@ -2194,6 +2194,7 @@ async function renderGameSegments(
   chunkedSrc?: { chunkObjectPaths: string[]; signal?: AbortSignal },
   onClipComplete?: (completed: number, total: number) => Promise<void>,
   signal?: AbortSignal,
+  logoFile: string = LOGO_FILE,
 ): Promise<{ segPaths: string[]; hasAudio: boolean }> {
   const chunked = chunkedSrc != null && chunkedSrc.chunkObjectPaths.length > 0;
   if (!chunked && srcPath == null) {
@@ -2704,7 +2705,7 @@ async function renderGameSegments(
       ...(input.concatInput ? ["-f", "concat", "-safe", "0"] : []),
       "-ss", input.seek.toFixed(3),
       "-i", input.path,
-      "-loop", "1", "-i", LOGO_FILE,
+      "-loop", "1", "-i", logoFile,
       "-t", segDur.toFixed(3),
       "-filter_complex", filterComplex,
       "-map", "[out]",

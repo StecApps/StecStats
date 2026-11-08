@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { recordingAssessment, assessRecordingEvents, hasContinuousPacketEvidence, eventFilmTime, type RecordingGame } from "../recordingIntegrity";
+import { recordingAssessment, assessRecordingEvents, hasContinuousPacketEvidence, eventFilmTime, RECORDING_FINALIZATION_TOLERANCE_MS, type RecordingGame } from "../recordingIntegrity";
 
 const path = "/objects/original.webm";
 const game = (overrides: Partial<RecordingGame> = {}): RecordingGame => ({
@@ -43,7 +43,46 @@ describe("saved recording integrity", () => {
     expect(hasContinuousPacketEvidence(game())).toBe(true);
   });
   it("verifies a matching complete recording and tolerates frame/cluster boundaries", () => {
-    expect(recordingAssessment(game({ expectedRecordingDurationMs: 180_000 }), [event(178_000)]).recordingStatus).toBe("verified");
+    expect(recordingAssessment(game({ expectedRecordingDurationMs: 175_800 }), [event(175_500)]).recordingStatus).toBe("verified");
+  });
+  it("does not verify a one-hour recording missing its final minute", () => {
+    const truncated = game({
+      expectedRecordingDurationMs: 3_600_000,
+      videoPacketEvidence: { objectPath: path, durationMs: 3_540_000, coveredDurationMs: 3_540_000 },
+    });
+    expect(recordingAssessment(truncated, []).recordingStatus).toBe("incomplete");
+    // The last eligible play also catches the loss without capture metadata.
+    expect(recordingAssessment({ ...truncated, expectedRecordingDurationMs: null }, [event(3_600_000)]).recordingStatus).toBe("incomplete");
+  });
+  it("does not verify a one-hour timeline with a missing internal minute", () => {
+    const gapped = game({
+      expectedRecordingDurationMs: 3_600_000,
+      videoPacketEvidence: { objectPath: path, durationMs: 3_600_000, coveredDurationMs: 3_540_000 },
+    });
+    expect(recordingAssessment(gapped, []).recordingStatus).toBe("incomplete");
+    expect(hasContinuousPacketEvidence(gapped)).toBe(false);
+  });
+  it.each([60_000, 3_600_000, 7_200_000])("keeps the finalization allowance fixed at %i ms of capture", durationMs => {
+    const margin = RECORDING_FINALIZATION_TOLERANCE_MS;
+    const edge = game({
+      expectedRecordingDurationMs: durationMs,
+      videoPacketEvidence: { objectPath: path, durationMs: durationMs - margin, coveredDurationMs: durationMs - margin },
+    });
+    expect(recordingAssessment(edge, []).recordingStatus).toBe("verified");
+    const beyond = { ...edge, expectedRecordingDurationMs: durationMs + 1 };
+    expect(recordingAssessment(beyond, []).recordingStatus).toBe("incomplete");
+
+    const gapEdge = game({
+      expectedRecordingDurationMs: durationMs,
+      videoPacketEvidence: { objectPath: path, durationMs, coveredDurationMs: durationMs - margin },
+    });
+    expect(recordingAssessment(gapEdge, []).recordingStatus).toBe("verified");
+    expect(hasContinuousPacketEvidence(gapEdge)).toBe(true);
+    const gapBeyond = { ...gapEdge, videoPacketEvidence: {
+      objectPath: path, durationMs, coveredDurationMs: durationMs - margin - 1,
+    } };
+    expect(recordingAssessment(gapBeyond, []).recordingStatus).toBe("incomplete");
+    expect(hasContinuousPacketEvidence(gapBeyond)).toBe(false);
   });
   it("maps offset and removed halftime gaps just like reels, without retiming events", () => {
     const source = game({ expectedRecordingDurationMs: null, videoOffsetMs: 5000, videoHalf2StartMs: 190_000, videoHalftimeGapMs: 60_000 });
