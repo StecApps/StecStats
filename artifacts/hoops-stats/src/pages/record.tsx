@@ -3,7 +3,7 @@ import { useAuth, useUser } from "@clerk/react";
 import { backgroundUpload } from "@/lib/backgroundUpload";
 import { queuePendingRecording, removePendingEntry } from "@/lib/pendingVideoRecovery";
 import { selectRecordingParts, uploadRecordingParts, type RecordingSession } from "@/lib/recordingVideo";
-import { hasRecordingChunkStalled } from "@/lib/recordingHealth";
+import { watchRecordingCapture } from "@/lib/recordingHealth";
 import { uploadVideoBlob } from "@/lib/videoUpload";
 import FilmRoom from "@/components/film-room";
 import FullFilmActions from "@/components/full-film-actions";
@@ -1916,32 +1916,26 @@ export default function RecordGame() {
   };
 
   const installUnexpectedStopHandler = (recorder: MediaRecorder, sessionId: string, mimeType: string) => {
-    let lastNonEmptyChunkAt = performance.now();
-    let warningShown = false;
-    const watchdog = window.setInterval(() => {
-      if (recorder.state !== "recording") {
-        window.clearInterval(watchdog);
-        return;
-      }
-      if (warningShown || !hasRecordingChunkStalled(performance.now(), lastNonEmptyChunkAt)) return;
-
-      warningShown = true;
-      const warning = "No video data has arrived for 15 seconds. The recording may be incomplete, even if the timer is still moving. Check the camera preview and stop/save if it has frozen.";
-      setRecordingCaptureWarning(warning);
-      if (!captureWarningShownRef.current) {
-        captureWarningShownRef.current = true;
-        toast({
-          title: "Video capture may have stalled",
-          description: "The recording timer is not proof that footage is being saved. Check the camera preview; stop and save if it is frozen.",
-          variant: "destructive",
-          duration: 20000,
-        });
-      }
-    }, 1000);
-    recorder.addEventListener("dataavailable", (event) => {
-      if (event.data.size > 0) lastNonEmptyChunkAt = performance.now();
-    });
-    recorder.addEventListener("stop", () => window.clearInterval(watchdog), { once: true });
+    watchRecordingCapture(
+      recorder,
+      () => usesCanvasRef.current ? sourceVideoRef.current : livePreviewRef.current,
+      (reason) => {
+        const warning = reason === "camera-frames"
+          ? "The camera has not delivered a new frame for 15 seconds. Footage may be missing even though the timer is moving. Stop and save what was captured; your stats are kept."
+          : "No recorded media data has arrived for 15 seconds. Capture cannot be confirmed, even though the timer is moving. Stop and save what was captured; your stats are kept.";
+        setRecordingCaptureWarning(warning);
+        if (!captureWarningShownRef.current) {
+          captureWarningShownRef.current = true;
+          setSidelineMode(false);
+          toast({
+            title: "Video capture cannot be confirmed",
+            description: "The timer is not proof that footage is being saved. Stop and save what was captured. Your stats are kept.",
+            variant: "destructive",
+            duration: 20000,
+          });
+        }
+      },
+    );
 
     recorder.onstop = () => {
       setIsRecording(false);

@@ -120,3 +120,4 @@
 - [Failed publish can still apply schema](failed-publish-schema.md) — a VM readiness failure can leave new production tables in place while the previous app version serves traffic.
 - [Homepage marketing direction](homepage-marketing-direction.md) — approved visual-first scoring demo with own game footage; keep illustrative scores clearly labeled.
 - [Free signup and trial strategy](free-and-trial-strategy.md) — preserve card-free Free signup; offer a separate, optional card-backed Pro trial.
+- [Browser recording fail-safe policy](browser-recording-failsafe.md) — liveness timeouts warn without stopping or discarding capture; warning-only changes are not root-cause fixes.
