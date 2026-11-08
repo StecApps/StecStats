@@ -1,7 +1,8 @@
 #!/bin/bash
 set -e
 pnpm install --no-frozen-lockfile
-# Database additions used by the API are applied idempotently at boot. Avoid a
-# broad drizzle push here: it may propose deleting legacy production columns
-# that are intentionally retained outside the current Drizzle schema.
+# Apply these additive changes to development before rebuilding consumers.
+# Do not use a broad schema push: legacy columns must be retained.
+# Production schema changes belong to the platform's schema synchronization.
+node lib/db/scripts/apply-dev-recording-schema.mjs
 pnpm -w run typecheck:libs
