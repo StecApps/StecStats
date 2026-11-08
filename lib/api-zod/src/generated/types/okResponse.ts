@@ -5,7 +5,10 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
+import type { OkResponseRecordingStatus } from './okResponseRecordingStatus';
 
 export interface OkResponse {
   ok: boolean;
+  recordingStatus?: OkResponseRecordingStatus;
+  recordingMessage?: string | null;
 }

@@ -20,6 +20,11 @@ export interface GameUpdate {
   /** @minimum 0 */
   opponentScore: number;
   videoObjectPath?: string | null;
+  /**
+     * @minimum 0
+     * @maximum 2147483647
+     */
+  expectedRecordingDurationMs?: number | null;
   videoOffsetMs?: number | null;
   stats: PlayerGameStatInput[];
   events: GameEvent[];

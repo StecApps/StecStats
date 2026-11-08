@@ -83,6 +83,13 @@ export const gamesTable = pgTable("games", {
   // stored file (WebM tail cluster scan / MP4 header). Used to detect stat
   // events that happened after the recording stopped ("off film").
   videoDurationMs: integer("video_duration_ms"),
+  expectedRecordingDurationMs: integer("expected_recording_duration_ms"),
+  // Only a completed packet scan of this exact source can verify coverage.
+  videoPacketEvidence: jsonb("video_packet_evidence").$type<{
+    objectPath: string;
+    durationMs: number;
+    coveredDurationMs: number;
+  }>(),
   // When a coach loses internet mid-game and re-creates the game, they end up
   // with multiple partial game records.  The merge endpoint combines them into
   // one: secondary games are kept for audit purposes but hidden from listings

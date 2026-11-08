@@ -303,7 +303,10 @@ vi.mock("../../lib/highlightGenerator", () => ({
   cancelHighlightGeneration: vi.fn(),
   cancelProxyBuild: vi.fn(),
   countEligibleMoments: vi.fn().mockResolvedValue(5),
-  getHighlightCoverage: vi.fn().mockResolvedValue({ eligibleMoments: 5, onFilmMoments: 3 }),
+  getHighlightCoverage: vi.fn().mockResolvedValue({
+    eligibleMoments: 5, onFilmMoments: 3,
+    recordingStatus: "incomplete", recordingMessage: "Incomplete recording — source footage and stats retained.",
+  }),
   generateHighlight: vi.fn(),
   cancelHighlightJob: vi.fn(),
   cancelHighlightRun: vi.fn(),
@@ -354,6 +357,7 @@ vi.mock("child_process", () => {
 vi.mock("fs", async () => {
   const { Readable } = await import("stream");
   return {
+    existsSync: vi.fn().mockReturnValue(false),
     promises: {
       mkdtemp: vi.fn().mockResolvedValue("/tmp/test-stub"),
       writeFile: vi.fn().mockResolvedValue(undefined),
@@ -763,10 +767,15 @@ describe("GET /api/games/:gameId/highlight — youtubeUrl included in response",
     const body = (await res.json()) as {
       status: string;
       youtubeUrl: string | null;
+      recordingStatus: string;
+      recordingMessage: string | null;
     };
 
     // Status must be "ready" for the reel to be playable.
     expect(body.status).toBe("ready");
+    // Encode success is not a declaration that the recording is complete.
+    expect(body.recordingStatus).toBe("incomplete");
+    expect(body.recordingMessage).toContain("source footage and stats retained");
 
     // youtubeUrl must be present so the mobile client renders the button.
     expect(body.youtubeUrl).toBe("https://youtu.be/example123");

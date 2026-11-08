@@ -13,6 +13,17 @@ function storageFor(entries: Record<string, string>) {
 }
 
 describe("non-destructive recording recovery", () => {
+  it("retains expected capture duration through reload and attached-upload replay", async () => {
+    const storage = storageFor({});
+    queuePendingRecording({ ...pending, expectedRecordingDurationMs: 3_540_000 }, storage);
+    const [recovered] = readPendingQueue(storage);
+    const load = vi.fn().mockResolvedValue(new Response(JSON.stringify({
+      id: pending.gameId, videoObjectPath: "/objects/uploaded.webm", recordingStatus: "uncertain",
+    })));
+    expect(await preparePendingRecording(recovered, load)).toEqual({ kind: "attached" });
+    expect(recovered.expectedRecordingDurationMs).toBe(3_540_000);
+    expect(readPendingQueue(storage)).toHaveLength(1);
+  });
   it("queues every paused/split session and preserves other games", () => {
     const storage = storageFor({});
     queuePendingRecording(pending, storage);

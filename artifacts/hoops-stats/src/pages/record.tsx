@@ -1,3 +1,5 @@
+import { RecordingCaptureClock } from "@/lib/recordingCaptureClock";
+import RecordingIntegrityNotice from "@/components/recording-integrity-notice";
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useAuth, useUser } from "@clerk/react";
 import { backgroundUpload } from "@/lib/backgroundUpload";
@@ -195,7 +197,8 @@ export default function RecordGame() {
       enabled: isEditing,
       queryKey: getGetGameHighlightQueryKey(gameId as number),
       refetchInterval: (query) =>
-        query.state.data?.status === "processing" ? 3000 : false,
+        query.state.data?.status === "processing" || query.state.data?.status === "queued" ? 3000
+          : query.state.data?.recordingStatus === "uncertain" ? 15000 : false,
     },
   });
 
@@ -204,7 +207,8 @@ export default function RecordGame() {
       enabled: isEditing,
       queryKey: getGetGameLowlightQueryKey(gameId as number),
       refetchInterval: (query) =>
-        query.state.data?.status === "processing" ? 3000 : false,
+        query.state.data?.status === "processing" || query.state.data?.status === "queued" ? 3000
+          : query.state.data?.recordingStatus === "uncertain" ? 15000 : false,
     },
   });
 
@@ -953,6 +957,7 @@ export default function RecordGame() {
   const didAttemptRecordingRef = useRef(false);
   const didDiscardVideoRef = useRef(false);
   const recordingStartRef = useRef<number>(0);
+  const captureClockRef = useRef(new RecordingCaptureClock());
   const pauseStartTimeRef = useRef<number | null>(null);
   // Throttle for the "stat logged while recording is paused" toast.
   const lastPausedStatWarnRef = useRef<number>(0);
@@ -1938,6 +1943,7 @@ export default function RecordGame() {
     );
 
     recorder.onstop = () => {
+      captureClockRef.current.stop();
       setIsRecording(false);
       setIsRecordingPaused(false);
       setCameraError("The recording stopped unexpectedly. Save the footage captured so far before continuing.");
@@ -2351,9 +2357,11 @@ export default function RecordGame() {
 
       mediaRecorderRef.current = recorder;
       recordingStartRef.current = Date.now();
+      captureClockRef.current.reset();
       setRecordingCaptureWarning(null);
       captureWarningShownRef.current = false;
       recorder.start(3000);
+      captureClockRef.current.start();
       trackEvent("recording_started", {
         capture_mode: usesCanvasRef.current ? "canvas" : "raw",
         has_audio: recordStream.getAudioTracks().length > 0,
@@ -2412,6 +2420,7 @@ export default function RecordGame() {
             .finally(() => stopMediaPipeline());
         };
       });
+      captureClockRef.current.stop();
       recorder.stop();
     } else {
       // Recorder already stopped (was paused) — just clean up the camera.
@@ -2446,6 +2455,7 @@ export default function RecordGame() {
           })
           .catch(() => { stopMediaPipeline(); resolve(null); });
       };
+      captureClockRef.current.stop();
       recorder.stop();
       setIsRecording(false);
       if (isLive) stopGoingLive();
@@ -2487,6 +2497,7 @@ export default function RecordGame() {
           })
           .catch(() => resolve(null));
       };
+      captureClockRef.current.stop();
       recorder.stop();
     });
 
@@ -2521,6 +2532,7 @@ export default function RecordGame() {
     installUnexpectedStopHandler(newRecorder, newSessionId, mimeType);
     mediaRecorderRef.current = newRecorder;
     newRecorder.start(3000);
+    captureClockRef.current.start();
 
     // Advance the recording reference clock by the gap consumed by the split
     // so that timestamps for 2nd-half stats map to the correct position in
@@ -2558,6 +2570,7 @@ export default function RecordGame() {
           })
           .catch(() => resolve(null));
       };
+      captureClockRef.current.stop();
       recorder.stop();
     });
 
@@ -2616,6 +2629,7 @@ export default function RecordGame() {
     installUnexpectedStopHandler(newRecorder, newSessionId, mimeType);
     mediaRecorderRef.current = newRecorder;
     newRecorder.start(3000);
+    captureClockRef.current.start();
 
     // Advance the reference clock by the full paused gap so timestamps for
     // stats logged after resume map to the correct position in the final
@@ -3273,6 +3287,7 @@ export default function RecordGame() {
     const segmentsToMerge = recordingParts.length > 1 ? recordingParts : null;
     blobToUpload = recordingParts.length === 1 ? recordingParts[0] : null;
     const expectsLocalVideo = didAttemptRecordingRef.current && !didDiscardVideoRef.current;
+    const expectedRecordingDurationMs = expectsLocalVideo ? captureClockRef.current.duration() : undefined;
     const recordingIncomplete = recordingParts.length === 0 ||
       recordingParts.length < recordingSessionsRef.current.length;
     if (expectsLocalVideo && recordingIncomplete && !skipVideo) {
@@ -3306,6 +3321,7 @@ export default function RecordGame() {
     const hasVideoToUpload = (segmentsToMerge || blobToUpload) && !skipVideo;
     if (hasVideoToUpload && !isEditing) {
       const bgPayload = {
+        expectedRecordingDurationMs,
         teamId: parseInt(teamId, 10),
         opponent,
         date: date.toISOString().split('T')[0],
@@ -3361,6 +3377,7 @@ export default function RecordGame() {
             sessionId: capturedSessionId,
             mimeType: capturedMimeType,
             sessions: capturedSessions,
+            expectedRecordingDurationMs,
             savedAt: Date.now(),
           });
         } catch {
@@ -3377,7 +3394,7 @@ export default function RecordGame() {
       navigate("/dashboard");
       toast({
         title: "Game over — stats saved!",
-        description: "Your video will upload when Wi-Fi or internet is available. Keep StecStats open, or reopen it to resume. Highlights and lowlights start automatically after upload when matching plays were tagged.",
+        description: "Your video will upload when internet is available. Keep StecStats open, or reopen it to resume. Uploaded footage will be checked before recording coverage is confirmed; reels may be partial.",
         duration: 20000,
       });
 
@@ -3392,15 +3409,19 @@ export default function RecordGame() {
           const patchRes = await fetch(`/api/games/${capturedGameId}/video`, {
             method: 'PATCH',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ videoObjectPath: objectPath }),
+            body: JSON.stringify({ videoObjectPath: objectPath, expectedRecordingDurationMs }),
           });
           if (!patchRes.ok) throw new Error('Failed to attach video to game');
+          const result = await patchRes.json();
+          queryClient.invalidateQueries({ queryKey: getGetGameQueryKey(capturedGameId) });
+          queryClient.invalidateQueries({ queryKey: getListTeamGamesQueryKey(parseInt(teamId, 10)) });
           // Upload succeeded — clean up IndexedDB and remove this game's
           // entry from the pending-uploads array.
           capturedSessions.forEach(session => { deleteSession(session.sessionId).catch(() => {}); });
           if (!capturedSessions.length && capturedSessionId) deleteSession(capturedSessionId).catch(() => {});
           removePendingEntry(capturedGameId);
           // The attachment endpoint has durably queued eligible reels.
+          return result;
         },
       );
       return;
@@ -3459,6 +3480,7 @@ export default function RecordGame() {
     }
 
     const payload = {
+      expectedRecordingDurationMs,
       teamId: parseInt(teamId, 10),
       opponent,
       date: date.toISOString().split('T')[0],
@@ -3502,6 +3524,7 @@ export default function RecordGame() {
           sessionId: recordingSessionIdRef.current,
           mimeType: mediaRecorderRef.current?.mimeType ?? null,
           sessions: [...recordingSessionsRef.current],
+          expectedRecordingDurationMs,
           previousVideoObjectPath: existingVideoObjectPath,
           savedAt: Date.now(),
         });
@@ -3514,7 +3537,8 @@ export default function RecordGame() {
           duration: 20000,
         });
       } else {
-        toast({ title: isEditing ? "Game updated" : "Game recorded" });
+        toast({ title: isEditing ? "Game updated" : "Game recorded",
+          description: videoObjectPath && expectsLocalVideo ? "Video uploaded — recording coverage is being checked. The saved game will show any incomplete or uncertain footage." : undefined });
       }
       
       selectedPlayerIds.forEach(pid => {
@@ -3759,7 +3783,9 @@ export default function RecordGame() {
           <h2 className="font-display text-xl font-bold uppercase text-foreground">Game Videos</h2>
           <p className="mb-3 mt-1 text-sm text-muted-foreground">Choose a video to jump straight to it. Your saved reels stay with this game.</p>
           <GameVideoLinks
-            game={{ id: gameId!, videoObjectPath: gameToEdit?.videoObjectPath || existingVideoObjectPath, highlightStatus: highlight?.status, lowlightStatus: lowlight?.status }}
+            game={{ id: gameId!, videoObjectPath: gameToEdit?.videoObjectPath || existingVideoObjectPath, highlightStatus: highlight?.status, lowlightStatus: lowlight?.status,
+              recordingStatus: highlight?.recordingStatus ?? gameToEdit?.recordingStatus,
+              recordingMessage: highlight?.recordingMessage ?? gameToEdit?.recordingMessage }}
             inDetails
             showLowlights={isPro}
           />
@@ -3767,6 +3793,9 @@ export default function RecordGame() {
             <FullFilmActions gameId={gameId!} downloadTestId="download-full-film-shortcut" />
           </div>
         </section>
+      )}
+      {isEditing && !gameToEdit?.videoObjectPath && gameToEdit?.recordingStatus === "uncertain" && (
+        <RecordingIntegrityNotice {...gameToEdit} />
       )}
 
       <Card className="border-border/60 bg-card/40">
@@ -4035,6 +4064,7 @@ export default function RecordGame() {
             <div className="space-y-5">
               <section aria-label="Game reels" className="space-y-3">
                 <div id="game-highlights" tabIndex={-1} className="max-w-md scroll-mt-24 rounded-lg border border-primary/30 bg-primary/5 p-4 space-y-3 focus-visible:outline focus-visible:outline-primary">
+                  <RecordingIntegrityNotice {...highlight} />
                   <div className="flex items-center gap-2">
                     <Sparkles className="w-5 h-5 text-primary" />
                     <span className="font-display font-bold uppercase tracking-wide text-foreground">Highlight Reel</span>
@@ -4246,6 +4276,7 @@ export default function RecordGame() {
 
                 {isPro && (
                   <div id="game-lowlights" tabIndex={-1} className="max-w-md scroll-mt-24 rounded-lg border border-orange-500/30 bg-orange-500/5 p-4 space-y-3 focus-visible:outline focus-visible:outline-primary">
+                    <RecordingIntegrityNotice {...lowlight} />
                     <div className="flex items-center gap-2">
                       <BarChart2 className="w-5 h-5 text-orange-400" />
                       <span className="font-display font-bold uppercase tracking-wide text-foreground">Lowlight Reel</span>
@@ -4345,6 +4376,8 @@ export default function RecordGame() {
                 )}
               </section>
               <div id="game-film" tabIndex={-1} className="scroll-mt-24 space-y-3 border-t border-border/60 pt-5 focus-visible:outline focus-visible:outline-primary">
+                <RecordingIntegrityNotice recordingStatus={highlight?.recordingStatus ?? gameToEdit?.recordingStatus}
+                  recordingMessage={highlight?.recordingMessage ?? gameToEdit?.recordingMessage} />
                 {gameId && gameToEdit?.videoObjectPath && <FullFilmActions gameId={gameId} />}
                 {streamProxySkipped && (
                   <p className="rounded-md bg-blue-500/10 text-blue-400 px-3 py-2 text-sm">

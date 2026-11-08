@@ -20,6 +20,11 @@ export interface GameInput {
   /** @minimum 0 */
   opponentScore: number;
   videoObjectPath?: string | null;
+  /**
+     * @minimum 0
+     * @maximum 2147483647
+     */
+  expectedRecordingDurationMs?: number | null;
   /** Live session code whose finalized Daily recording should be attached to this game. */
   liveSessionCode?: string | null;
   stats: PlayerGameStatInput[];

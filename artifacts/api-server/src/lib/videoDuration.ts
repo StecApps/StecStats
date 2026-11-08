@@ -1,5 +1,6 @@
 import { db, gamesTable } from "@workspace/db";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
+import { scanVideoPackets } from "./videoPacketScan";
 import { spawn } from "node:child_process";
 import { createWriteStream } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -10,9 +11,8 @@ import { ObjectStorageService } from "./objectStorage";
 import { logger } from "./logger";
 
 /**
- * Probes the TRUE duration of a stored game video without downloading the
- * whole file. This is the authoritative "end of footage" timestamp used to
- * detect stat events that were logged after the recording stopped.
+ * Probes container timeline duration. This is a useful playback hint, NOT
+ * evidence that continuous audio/video packets exist across that timeline.
  *
  * - WebM (live recordings): the container has no duration header (cueless,
  *   streamed), so we read the last few MB and parse the final Matroska
@@ -203,7 +203,10 @@ export function scheduleVideoDurationProbe(gameId: number, objectPath: string): 
   probesInFlight.add(gameId);
   void (async () => {
     try {
-      const durationMs = await probeStoredVideoDurationMs(objectPath);
+      const svc = new ObjectStorageService();
+      const file = await svc.getObjectEntityFile(objectPath);
+      const packets = await scanVideoPackets(file.createReadStream());
+      const durationMs = packets?.durationMs ?? await probeStoredVideoDurationMs(objectPath);
       if (durationMs == null) {
         probeCooldownUntil.set(gameId, Date.now() + PROBE_FAILURE_COOLDOWN_MS);
         logger.warn({ gameId, objectPath }, "video duration probe found no duration");
@@ -214,9 +217,13 @@ export function scheduleVideoDurationProbe(gameId: number, objectPath: string): 
       if (!game || game.videoObjectPath !== objectPath) return;
       await db
         .update(gamesTable)
-        .set({ videoDurationMs: durationMs })
-        .where(eq(gamesTable.id, gameId));
-      probeCooldownUntil.delete(gameId);
+        .set({
+          videoDurationMs: durationMs,
+          videoPacketEvidence: packets ? { objectPath, ...packets } : null,
+        })
+        .where(and(eq(gamesTable.id, gameId), eq(gamesTable.videoObjectPath, objectPath)));
+      if (packets) probeCooldownUntil.delete(gameId);
+      else probeCooldownUntil.set(gameId, Date.now() + PROBE_FAILURE_COOLDOWN_MS);
       logger.info({ gameId, durationMs }, "video duration probed and stored");
     } catch (err) {
       probeCooldownUntil.set(gameId, Date.now() + PROBE_FAILURE_COOLDOWN_MS);

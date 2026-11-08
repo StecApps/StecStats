@@ -7,9 +7,12 @@
  */
 import type { HighlightClip } from './highlightClip';
 import type { HighlightStatusProgressStage } from './highlightStatusProgressStage';
+import type { HighlightStatusRecordingStatus } from './highlightStatusRecordingStatus';
 import type { HighlightStatusStatus } from './highlightStatusStatus';
 
 export interface HighlightStatus {
+  recordingStatus?: HighlightStatusRecordingStatus;
+  recordingMessage?: string | null;
   status: HighlightStatusStatus;
   highlightObjectPath?: string | null;
   error?: string | null;

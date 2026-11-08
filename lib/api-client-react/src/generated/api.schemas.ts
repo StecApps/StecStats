@@ -238,6 +238,16 @@ export const GameResult = {
   L: 'L',
 } as const;
 
+export type GameRecordingStatus = typeof GameRecordingStatus[keyof typeof GameRecordingStatus];
+
+
+export const GameRecordingStatus = {
+  none: 'none',
+  uncertain: 'uncertain',
+  incomplete: 'incomplete',
+  verified: 'verified',
+} as const;
+
 export type GameHighlightStatus = typeof GameHighlightStatus[keyof typeof GameHighlightStatus] | null;
 
 
@@ -279,8 +289,15 @@ export interface Game {
   opponentScore: number;
   videoObjectPath?: string | null;
   videoOffsetMs?: number | null;
-  /** True end of the recorded footage in video-timeline ms, probed from the stored file. Events after this point happened after the recording stopped and are not on film. */
+  /** Media timeline duration, from a completed packet scan or a container fallback. Not proof of continuous captured footage; recordingStatus reports the separate integrity assessment. */
   videoDurationMs?: number | null;
+  /**
+     * @minimum 0
+     * @maximum 2147483647
+     */
+  expectedRecordingDurationMs?: number | null;
+  recordingStatus?: GameRecordingStatus;
+  recordingMessage?: string | null;
   /** Recording-clock timestamp where the second half begins, for repaired two-half videos. Null for single continuous recordings. */
   videoHalf2StartMs?: number | null;
   /** Length of the halftime gap that was removed when the two halves were stitched. Second-half event timestamps must subtract this to map onto the stitched video timeline. */
@@ -328,6 +345,11 @@ export interface GameInput {
   /** @minimum 0 */
   opponentScore: number;
   videoObjectPath?: string | null;
+  /**
+     * @minimum 0
+     * @maximum 2147483647
+     */
+  expectedRecordingDurationMs?: number | null;
   /** Live session code whose finalized Daily recording should be attached to this game. */
   liveSessionCode?: string | null;
   stats: PlayerGameStatInput[];
@@ -353,18 +375,40 @@ export interface GameUpdate {
   /** @minimum 0 */
   opponentScore: number;
   videoObjectPath?: string | null;
+  /**
+     * @minimum 0
+     * @maximum 2147483647
+     */
+  expectedRecordingDurationMs?: number | null;
   videoOffsetMs?: number | null;
   stats: PlayerGameStatInput[];
   events: GameEvent[];
 }
 
 export interface GameVideoAttachment {
+  /**
+     * @minimum 0
+     * @maximum 2147483647
+     */
+  expectedRecordingDurationMs?: number | null;
   /** Server-issued uploaded object path for the retained master film. */
   videoObjectPath: string;
 }
 
+export type OkResponseRecordingStatus = typeof OkResponseRecordingStatus[keyof typeof OkResponseRecordingStatus];
+
+
+export const OkResponseRecordingStatus = {
+  none: 'none',
+  uncertain: 'uncertain',
+  incomplete: 'incomplete',
+  verified: 'verified',
+} as const;
+
 export interface OkResponse {
   ok: boolean;
+  recordingStatus?: OkResponseRecordingStatus;
+  recordingMessage?: string | null;
 }
 
 export type ImportGameRowResult = typeof ImportGameRowResult[keyof typeof ImportGameRowResult];
@@ -500,6 +544,16 @@ export interface PortalSessionResponse {
   url: string;
 }
 
+export type HighlightStatusRecordingStatus = typeof HighlightStatusRecordingStatus[keyof typeof HighlightStatusRecordingStatus];
+
+
+export const HighlightStatusRecordingStatus = {
+  none: 'none',
+  uncertain: 'uncertain',
+  incomplete: 'incomplete',
+  verified: 'verified',
+} as const;
+
 export type HighlightStatusStatus = typeof HighlightStatusStatus[keyof typeof HighlightStatusStatus];
 
 
@@ -534,6 +588,8 @@ export interface HighlightClip {
 }
 
 export interface HighlightStatus {
+  recordingStatus?: HighlightStatusRecordingStatus;
+  recordingMessage?: string | null;
   status: HighlightStatusStatus;
   highlightObjectPath?: string | null;
   error?: string | null;
@@ -565,6 +621,16 @@ export interface HighlightStatus {
   clips?: HighlightClip[];
 }
 
+export type LowlightStatusRecordingStatus = typeof LowlightStatusRecordingStatus[keyof typeof LowlightStatusRecordingStatus];
+
+
+export const LowlightStatusRecordingStatus = {
+  none: 'none',
+  uncertain: 'uncertain',
+  incomplete: 'incomplete',
+  verified: 'verified',
+} as const;
+
 export type LowlightStatusStatus = typeof LowlightStatusStatus[keyof typeof LowlightStatusStatus];
 
 
@@ -590,6 +656,8 @@ export const LowlightStatusProgressStage = {
 } as const;
 
 export interface LowlightStatus {
+  recordingStatus?: LowlightStatusRecordingStatus;
+  recordingMessage?: string | null;
   status: LowlightStatusStatus;
   lowlightObjectPath?: string | null;
   error?: string | null;

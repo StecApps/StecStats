@@ -252,8 +252,10 @@ vi.mock("child_process", () => ({
 }));
 
 vi.mock("fs", async () => {
+  const { existsSync } = await vi.importActual<typeof import("fs")>("fs");
   const { Readable } = await import("stream");
   return {
+    existsSync,
     promises: {
       mkdtemp: vi.fn().mockResolvedValue("/tmp/test-stub"),
       writeFile: vi.fn().mockResolvedValue(undefined),

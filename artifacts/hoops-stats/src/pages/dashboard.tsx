@@ -1506,12 +1506,18 @@ function TeamGamesAccordionItem({ team, playerId, isPro, selected, onToggleSelec
                             )}
                           </Button>
                           {game.videoObjectPath ? (
-                            <span title="Footage saved" className="inline-flex items-center justify-center h-8 w-8 text-green-500">
+                            <span title={game.recordingMessage || "Footage coverage checked"} className={`inline-flex items-center justify-center h-8 w-8 ${game.recordingStatus === "verified" ? "text-green-500" : "text-amber-400"}`}>
                               <Video className="h-4 w-4" />
+                              {game.recordingStatus !== "verified" && <span className="text-[10px]">{game.recordingStatus === "incomplete" ? "!" : "?"}</span>}
                             </span>
                           ) : (
                             <span title="No footage" className="inline-flex items-center justify-center h-8 w-8 text-muted-foreground/30">
                               <Video className="h-4 w-4" />
+                            </span>
+                          )}
+                          {(game.recordingStatus === "incomplete" || game.recordingStatus === "uncertain") && (
+                            <span className="text-xs text-amber-400" title={game.recordingMessage ?? undefined}>
+                              {game.recordingStatus === "incomplete" ? "Incomplete recording" : "Recording unverified"}
                             </span>
                           )}
                           {isPro ? (

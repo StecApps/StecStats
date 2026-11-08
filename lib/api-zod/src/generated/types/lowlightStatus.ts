@@ -6,9 +6,12 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { LowlightStatusProgressStage } from './lowlightStatusProgressStage';
+import type { LowlightStatusRecordingStatus } from './lowlightStatusRecordingStatus';
 import type { LowlightStatusStatus } from './lowlightStatusStatus';
 
 export interface LowlightStatus {
+  recordingStatus?: LowlightStatusRecordingStatus;
+  recordingMessage?: string | null;
   status: LowlightStatusStatus;
   lowlightObjectPath?: string | null;
   error?: string | null;

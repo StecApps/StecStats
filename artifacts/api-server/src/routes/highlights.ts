@@ -88,11 +88,11 @@ router.get("/games/:gameId/highlight", requireAuth, async (req, res) => {
   // Keep completed media available until explicit regeneration or a source edit.
 
   // Legacy games may predate duration probing — self-heal lazily.
-  if (game.videoObjectPath && game.videoDurationMs == null) {
+  if (game.videoObjectPath && game.videoPacketEvidence?.objectPath !== game.videoObjectPath) {
     scheduleVideoDurationProbe(gameId, game.videoObjectPath);
   }
 
-  const { eligibleMoments, onFilmMoments } = await getHighlightCoverage(game);
+  const { eligibleMoments, onFilmMoments, recordingStatus, recordingMessage } = await getHighlightCoverage(game);
   const clips = highlightStatus === "ready"
     ? await Promise.all(publishedClips(
         game.highlightClipManifest,
@@ -119,6 +119,8 @@ router.get("/games/:gameId/highlight", requireAuth, async (req, res) => {
       progressTotal: progressTotal ?? null,
       eligibleMoments,
       onFilmMoments,
+      recordingStatus,
+      recordingMessage,
       musicTrack: game.highlightMusicTrack ?? null,
       youtubeUrl: game.highlightYoutubeUrl ?? null,
       playbackVersion: highlightPlaybackVersion ?? null,

@@ -1233,7 +1233,10 @@ components:
         videoDurationMs:
           type: integer
           nullable: true
-          description: True end of the recorded footage in video-timeline ms, probed from the stored file. Events after this point happened after the recording stopped and are not on film.
+          description: Media timeline duration, from a completed packet scan or a container fallback. Not proof of continuous captured footage; recordingStatus reports the separate integrity assessment.
+        expectedRecordingDurationMs: { type: integer, nullable: true, minimum: 0, maximum: 2147483647 }
+        recordingStatus: { type: string, enum: [none, uncertain, incomplete, verified] }
+        recordingMessage: { type: string, nullable: true }
         videoHalf2StartMs:
           type: integer
           nullable: true
@@ -1292,6 +1295,7 @@ components:
         teamScore: { type: integer, minimum: 0 }
         opponentScore: { type: integer, minimum: 0 }
         videoObjectPath: { type: string, nullable: true }
+        expectedRecordingDurationMs: { type: integer, nullable: true, minimum: 0, maximum: 2147483647 }
         liveSessionCode:
           type: string
           nullable: true
@@ -1316,6 +1320,7 @@ components:
         teamScore: { type: integer, minimum: 0 }
         opponentScore: { type: integer, minimum: 0 }
         videoObjectPath: { type: string, nullable: true }
+        expectedRecordingDurationMs: { type: integer, nullable: true, minimum: 0, maximum: 2147483647 }
         videoOffsetMs: { type: integer, nullable: true }
         stats:
           type: array
@@ -1330,6 +1335,7 @@ components:
       type: object
       required: [videoObjectPath]
       properties:
+        expectedRecordingDurationMs: { type: integer, nullable: true, minimum: 0, maximum: 2147483647 }
         videoObjectPath:
           type: string
           description: Server-issued uploaded object path for the retained master film.
@@ -1339,6 +1345,8 @@ components:
       required: [ok]
       properties:
         ok: { type: boolean }
+        recordingStatus: { type: string, enum: [none, uncertain, incomplete, verified] }
+        recordingMessage: { type: string, nullable: true }
 
     ImportGameRow:
       type: object
@@ -1478,6 +1486,8 @@ components:
       type: object
       required: [status, eligibleMoments]
       properties:
+        recordingStatus: { type: string, enum: [none, uncertain, incomplete, verified] }
+        recordingMessage: { type: string, nullable: true }
         status:
           type: string
           enum: [idle, queued, processing, ready, failed]
@@ -1543,6 +1553,8 @@ components:
       type: object
       required: [status, eligibleMoments]
       properties:
+        recordingStatus: { type: string, enum: [none, uncertain, incomplete, verified] }
+        recordingMessage: { type: string, nullable: true }
         status:
           type: string
           enum: [idle, queued, processing, ready, failed]

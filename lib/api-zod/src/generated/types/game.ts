@@ -8,6 +8,7 @@
 import type { GameEvent } from './gameEvent';
 import type { GameHighlightStatus } from './gameHighlightStatus';
 import type { GameLowlightStatus } from './gameLowlightStatus';
+import type { GameRecordingStatus } from './gameRecordingStatus';
 import type { GameResult } from './gameResult';
 import type { PlayerGameStatLine } from './playerGameStatLine';
 
@@ -22,8 +23,15 @@ export interface Game {
   opponentScore: number;
   videoObjectPath?: string | null;
   videoOffsetMs?: number | null;
-  /** True end of the recorded footage in video-timeline ms, probed from the stored file. Events after this point happened after the recording stopped and are not on film. */
+  /** Media timeline duration, from a completed packet scan or a container fallback. Not proof of continuous captured footage; recordingStatus reports the separate integrity assessment. */
   videoDurationMs?: number | null;
+  /**
+     * @minimum 0
+     * @maximum 2147483647
+     */
+  expectedRecordingDurationMs?: number | null;
+  recordingStatus?: GameRecordingStatus;
+  recordingMessage?: string | null;
   /** Recording-clock timestamp where the second half begins, for repaired two-half videos. Null for single continuous recordings. */
   videoHalf2StartMs?: number | null;
   /** Length of the halftime gap that was removed when the two halves were stitched. Second-half event timestamps must subtract this to map onto the stitched video timeline. */

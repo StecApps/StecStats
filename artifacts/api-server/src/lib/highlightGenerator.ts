@@ -1,3 +1,5 @@
+import { assessRecordingEvents, hasContinuousPacketEvidence, HIGHLIGHT_FIELDS, LOWLIGHT_FIELDS, isTrueLowlight, type RecordingGame } from "./recordingIntegrity";
+export { HIGHLIGHT_FIELDS, LOWLIGHT_FIELDS } from "./recordingIntegrity";
 import { spawn } from "child_process";
 import { promises as fs, createWriteStream } from "fs";
 import { pipeline } from "stream/promises";
@@ -414,16 +416,6 @@ const OUTPUT_HEIGHT = 720;
 const OUTPUT_WIDTH = 1280;
 
 // Stat fields that count as "highlights" — made shots and positive plays only.
-export const HIGHLIGHT_FIELDS = new Set([
-  "twoMade",
-  "threeMade",
-  "ftMade",
-  "rebounds",
-  "assists",
-  "steals",
-  "blocks",
-]);
-
 // Native movie finalization and the asynchronous duration probe can disagree
 // by a few hundred milliseconds. Preserve a play tagged at the stop boundary,
 // but keep genuinely later stats classified as off-film.
@@ -431,43 +423,6 @@ const END_EVENT_TOLERANCE_MS = 2_000;
 const END_EVENT_INSET_MS = 100;
 
 // Stat fields that count as "lowlights" — missed shots and turnovers only.
-export const LOWLIGHT_FIELDS = new Set([
-  "ftAttempted",
-  "twoAttempted",
-  "threeAttempted",
-  "turnovers",
-]);
-
-// Maps each "attempted" field to its corresponding "made" field.
-const MAKE_PAIR: Record<string, string> = {
-  ftAttempted: "ftMade",
-  twoAttempted: "twoMade",
-  threeAttempted: "threeMade",
-};
-// How close (in ms) a make event must be to an attempted event to count as the same shot.
-const MAKE_PAIR_WINDOW_MS = 15_000;
-
-/**
- * Returns true if the event is a genuine lowlight (turnovers always qualify;
- * "attempted" events only qualify when there is no matching "made" event logged
- * within MAKE_PAIR_WINDOW_MS — i.e., the shot was actually missed).
- */
-function isTrueLowlight(
-  e: { statField: string; delta: number; videoTimestampMs: number | null },
-  allEvents: { statField: string; delta: number; videoTimestampMs: number | null }[],
-): boolean {
-  if (!(e.delta > 0 && LOWLIGHT_FIELDS.has(e.statField))) return false;
-  const makeField = MAKE_PAIR[e.statField];
-  if (!makeField) return true; // turnovers — always a lowlight
-  // Exclude if a corresponding make was logged within the window (shot was made)
-  return !allEvents.some(
-    (m) =>
-      m.statField === makeField &&
-      m.delta > 0 &&
-      Math.abs((m.videoTimestampMs ?? 0) - (e.videoTimestampMs ?? 0)) <= MAKE_PAIR_WINDOW_MS,
-  );
-}
-
 const STAT_LABELS: Record<string, string> = {
   // Highlights
   ftMade: "FT Made",
@@ -2107,16 +2062,16 @@ export async function getHighlightCoverage(game: {
   videoOffsetMs: number | null;
   videoHalf2StartMs: number | null;
   videoHalftimeGapMs: number | null;
-}): Promise<{ eligibleMoments: number; onFilmMoments: number | null }> {
+} & RecordingGame) {
   const events = await db.query.gameEventsTable.findMany({
     where: eq(gameEventsTable.gameId, game.id),
   });
   const eligible = events.filter((e) => e.delta > 0 && HIGHLIGHT_FIELDS.has(e.statField));
   const onFilmMoments =
-    game.videoDurationMs != null && game.videoDurationMs > 0
+    hasContinuousPacketEvidence(game) && game.videoDurationMs != null && game.videoDurationMs > 0
       ? eligible.filter((e) => isTimestampOnFilm(e.videoTimestampMs ?? 0, game)).length
       : null;
-  return { eligibleMoments: eligible.length, onFilmMoments };
+  return { eligibleMoments: eligible.length, onFilmMoments, ...assessRecordingEvents(game, events) };
 }
 
 /**
@@ -2128,16 +2083,16 @@ export async function getLowlightCoverage(game: {
   videoOffsetMs: number | null;
   videoHalf2StartMs: number | null;
   videoHalftimeGapMs: number | null;
-}): Promise<{ eligibleMoments: number; onFilmMoments: number | null }> {
+} & RecordingGame) {
   const events = await db.query.gameEventsTable.findMany({
     where: eq(gameEventsTable.gameId, game.id),
   });
   const eligible = events.filter((e) => isTrueLowlight(e, events));
   const onFilmMoments =
-    game.videoDurationMs != null && game.videoDurationMs > 0
+    hasContinuousPacketEvidence(game) && game.videoDurationMs != null && game.videoDurationMs > 0
       ? eligible.filter((e) => isTimestampOnFilm(e.videoTimestampMs ?? 0, game)).length
       : null;
-  return { eligibleMoments: eligible.length, onFilmMoments };
+  return { eligibleMoments: eligible.length, onFilmMoments, ...assessRecordingEvents(game, events) };
 }
 
 /**

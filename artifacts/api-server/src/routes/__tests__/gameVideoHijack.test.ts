@@ -380,8 +380,10 @@ vi.mock("child_process", () => ({
 
 // fs — games.ts imports fs for video-repair paths; stub so no real I/O occurs.
 vi.mock("fs", async () => {
+  const { existsSync } = await vi.importActual<typeof import("fs")>("fs");
   const { Readable } = await import("stream");
   return {
+    existsSync,
     promises: {
       mkdtemp: vi.fn().mockResolvedValue("/tmp/test-stub"),
       writeFile: vi.fn().mockResolvedValue(undefined),

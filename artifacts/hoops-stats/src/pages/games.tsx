@@ -1,3 +1,4 @@
+import RecordingIntegrityNotice from "@/components/recording-integrity-notice";
 import { useMemo, useState } from "react";
 import {
   useListAllGames,
@@ -297,7 +298,8 @@ function GameRow({ game, sport, selectedPlayerId }: {
               <FullFilmActions gameId={game.id} downloadTestId={`download-full-film-card-${game.id}`} />
            </div>
          ) : (
-           <p className="text-xs text-muted-foreground">No video recorded for this game</p>
+           game.recordingStatus === "uncertain" ? <RecordingIntegrityNotice {...game} />
+             : <p className="text-xs text-muted-foreground">No video recorded for this game</p>
          )}
        </div>
     </article>

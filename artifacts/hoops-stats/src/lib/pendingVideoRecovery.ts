@@ -6,6 +6,7 @@ export type PendingEntry = {
   gameId: number; opponent: string; sessionId: string; mimeType: string | null; savedAt: number;
   sessions?: RecordingSession[];
   previousVideoObjectPath?: string | null;
+  expectedRecordingDurationMs?: number;
 };
 
 type RecoveryStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;

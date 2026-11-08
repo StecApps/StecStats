@@ -39,6 +39,7 @@ import { requireAuth } from "../middlewares/requireAuth";
 import { getEntitlementsForUser, getEntitlements, isPro } from "../lib/entitlements";
 import { registerFilmRoutes } from "./film";
 import { scheduleVideoDurationProbe } from "../lib/videoDuration";
+import { assessRecordingEvents } from "../lib/recordingIntegrity";
 import { retainGameMasterFilm } from "../lib/gameFilmRetention";
 import { reelInputsChanged } from "../lib/reelInputs";
 import { queueUploadedGameReels } from "../lib/autoGameReels";
@@ -475,7 +476,12 @@ async function serializeGame(gameId: number, ownerId: number) {
     orderBy: (events, { asc }) => [asc(events.videoTimestampMs)],
   });
 
+  if (game.videoObjectPath && game.videoPacketEvidence?.objectPath !== game.videoObjectPath) {
+    scheduleVideoDurationProbe(game.id, game.videoObjectPath);
+  }
   return {
+    ...assessRecordingEvents(game, eventRows),
+    expectedRecordingDurationMs: game.expectedRecordingDurationMs ?? null,
     id: game.id,
     teamId: game.teamId,
     teamName: team?.name ?? "",
@@ -788,6 +794,7 @@ router.post("/games", requireAuth, async (req, res) => {
         teamScore: body.teamScore,
         opponentScore: body.opponentScore,
         videoObjectPath,
+        expectedRecordingDurationMs: body.expectedRecordingDurationMs ?? null,
         ...(rawClientId ? { clientGameId: rawClientId } : {}),
       })
       .onConflictDoNothing()
@@ -851,8 +858,6 @@ router.post("/games", requireAuth, async (req, res) => {
           status: "queued",
         }).onConflictDoNothing();
       }
-
-    if (videoObjectPath) scheduleVideoDurationProbe(createdGame.id, videoObjectPath);
 
     return createdGame;
   });
@@ -1003,6 +1008,8 @@ router.patch("/games/:gameId", requireAuth, async (req, res) => {
         teamScore: body.teamScore,
         opponentScore: body.opponentScore,
         videoObjectPath: savedVideoObjectPath,
+        expectedRecordingDurationMs: body.expectedRecordingDurationMs === undefined
+          ? current.expectedRecordingDurationMs : body.expectedRecordingDurationMs,
         videoOffsetMs,
         ...(invalidateReels ? {
           lowlightObjectPath: null,
@@ -1765,6 +1772,10 @@ router.patch("/games/:gameId/video", requireAuth, async (req, res) => {
   if (isNaN(gameId)) return void res.status(400).json({ error: "Invalid gameId" });
 
   const rawPath = req.body?.videoObjectPath;
+  const expectedDuration = req.body?.expectedRecordingDurationMs;
+  if (expectedDuration != null && (!Number.isInteger(expectedDuration) || expectedDuration < 0 || expectedDuration > 2147483647)) {
+    return void res.status(400).json({ error: "Invalid expectedRecordingDurationMs" });
+  }
   if (typeof rawPath !== "string" || !rawPath.trim()) {
     return void res.status(400).json({ error: "videoObjectPath is required" });
   }
@@ -1837,11 +1848,19 @@ router.patch("/games/:gameId/video", requireAuth, async (req, res) => {
     scheduleVideoDurationProbe(gameId, videoObjectPath);
   }
 
+  if (expectedDuration != null) {
+    await db.update(gamesTable).set({ expectedRecordingDurationMs: expectedDuration })
+      .where(and(eq(gamesTable.id, gameId), eq(gamesTable.ownerId, ownerId)));
+  }
+  // Replays also retry a failed/unfinished evidence scan. A completed upload is
+  // not proof of recording completeness; the saved game exposes uncertainty.
+  if (game.videoPacketEvidence?.objectPath !== videoObjectPath) scheduleVideoDurationProbe(gameId, videoObjectPath);
   // Persist the reel launches before acknowledging attachment. If queueing
   // fails, the client retains its recovery copy and can safely replay this PATCH.
   await queueUploadedGameReels(gameId);
   req.log.info({ gameId, videoObjectPath }, "game video attached and eligible reels queued");
-  res.json({ ok: true });
+  const saved = await serializeGame(gameId, ownerId);
+  res.json({ ok: true, recordingStatus: saved?.recordingStatus, recordingMessage: saved?.recordingMessage });
 });
 
 router.post("/games/:gameId/repair-video", requireAuth, async (req, res) => {

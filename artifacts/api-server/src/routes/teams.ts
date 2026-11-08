@@ -1,3 +1,4 @@
+import { assessRecordingEvents } from "../lib/recordingIntegrity";
 import { Router, type IRouter } from "express";
 import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import {
@@ -214,6 +215,8 @@ router.get("/teams/:teamId/games", requireAuth, async (req, res) => {
   }
 
   const response = games.map((game) => ({
+    ...assessRecordingEvents(game, eventsByGame.get(game.id) ?? []),
+    expectedRecordingDurationMs: game.expectedRecordingDurationMs ?? null,
     id: game.id,
     teamId: game.teamId,
     teamName: team.name,
@@ -339,6 +342,8 @@ router.get("/games", requireAuth, async (req, res) => {
   const response = games.map((game) => {
     const team = teamById.get(game.teamId);
     return {
+      ...assessRecordingEvents(game, eventsByGame.get(game.id) ?? []),
+      expectedRecordingDurationMs: game.expectedRecordingDurationMs ?? null,
       id: game.id,
       teamId: game.teamId,
       teamName: team?.name ?? "Unknown",

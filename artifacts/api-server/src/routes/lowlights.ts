@@ -52,11 +52,11 @@ router.get("/games/:gameId/lowlight", requireAuth, async (req, res) => {
   // Preserve completed reels across code updates; rebuilding is an explicit action.
 
   // Legacy games may predate duration probing — self-heal lazily.
-  if (game.videoObjectPath && game.videoDurationMs == null) {
+  if (game.videoObjectPath && game.videoPacketEvidence?.objectPath !== game.videoObjectPath) {
     scheduleVideoDurationProbe(gameId, game.videoObjectPath);
   }
 
-  const { eligibleMoments, onFilmMoments } = await getLowlightCoverage(game);
+  const { eligibleMoments, onFilmMoments, recordingStatus, recordingMessage } = await getLowlightCoverage(game);
   // Match the highlight status endpoint: generated-media state must never be
   // served from the deployment edge cache or mobile can keep seeing an old
   // ready/processing response after invalidation or regeneration.
@@ -71,6 +71,8 @@ router.get("/games/:gameId/lowlight", requireAuth, async (req, res) => {
     progressTotal: progressTotal ?? null,
     eligibleMoments,
     onFilmMoments,
+      recordingStatus,
+      recordingMessage,
     musicTrack: game.lowlightMusicTrack ?? null,
   });
 });

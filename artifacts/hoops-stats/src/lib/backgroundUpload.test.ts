@@ -14,6 +14,18 @@ afterEach(() => {
 });
 
 describe("upload connectivity", () => {
+  it("keeps an incomplete recording result visible after upload success", async () => {
+    await backgroundUpload.start(42, "Opponent", async () => "/objects/video", async () => ({
+      recordingStatus: "incomplete", recordingMessage: "Only 175 seconds were captured",
+    }));
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(backgroundUpload.getSnapshot()).toMatchObject({ status: "done", recordingStatus: "incomplete", recordingMessage: "Only 175 seconds were captured" });
+  });
+  it("does not equate successful legacy attachment with verified coverage", async () => {
+    await backgroundUpload.start(42, "Opponent", async () => "/objects/video", async () => {});
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(backgroundUpload.getSnapshot()).toMatchObject({ status: "done", recordingStatus: "uncertain" });
+  });
   it("waits offline and resumes automatically on the online event", async () => {
     vi.stubGlobal("navigator", { onLine: false });
     let resumed = false;

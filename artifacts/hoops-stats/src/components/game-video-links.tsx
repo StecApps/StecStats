@@ -1,8 +1,9 @@
 import { Link } from "wouter";
 import { Film, Play, Sparkles, BarChart2 } from "lucide-react";
 import type { Game } from "@workspace/api-client-react";
+import RecordingIntegrityNotice from "./recording-integrity-notice";
 
-type VideoGame = Pick<Game, "id" | "videoObjectPath" | "highlightStatus" | "lowlightStatus">;
+type VideoGame = Pick<Game, "id" | "videoObjectPath" | "highlightStatus" | "lowlightStatus" | "recordingStatus" | "recordingMessage">;
 
 export default function GameVideoLinks({
   game,
@@ -22,6 +23,8 @@ export default function GameVideoLinks({
   ].filter((item) => inDetails || item.status === "ready");
 
   return (
+    <div>
+    <RecordingIntegrityNotice recordingStatus={game.recordingStatus} recordingMessage={game.recordingMessage} />
     <nav aria-label="Game videos" className="flex flex-wrap gap-2">
       {items.map(({ section, label, icon: Icon, status }) => {
         const query = new URLSearchParams({ video: section });
@@ -51,5 +54,6 @@ export default function GameVideoLinks({
         );
       })}
     </nav>
+    </div>
   );
 }

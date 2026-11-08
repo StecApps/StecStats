@@ -10,6 +10,8 @@ export interface BackgroundUploadState {
   status: UploadStatus;
   error?: string;
   retryAttempt?: number;
+  recordingStatus?: "none" | "uncertain" | "incomplete" | "verified";
+  recordingMessage?: string | null;
 }
 
 let _state: BackgroundUploadState | null = null;
@@ -21,7 +23,8 @@ let _abortController: AbortController | null = null;
 // DoUpload receives both a progress callback AND an AbortSignal so it can
 // cancel the in-flight XHR immediately when the user taps Cancel.
 type DoUpload = (onProgress: (pct: number) => void, signal: AbortSignal) => Promise<string | null>;
-type OnVideoReady = (objectPath: string) => Promise<void>;
+type UploadRecordingResult = Pick<BackgroundUploadState, "recordingStatus" | "recordingMessage">;
+type OnVideoReady = (objectPath: string) => Promise<void | UploadRecordingResult>;
 
 let _retryFns: { gameId: number; opponent: string; doUpload: DoUpload; onVideoReady: OnVideoReady } | null = null;
 
@@ -95,14 +98,16 @@ async function runUpload(
       _abortController = null;
       notify();
 
-      await onVideoReady(objectPath);
+      const result = await onVideoReady(objectPath);
 
-      _state = { gameId, opponent, progress: 100, status: 'done' };
+      _state = { gameId, opponent, progress: 100, status: 'done',
+        recordingStatus: result?.recordingStatus ?? "uncertain",
+        recordingMessage: result?.recordingMessage ?? "Upload stored — recording completeness has not been verified. Check the saved game for coverage." };
       _retryFns = null;
       notify();
 
-      setTimeout(() => {
-        if (_state?.status === 'done') {
+      if (_state.recordingStatus === "verified") setTimeout(() => {
+        if (_state?.status === 'done' && _state.gameId === gameId && _state.recordingStatus === "verified") {
           _state = null;
           notify();
         }

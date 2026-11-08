@@ -7,6 +7,11 @@
  */
 
 export interface GameVideoAttachment {
+  /**
+     * @minimum 0
+     * @maximum 2147483647
+     */
+  expectedRecordingDurationMs?: number | null;
   /** Server-issued uploaded object path for the retained master film. */
   videoObjectPath: string;
 }

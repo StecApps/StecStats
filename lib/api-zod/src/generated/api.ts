@@ -281,6 +281,9 @@ export const ListTeamGamesParams = zod.object({
   "teamId": zod.coerce.number()
 })
 
+export const listTeamGamesResponseExpectedRecordingDurationMsMin = 0;
+export const listTeamGamesResponseExpectedRecordingDurationMsMax = 2147483647;
+
 export const listTeamGamesResponseStatsItemGoalsDefault = 0;
 export const listTeamGamesResponseStatsItemShotsDefault = 0;
 export const listTeamGamesResponseStatsItemShotsOffTargetDefault = 0;
@@ -302,7 +305,10 @@ export const ListTeamGamesResponseItem = zod.object({
   "opponentScore": zod.number(),
   "videoObjectPath": zod.string().nullish(),
   "videoOffsetMs": zod.number().nullish(),
-  "videoDurationMs": zod.number().nullish().describe('True end of the recorded footage in video-timeline ms, probed from the stored file. Events after this point happened after the recording stopped and are not on film.'),
+  "videoDurationMs": zod.number().nullish().describe('Media timeline duration, from a completed packet scan or a container fallback. Not proof of continuous captured footage; recordingStatus reports the separate integrity assessment.'),
+  "expectedRecordingDurationMs": zod.number().min(listTeamGamesResponseExpectedRecordingDurationMsMin).max(listTeamGamesResponseExpectedRecordingDurationMsMax).nullish(),
+  "recordingStatus": zod.enum(['none', 'uncertain', 'incomplete', 'verified']).optional(),
+  "recordingMessage": zod.string().nullish(),
   "videoHalf2StartMs": zod.number().nullish().describe('Recording-clock timestamp where the second half begins, for repaired two-half videos. Null for single continuous recordings.'),
   "videoHalftimeGapMs": zod.number().nullish().describe('Length of the halftime gap that was removed when the two halves were stitched. Second-half event timestamps must subtract this to map onto the stitched video timeline.'),
   "highlightObjectPath": zod.string().nullish(),
@@ -348,6 +354,9 @@ export const ListTeamGamesResponse = zod.array(ListTeamGamesResponseItem)
 /**
  * @summary List all games across all teams for the authenticated user
  */
+export const listAllGamesResponseExpectedRecordingDurationMsMin = 0;
+export const listAllGamesResponseExpectedRecordingDurationMsMax = 2147483647;
+
 export const listAllGamesResponseStatsItemGoalsDefault = 0;
 export const listAllGamesResponseStatsItemShotsDefault = 0;
 export const listAllGamesResponseStatsItemShotsOffTargetDefault = 0;
@@ -369,7 +378,10 @@ export const ListAllGamesResponseItem = zod.object({
   "opponentScore": zod.number(),
   "videoObjectPath": zod.string().nullish(),
   "videoOffsetMs": zod.number().nullish(),
-  "videoDurationMs": zod.number().nullish().describe('True end of the recorded footage in video-timeline ms, probed from the stored file. Events after this point happened after the recording stopped and are not on film.'),
+  "videoDurationMs": zod.number().nullish().describe('Media timeline duration, from a completed packet scan or a container fallback. Not proof of continuous captured footage; recordingStatus reports the separate integrity assessment.'),
+  "expectedRecordingDurationMs": zod.number().min(listAllGamesResponseExpectedRecordingDurationMsMin).max(listAllGamesResponseExpectedRecordingDurationMsMax).nullish(),
+  "recordingStatus": zod.enum(['none', 'uncertain', 'incomplete', 'verified']).optional(),
+  "recordingMessage": zod.string().nullish(),
   "videoHalf2StartMs": zod.number().nullish().describe('Recording-clock timestamp where the second half begins, for repaired two-half videos. Null for single continuous recordings.'),
   "videoHalftimeGapMs": zod.number().nullish().describe('Length of the halftime gap that was removed when the two halves were stitched. Second-half event timestamps must subtract this to map onto the stitched video timeline.'),
   "highlightObjectPath": zod.string().nullish(),
@@ -419,6 +431,9 @@ export const ListAllGamesResponse = zod.array(ListAllGamesResponseItem)
 export const createGameBodyTeamScoreMin = 0;
 
 export const createGameBodyOpponentScoreMin = 0;
+
+export const createGameBodyExpectedRecordingDurationMsMin = 0;
+export const createGameBodyExpectedRecordingDurationMsMax = 2147483647;
 
 export const createGameBodyStatsItemFtMadeMin = 0;
 
@@ -472,6 +487,7 @@ export const CreateGameBody = zod.object({
   "teamScore": zod.number().min(createGameBodyTeamScoreMin),
   "opponentScore": zod.number().min(createGameBodyOpponentScoreMin),
   "videoObjectPath": zod.string().nullish(),
+  "expectedRecordingDurationMs": zod.number().min(createGameBodyExpectedRecordingDurationMsMin).max(createGameBodyExpectedRecordingDurationMsMax).nullish(),
   "liveSessionCode": zod.string().nullish().describe('Live session code whose finalized Daily recording should be attached to this game.'),
   "stats": zod.array(zod.object({
   "playerId": zod.number(),
@@ -501,6 +517,9 @@ export const CreateGameBody = zod.object({
 }))
 })
 
+export const createGameResponseExpectedRecordingDurationMsMin = 0;
+export const createGameResponseExpectedRecordingDurationMsMax = 2147483647;
+
 export const createGameResponseStatsItemGoalsDefault = 0;
 export const createGameResponseStatsItemShotsDefault = 0;
 export const createGameResponseStatsItemShotsOffTargetDefault = 0;
@@ -522,7 +541,10 @@ export const CreateGameResponse = zod.object({
   "opponentScore": zod.number(),
   "videoObjectPath": zod.string().nullish(),
   "videoOffsetMs": zod.number().nullish(),
-  "videoDurationMs": zod.number().nullish().describe('True end of the recorded footage in video-timeline ms, probed from the stored file. Events after this point happened after the recording stopped and are not on film.'),
+  "videoDurationMs": zod.number().nullish().describe('Media timeline duration, from a completed packet scan or a container fallback. Not proof of continuous captured footage; recordingStatus reports the separate integrity assessment.'),
+  "expectedRecordingDurationMs": zod.number().min(createGameResponseExpectedRecordingDurationMsMin).max(createGameResponseExpectedRecordingDurationMsMax).nullish(),
+  "recordingStatus": zod.enum(['none', 'uncertain', 'incomplete', 'verified']).optional(),
+  "recordingMessage": zod.string().nullish(),
   "videoHalf2StartMs": zod.number().nullish().describe('Recording-clock timestamp where the second half begins, for repaired two-half videos. Null for single continuous recordings.'),
   "videoHalftimeGapMs": zod.number().nullish().describe('Length of the halftime gap that was removed when the two halves were stitched. Second-half event timestamps must subtract this to map onto the stitched video timeline.'),
   "highlightObjectPath": zod.string().nullish(),
@@ -662,6 +684,9 @@ export const GetGameParams = zod.object({
   "gameId": zod.coerce.number()
 })
 
+export const getGameResponseExpectedRecordingDurationMsMin = 0;
+export const getGameResponseExpectedRecordingDurationMsMax = 2147483647;
+
 export const getGameResponseStatsItemGoalsDefault = 0;
 export const getGameResponseStatsItemShotsDefault = 0;
 export const getGameResponseStatsItemShotsOffTargetDefault = 0;
@@ -683,7 +708,10 @@ export const GetGameResponse = zod.object({
   "opponentScore": zod.number(),
   "videoObjectPath": zod.string().nullish(),
   "videoOffsetMs": zod.number().nullish(),
-  "videoDurationMs": zod.number().nullish().describe('True end of the recorded footage in video-timeline ms, probed from the stored file. Events after this point happened after the recording stopped and are not on film.'),
+  "videoDurationMs": zod.number().nullish().describe('Media timeline duration, from a completed packet scan or a container fallback. Not proof of continuous captured footage; recordingStatus reports the separate integrity assessment.'),
+  "expectedRecordingDurationMs": zod.number().min(getGameResponseExpectedRecordingDurationMsMin).max(getGameResponseExpectedRecordingDurationMsMax).nullish(),
+  "recordingStatus": zod.enum(['none', 'uncertain', 'incomplete', 'verified']).optional(),
+  "recordingMessage": zod.string().nullish(),
   "videoHalf2StartMs": zod.number().nullish().describe('Recording-clock timestamp where the second half begins, for repaired two-half videos. Null for single continuous recordings.'),
   "videoHalftimeGapMs": zod.number().nullish().describe('Length of the halftime gap that was removed when the two halves were stitched. Second-half event timestamps must subtract this to map onto the stitched video timeline.'),
   "highlightObjectPath": zod.string().nullish(),
@@ -737,6 +765,9 @@ export const updateGameBodyTeamScoreMin = 0;
 
 export const updateGameBodyOpponentScoreMin = 0;
 
+export const updateGameBodyExpectedRecordingDurationMsMin = 0;
+export const updateGameBodyExpectedRecordingDurationMsMax = 2147483647;
+
 export const updateGameBodyStatsItemFtMadeMin = 0;
 
 export const updateGameBodyStatsItemFtAttemptedMin = 0;
@@ -789,6 +820,7 @@ export const UpdateGameBody = zod.object({
   "teamScore": zod.number().min(updateGameBodyTeamScoreMin),
   "opponentScore": zod.number().min(updateGameBodyOpponentScoreMin),
   "videoObjectPath": zod.string().nullish(),
+  "expectedRecordingDurationMs": zod.number().min(updateGameBodyExpectedRecordingDurationMsMin).max(updateGameBodyExpectedRecordingDurationMsMax).nullish(),
   "videoOffsetMs": zod.number().nullish(),
   "stats": zod.array(zod.object({
   "playerId": zod.number(),
@@ -818,6 +850,9 @@ export const UpdateGameBody = zod.object({
 }))
 })
 
+export const updateGameResponseExpectedRecordingDurationMsMin = 0;
+export const updateGameResponseExpectedRecordingDurationMsMax = 2147483647;
+
 export const updateGameResponseStatsItemGoalsDefault = 0;
 export const updateGameResponseStatsItemShotsDefault = 0;
 export const updateGameResponseStatsItemShotsOffTargetDefault = 0;
@@ -839,7 +874,10 @@ export const UpdateGameResponse = zod.object({
   "opponentScore": zod.number(),
   "videoObjectPath": zod.string().nullish(),
   "videoOffsetMs": zod.number().nullish(),
-  "videoDurationMs": zod.number().nullish().describe('True end of the recorded footage in video-timeline ms, probed from the stored file. Events after this point happened after the recording stopped and are not on film.'),
+  "videoDurationMs": zod.number().nullish().describe('Media timeline duration, from a completed packet scan or a container fallback. Not proof of continuous captured footage; recordingStatus reports the separate integrity assessment.'),
+  "expectedRecordingDurationMs": zod.number().min(updateGameResponseExpectedRecordingDurationMsMin).max(updateGameResponseExpectedRecordingDurationMsMax).nullish(),
+  "recordingStatus": zod.enum(['none', 'uncertain', 'incomplete', 'verified']).optional(),
+  "recordingMessage": zod.string().nullish(),
   "videoHalf2StartMs": zod.number().nullish().describe('Recording-clock timestamp where the second half begins, for repaired two-half videos. Null for single continuous recordings.'),
   "videoHalftimeGapMs": zod.number().nullish().describe('Length of the halftime gap that was removed when the two halves were stitched. Second-half event timestamps must subtract this to map onto the stitched video timeline.'),
   "highlightObjectPath": zod.string().nullish(),
@@ -900,12 +938,20 @@ export const AttachGameVideoParams = zod.object({
   "gameId": zod.coerce.number()
 })
 
+export const attachGameVideoBodyExpectedRecordingDurationMsMin = 0;
+export const attachGameVideoBodyExpectedRecordingDurationMsMax = 2147483647;
+
+
+
 export const AttachGameVideoBody = zod.object({
+  "expectedRecordingDurationMs": zod.number().min(attachGameVideoBodyExpectedRecordingDurationMsMin).max(attachGameVideoBodyExpectedRecordingDurationMsMax).nullish(),
   "videoObjectPath": zod.string().describe('Server-issued uploaded object path for the retained master film.')
 })
 
 export const AttachGameVideoResponse = zod.object({
-  "ok": zod.boolean()
+  "ok": zod.boolean(),
+  "recordingStatus": zod.enum(['none', 'uncertain', 'incomplete', 'verified']).optional(),
+  "recordingMessage": zod.string().nullish()
 })
 
 
@@ -926,6 +972,8 @@ export const getTeamHighlightResponseClipsItemIndexMin = 0;
 
 
 export const GetTeamHighlightResponse = zod.object({
+  "recordingStatus": zod.enum(['none', 'uncertain', 'incomplete', 'verified']).optional(),
+  "recordingMessage": zod.string().nullish(),
   "status": zod.enum(['idle', 'queued', 'processing', 'ready', 'failed']),
   "highlightObjectPath": zod.string().nullish(),
   "error": zod.string().nullish(),
@@ -966,6 +1014,8 @@ export const generateTeamHighlightResponseClipsItemIndexMin = 0;
 
 
 export const GenerateTeamHighlightResponse = zod.object({
+  "recordingStatus": zod.enum(['none', 'uncertain', 'incomplete', 'verified']).optional(),
+  "recordingMessage": zod.string().nullish(),
   "status": zod.enum(['idle', 'queued', 'processing', 'ready', 'failed']),
   "highlightObjectPath": zod.string().nullish(),
   "error": zod.string().nullish(),
@@ -1003,6 +1053,8 @@ export const getGameHighlightResponseClipsItemIndexMin = 0;
 
 
 export const GetGameHighlightResponse = zod.object({
+  "recordingStatus": zod.enum(['none', 'uncertain', 'incomplete', 'verified']).optional(),
+  "recordingMessage": zod.string().nullish(),
   "status": zod.enum(['idle', 'queued', 'processing', 'ready', 'failed']),
   "highlightObjectPath": zod.string().nullish(),
   "error": zod.string().nullish(),
@@ -1043,6 +1095,8 @@ export const generateGameHighlightResponseClipsItemIndexMin = 0;
 
 
 export const GenerateGameHighlightResponse = zod.object({
+  "recordingStatus": zod.enum(['none', 'uncertain', 'incomplete', 'verified']).optional(),
+  "recordingMessage": zod.string().nullish(),
   "status": zod.enum(['idle', 'queued', 'processing', 'ready', 'failed']),
   "highlightObjectPath": zod.string().nullish(),
   "error": zod.string().nullish(),
@@ -1093,6 +1147,8 @@ export const getGameLowlightResponseProgressTotalMin = 0;
 
 
 export const GetGameLowlightResponse = zod.object({
+  "recordingStatus": zod.enum(['none', 'uncertain', 'incomplete', 'verified']).optional(),
+  "recordingMessage": zod.string().nullish(),
   "status": zod.enum(['idle', 'queued', 'processing', 'ready', 'failed']),
   "lowlightObjectPath": zod.string().nullish(),
   "error": zod.string().nullish(),
@@ -1123,6 +1179,8 @@ export const generateGameLowlightResponseProgressTotalMin = 0;
 
 
 export const GenerateGameLowlightResponse = zod.object({
+  "recordingStatus": zod.enum(['none', 'uncertain', 'incomplete', 'verified']).optional(),
+  "recordingMessage": zod.string().nullish(),
   "status": zod.enum(['idle', 'queued', 'processing', 'ready', 'failed']),
   "lowlightObjectPath": zod.string().nullish(),
   "error": zod.string().nullish(),
@@ -1154,6 +1212,9 @@ export const MergeGamesBody = zod.object({
   "secondaryGameIds": zod.array(zod.number()).min(1).max(mergeGamesBodySecondaryGameIdsMax).describe('Games to merge into the primary (hidden after merge, not deleted).')
 })
 
+export const mergeGamesResponseExpectedRecordingDurationMsMin = 0;
+export const mergeGamesResponseExpectedRecordingDurationMsMax = 2147483647;
+
 export const mergeGamesResponseStatsItemGoalsDefault = 0;
 export const mergeGamesResponseStatsItemShotsDefault = 0;
 export const mergeGamesResponseStatsItemShotsOffTargetDefault = 0;
@@ -1175,7 +1236,10 @@ export const MergeGamesResponse = zod.object({
   "opponentScore": zod.number(),
   "videoObjectPath": zod.string().nullish(),
   "videoOffsetMs": zod.number().nullish(),
-  "videoDurationMs": zod.number().nullish().describe('True end of the recorded footage in video-timeline ms, probed from the stored file. Events after this point happened after the recording stopped and are not on film.'),
+  "videoDurationMs": zod.number().nullish().describe('Media timeline duration, from a completed packet scan or a container fallback. Not proof of continuous captured footage; recordingStatus reports the separate integrity assessment.'),
+  "expectedRecordingDurationMs": zod.number().min(mergeGamesResponseExpectedRecordingDurationMsMin).max(mergeGamesResponseExpectedRecordingDurationMsMax).nullish(),
+  "recordingStatus": zod.enum(['none', 'uncertain', 'incomplete', 'verified']).optional(),
+  "recordingMessage": zod.string().nullish(),
   "videoHalf2StartMs": zod.number().nullish().describe('Recording-clock timestamp where the second half begins, for repaired two-half videos. Null for single continuous recordings.'),
   "videoHalftimeGapMs": zod.number().nullish().describe('Length of the halftime gap that was removed when the two halves were stitched. Second-half event timestamps must subtract this to map onto the stitched video timeline.'),
   "highlightObjectPath": zod.string().nullish(),

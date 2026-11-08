@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, useCallback, Component, useSyncExternalSto
 import PrintCards from "./pages/print-cards";
 import CardRender from "./pages/card-render";
 import type { ReactNode, ErrorInfo } from "react";
-import { Switch, Route, Redirect, useLocation, Router as WouterRouter } from "wouter";
+import { Switch, Route, Redirect, Link, useLocation, Router as WouterRouter } from "wouter";
 import { QueryClient, QueryClientProvider, useQueryClient } from "@tanstack/react-query";
 import { ClerkProvider, SignIn, SignUp, Show, useAuth, useClerk, useUser } from "@clerk/react";
 import { publishableKeyFromHost } from "@clerk/react/internal";
@@ -422,11 +422,20 @@ function VideoUploadBanner() {
       )}
       {state.status === "done" && (
         <>
-          <CheckCircle2 className="w-4 h-4 text-green-500 flex-shrink-0" />
+          {state.recordingStatus === "verified"
+            ? <CheckCircle2 className="w-4 h-4 text-green-500 flex-shrink-0" />
+            : <AlertCircle className="w-4 h-4 text-amber-400 flex-shrink-0" />}
           <div>
-            <p className="text-sm font-medium text-white">Video saved!</p>
-            <p className="text-xs text-zinc-400">Highlights and lowlights start automatically for tagged plays. You can close StecStats now.</p>
+            <p className="text-sm font-medium text-white">
+              {state.recordingStatus === "incomplete" ? "Upload saved — recording incomplete"
+                : state.recordingStatus === "verified" ? "Video saved — coverage checked" : "Upload saved — recording unverified"}
+            </p>
+            <p className="text-xs text-zinc-400">{state.recordingMessage || "Footage coverage matches the expected recording timeline. Reels use the tagged plays on film."}</p>
+            <Link href={`/record/${state.gameId}?video=film`} className="text-xs text-orange-400 underline">View saved recording status</Link>
           </div>
+          <button onClick={() => backgroundUpload.dismiss()} className="text-zinc-500 hover:text-white ml-1 shrink-0" aria-label="Dismiss upload result">
+            <X className="w-3.5 h-3.5" />
+          </button>
         </>
       )}
       {state.status === "retrying" && (
@@ -581,15 +590,18 @@ function PendingVideoUploadRecoverer() {
             const game = await gameRes.json();
             if (game.id !== pending.gameId || !game.videoObjectPath ||
                 game.videoObjectPath === pending.previousVideoObjectPath) continue;
-            const attached = await fetch(`/api/games/${pending.gameId}/video`, {
-              method: "PATCH",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ videoObjectPath: game.videoObjectPath }),
-            });
-            if (!attached.ok) continue;
-            removePendingEntry(pending.gameId);
-            pendingRecordingSessions(pending).forEach(session => {
-              deleteSession(session.sessionId).catch(() => {});
+            await backgroundUpload.start(pending.gameId, pending.opponent, async () => game.videoObjectPath, async objectPath => {
+              const attached = await fetch(`/api/games/${pending.gameId}/video`, {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ videoObjectPath: objectPath, expectedRecordingDurationMs: pending.expectedRecordingDurationMs }),
+              });
+              if (!attached.ok) throw new Error("Failed to confirm recovered video");
+              const result = await attached.json();
+              removePendingEntry(pending.gameId);
+              pendingRecordingSessions(pending).forEach(session => { deleteSession(session.sessionId).catch(() => {}); });
+              queryClient.invalidateQueries();
+              return result;
             });
             continue;
           }
@@ -608,14 +620,17 @@ function PendingVideoUploadRecoverer() {
               const patchRes = await fetch(`/api/games/${gameId}/video`, {
                 method: "PATCH",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ videoObjectPath: objectPath }),
+                body: JSON.stringify({ videoObjectPath: objectPath, expectedRecordingDurationMs: pending.expectedRecordingDurationMs }),
               });
               if (!patchRes.ok) throw new Error("Failed to attach video to game");
+              const result = await patchRes.json();
               pendingRecordingSessions(pending).forEach(session => {
                 deleteSession(session.sessionId).catch(() => {});
               });
               removePendingEntry(gameId);
+              queryClient.invalidateQueries();
               // The server queued eligible reels before confirming attachment.
+              return result;
             },
           );
         } catch {
