@@ -27,3 +27,10 @@ Footage preservation is an existing product requirement, not an optional improve
 ## How to apply
 
 **How to apply:** Treat recovery reads as non-destructive and clean up only the game whose attachment is confirmed. Before declaring film lost or recovered, verify the server's actual media state. An issued upload URL or empty storage placeholder does not prove that the video arrived.
+
+## Long upload deadlines
+Use advancing byte counts to detect upload inactivity, not a fixed total request deadline.
+
+**Why:** A full-game recording can legitimately take more than ten minutes to transfer. A total XHR timeout aborts even a healthy, progressing upload; that code defect alone is not proof of why a particular device failed.
+
+**How to apply:** Keep cancellation immediate, bound genuinely stalled transfers and final acknowledgments, and retain local footage and retry markers on every failure. Do not ask the coach to refresh an open failed upload before checking recovery options.
