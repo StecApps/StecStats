@@ -58,6 +58,7 @@
         }
       ],
       "expo-font",
+      "expo-screen-orientation",
       "expo-web-browser",
       [
         "expo-camera",

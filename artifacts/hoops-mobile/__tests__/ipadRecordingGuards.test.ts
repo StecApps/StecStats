@@ -4,6 +4,7 @@ import path from 'path';
 describe('iPad recording safeguards', () => {
   const scorekeeperPath = path.resolve(__dirname, '../app/scorekeeper.tsx');
   const source = fs.readFileSync(scorekeeperPath, 'utf8');
+  const layoutSource = fs.readFileSync(path.resolve(__dirname, '../lib/courtsideLayout.ts'), 'utf8');
   const nativeCameraSource = fs.readFileSync(
     path.resolve(__dirname, '../modules/hoops-camera/ios/HoopsCameraSession.swift'),
     'utf8',
@@ -31,9 +32,11 @@ describe('iPad recording safeguards', () => {
     fs.readFileSync(path.resolve(__dirname, '../app.json'), 'utf8'),
   );
 
-  test('keeps iOS capture orientation responsive to physical device rotation', () => {
-    expect(source).toContain('responsiveOrientationWhenOrientationLocked');
-    expect(source).toContain('!isTablet && <TouchableOpacity');
+  test('locks iOS capture orientation for the whole game while retaining lifecycle recovery', () => {
+    expect(source).toContain('responsiveOrientationWhenOrientationLocked={false}');
+    expect(source).toContain('await ensureRecordingOrientation()');
+    expect(source).not.toContain('setLayoutLandscape');
+    expect(nativeCameraSource).toContain('self.applyRecordingOrientation()');
     expect(nativeCameraSource).toContain('UIApplication.didBecomeActiveNotification');
     expect(nativeCameraSource).toContain('self.scheduleLifecycleResume()');
     expect(nativeCameraSource).toContain('DispatchQueue.main.asyncAfter(deadline: .now() + 0.35)');
@@ -111,8 +114,8 @@ describe('iPad recording safeguards', () => {
     expect(source).toContain('liveMediaGenerationRef');
     expect(source).toContain('liveSessionGenerationRef');
     expect(source).toContain('if (!isCurrentSession()) return;');
-    expect(source).toContain("const cameraLandW = isTablet ? '62%' : '55%'");
-    expect(source).toContain('const portraitRatio = isTablet ? 0.70');
+    expect(layoutSource).toContain('const cameraFraction = isTablet ? 0.58 : 0.5');
+    expect(layoutSource).toContain('const portraitRatio = isTablet ? 0.42');
     expect(source).toContain('setLiveMediaRecoveryGeneration((generation) => generation + 1)');
     expect(source).toContain("videoMode: 'webrtc' | 'mjpeg' | 'none'");
     expect(source).toContain("if (msg.type === 'broadcaster-joined')");
@@ -129,8 +132,9 @@ describe('iPad recording safeguards', () => {
   });
 
   test('keeps landscape iPad stats-only games in the full-width layout', () => {
-    expect(source).toContain('recordVideo && isLandscape && styles.rootLandscape');
-    expect(source).toContain('recordVideo && isLandscape && styles.statsSectionLand');
+    expect(source).toContain('courtsideLayout.splitLandscape && styles.rootLandscape');
+    expect(source).toContain('courtsideLayout.splitLandscape && styles.statsSectionLand');
+    expect(layoutSource).toContain('const splitLandscape = recordVideo && previewVisible && isLandscape');
     expect(source).not.toContain('style={[styles.root, isLandscape && styles.rootLandscape]}');
     expect(source).not.toContain('style={[styles.statsSection, isLandscape && styles.statsSectionLand]}');
   });
@@ -294,24 +298,19 @@ describe('iPad recording safeguards', () => {
     expect(source).toContain("Platform.OS === 'ios' &&\n    isHoopsCameraAvailable");
     expect(source).not.toContain("isHoopsCameraAvailable &&\n    isHoopsCameraWebRTCAvailable");
     expect(packageConfig.expo.autolinking.exclude).toBeUndefined();
-    expect(packageConfig.dependencies).not.toHaveProperty('expo-screen-orientation');
+    expect(packageConfig.dependencies).toHaveProperty('expo-screen-orientation');
     expect(appConfig.expo.runtimeVersion).toBe('1.0.0-daily-20260959');
     expect(appConfig.expo.ios.buildNumber).toBe('20260959');
   });
 
   test('keeps compact iPad stat controls readable and near the shooting controls', () => {
-    expect(source).toContain("UNDO{'\\n'}MAKE");
-    expect(source).toContain("UNDO{'\\n'}MISS");
-    expect(source).toContain("justifyContent: isTabletLandscape ? 'space-evenly' : 'flex-start'");
-    expect(source).toContain("flexWrap: isTabletLandscape ? 'wrap' : 'nowrap'");
-    expect(source).toContain("flexBasis: isTabletLandscape ? '31%' : 0");
-    expect(source).toContain("minHeight: isTabletLandscape ? 220");
-    expect(source).toContain('minWidth: isTabletLandscape ? 100 : undefined');
-    expect(source).toContain('scoreNum: { ...tekoStyle(isTabletLandscape ? 62 : 44)');
-    expect(source).toContain('width: isTabletLandscape ? 52 : 34');
-    expect(source).toContain('minWidth: isTabletLandscape ? 52 : undefined');
-    expect(source).toContain('fontSize: isTabletLandscape ? 16 : 12');
-    expect(source).not.toContain("justifyContent: isTablet ? 'space-evenly' : 'flex-start'");
+    expect(source).toContain('renderUndoPair(s, made, att > made)');
+    expect(source).toContain('countGrid');
+    expect(source).toContain('minHeight: primaryTarget');
+    expect(source).toContain('flexDirection: undoStacked');
+    expect(layoutSource).toContain('const primaryTarget = isTablet ? 72 : PRIMARY_COURTSIDE_TARGET');
+    expect(layoutSource).toContain('primaryTarget * 2 + gap + countCardPadding * 2 + 2');
+    expect(source).toContain('style={styles.statScroll}');
   });
 
   test('shares an absolute encoded public watch URL', () => {
@@ -335,7 +334,7 @@ describe('iPad recording safeguards', () => {
   test('shows an explicit exit flow and uses the full Daily camera frame', () => {
     expect(source).toContain("'Exit this game?'");
     expect(source).toContain("'Discard game'");
-    expect(source).toContain('<Text style={styles.closeBtnText}>Exit game</Text>');
+    expect(source).toContain('accessibilityLabel="Exit game"');
     expect(source).toContain('objectFit="cover"');
   });
 });

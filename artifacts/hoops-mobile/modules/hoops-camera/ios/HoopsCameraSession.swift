@@ -6,6 +6,7 @@ import UIKit
 /// HoopsCamera deliberately does not import or link WebRTC; the WebRTC module
 /// observes this notification and owns conversion into RTCVideoFrame.
 let hoopsCameraVideoSampleBufferNotification = Notification.Name("HoopsCamera.videoSampleBuffer")
+let hoopsCameraOrientationChangedNotification = Notification.Name("HoopsCamera.orientationChanged")
 
 enum HoopsCameraSessionError: Error {
   case cameraPermissionDenied
@@ -75,6 +76,53 @@ final class HoopsCameraSessionController: NSObject, AVCaptureFileOutputRecording
   private var isPreviewActive = true
   private var isRecording = false
   private var recordingPromise: Promise?
+  // Set once before the first clip; retained across interruption recovery and
+  // lens-switch segments. Only Save/Exit releases this game-level orientation.
+  private var fixedRecordingOrientation: AVCaptureVideoOrientation?
+  private let orientationLock = NSLock()
+
+  var previewOrientation: AVCaptureVideoOrientation? {
+    orientationLock.lock()
+    defer { orientationLock.unlock() }
+    return fixedRecordingOrientation
+  }
+
+  func setRecordingOrientation(_ value: String?, promise: Promise) {
+    let orientation: AVCaptureVideoOrientation?
+    switch value {
+    case "portrait": orientation = .portrait
+    case "portraitUpsideDown": orientation = .portraitUpsideDown
+    case "landscapeLeft": orientation = .landscapeLeft
+    case "landscapeRight": orientation = .landscapeRight
+    case nil: orientation = nil
+    default:
+      promise.reject("ERR_HOOPS_CAMERA_ORIENTATION", "Unsupported recording orientation.")
+      return
+    }
+    sessionQueue.async {
+      guard !self.isRecording else {
+        promise.reject("ERR_HOOPS_CAMERA_ORIENTATION", "Finish recording before changing orientation.")
+        return
+      }
+      self.orientationLock.lock()
+      self.fixedRecordingOrientation = orientation
+      self.orientationLock.unlock()
+      self.applyRecordingOrientation()
+      DispatchQueue.main.async {
+        NotificationCenter.default.post(name: hoopsCameraOrientationChangedNotification, object: nil)
+        promise.resolve()
+      }
+    }
+  }
+
+  private func applyRecordingOrientation() {
+    guard let orientation = previewOrientation else { return }
+    // The separate Live frame router already owns its rotation policy. Do not
+    // rotate its pixel buffers a second time while orienting the local movie.
+    if let connection = movieOutput.connection(with: .video), connection.isVideoOrientationSupported {
+      connection.videoOrientation = orientation
+    }
+  }
   private var facing: AVCaptureDevice.Position = .back
   private var normalizedZoom: CGFloat = 0
   private var microphoneMuted = false
@@ -428,6 +476,10 @@ final class HoopsCameraSessionController: NSObject, AVCaptureFileOutputRecording
         promise.reject(HoopsCameraSessionError.alreadyRecording)
         return
       }
+      guard self.previewOrientation != nil else {
+        promise.reject("ERR_HOOPS_CAMERA_ORIENTATION", "Choose and lock the game orientation before recording.")
+        return
+      }
       guard AVCaptureDevice.authorizationStatus(for: .video) == .authorized else {
         promise.reject(HoopsCameraSessionError.cameraPermissionDenied)
         self.emitError(HoopsCameraSessionError.cameraPermissionDenied, recoverable: false)
@@ -472,6 +524,9 @@ final class HoopsCameraSessionController: NSObject, AVCaptureFileOutputRecording
         return
       }
       self.recordingPromise = promise
+      // Reapply to every finalized/restarted segment, never sample the device
+      // again in the middle of a game.
+      self.applyRecordingOrientation()
       self.isRecording = true
       self.frameRouter.setRecording(true)
       self.movieOutput.startRecording(to: url, recordingDelegate: self)

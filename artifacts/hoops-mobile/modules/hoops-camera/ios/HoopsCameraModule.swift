@@ -1,5 +1,6 @@
 import AVFoundation
 import ExpoModulesCore
+import UIKit
 
 public final class HoopsCameraModule: Module {
   private let controller = HoopsCameraSessionController.shared
@@ -56,6 +57,29 @@ public final class HoopsCameraModule: Module {
     AsyncFunction("startRecordingAsync") { (muted: Bool, promise: Promise) in
       controller.startRecording(muted: muted, promise: promise)
     }
+
+    AsyncFunction("setRecordingOrientationAsync") { (orientation: String?, promise: Promise) in
+      controller.setRecordingOrientation(orientation, promise: promise)
+    }
+
+    AsyncFunction("getDeviceOrientationAsync") { () -> Int in
+      // These values match Expo ScreenOrientation's interface enum. Physical
+      // landscape-left means interface/capture landscape-right.
+      switch UIDevice.current.orientation {
+      case .portrait: return 1
+      case .portraitUpsideDown: return 2
+      case .landscapeLeft: return 4
+      case .landscapeRight: return 3
+      default:
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        switch scene?.interfaceOrientation {
+        case .landscapeLeft: return 3
+        case .landscapeRight: return 4
+        case .portraitUpsideDown: return 2
+        default: return 1
+        }
+      }
+    }.runOnQueue(.main)
 
     AsyncFunction("stopRecordingAsync") { (promise: Promise) in
       controller.stopRecording(promise: promise)

@@ -75,7 +75,17 @@ jest.mock('expo-router', () => ({
     recordVideo: 'true',   // camera recording enabled for both tests
   })),
   useRouter: jest.fn(() => ({ back: jest.fn(), replace: jest.fn() })),
-  useFocusEffect: jest.fn(),
+  useFocusEffect: (effect: () => void) => require('react').useEffect(effect, [effect]),
+}));
+
+jest.mock('@/lib/courtsideSession', () => ({
+  nativeCourtsideDependencies: jest.fn(),
+  createCourtsideSession: () => ({
+    prepare: jest.fn(async () => 'landscapeLeft'),
+    wake: jest.fn(async () => {}),
+    close: jest.fn(),
+    release: jest.fn(async () => {}),
+  }),
 }));
 
 jest.mock('@workspace/api-client-react', () => {
@@ -149,6 +159,7 @@ jest.mock('@/lib/dailyBroadcast', () => ({
   setDailyCameraZoom: jest.fn(async () => null),
   isDailyBroadcastActive: jest.fn(() => false),
   getDailyBroadcastDurationMs: jest.fn(() => 0),
+  dailyRecordingElapsedMs: jest.fn(() => 6000),
 }));
 jest.mock('@/modules/hoops-camera/src', () => ({
   HoopsCameraView: null,
@@ -378,7 +389,7 @@ describe('ScorekeeperScreen — Go Live button + LIVE badge', () => {
       expect(treeHasText(goLive, 'GO LIVE')).toBe(true);
       const [controls] = findNodes(
         tree.toJSON(),
-        (n) => n.type === 'View' && n.children?.some((child: any) => child.props?.accessibilityLabel === 'Go Live'),
+        (n) => n.type === 'ScrollView' && n.children?.some((child: any) => child.props?.accessibilityLabel === 'Go Live'),
       );
       expect(controls?.children?.[0]?.props?.accessibilityLabel).toBe('Go Live');
     });
@@ -423,12 +434,10 @@ describe('ScorekeeperScreen — Go Live button + LIVE badge', () => {
       // Daily becomes the sole camera owner once Live starts, so the legacy
       // preview controls intentionally unmount. The persistent LIVE indicator
       // must remain visible after that transition.
-      const [cameraControls] = findNodes(
+      const [hidePreviewBtn] = findNodes(
         tree.toJSON(),
-        (n) => n.type === 'View' && n.children?.[0]?.props?.accessibilityLabel === 'Live broadcast options',
+        (n) => n.type === 'TouchableOpacity' && n.props?.accessibilityLabel === 'Hide camera preview',
       );
-      // Portrait phone controls: Live, flip, mic, orientation, hide.
-      const hidePreviewBtn = cameraControls?.children?.[4];
       expect(hidePreviewBtn?.type).toBe('TouchableOpacity');
       await act(async () => { hidePreviewBtn.props.onPress(); });
       return tree;
@@ -450,11 +459,10 @@ describe('ScorekeeperScreen — Go Live button + LIVE badge', () => {
       await act(async () => { tree = renderer.create(<ScorekeeperScreen />); });
 
       // Press eye-off (dismiss) without going live first.
-      const camCtrlBtns = findNodes(
+      const [dismissBtn] = findNodes(
         tree.toJSON(),
-        (n) => n.type === 'TouchableOpacity' && n.props?.activeOpacity === 0.75,
+        (n) => n.type === 'TouchableOpacity' && n.props?.accessibilityLabel === 'Hide camera preview',
       );
-      const dismissBtn = camCtrlBtns[3];
       await act(async () => { dismissBtn.props.onPress(); });
 
       // isLive=false → LIVE badge must not appear.

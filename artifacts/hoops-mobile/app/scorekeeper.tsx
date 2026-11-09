@@ -23,6 +23,8 @@ import {
   setPendingRecordingActive,
 } from '@/lib/pendingMasterUpload';
 import { preserveFinishedClip, recordingDirectory, setNativeRecordingContext, finishFallbackRecording } from '@/lib/durableRecordings';
+import { createCourtsideSession, nativeCourtsideDependencies } from '@/lib/courtsideSession';
+import { undoTaggedPlay } from '@/lib/undoTaggedPlay';
 import {
   View,
   Text,
@@ -52,6 +54,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import * as Haptics from 'expo-haptics';
 import { Ionicons } from '@expo/vector-icons';
 import { tekoStyle } from '@/lib/tekoStyle';
+import { computeCourtsideLayout, isTabletDimensions, type CourtsideLayout } from '@/lib/courtsideLayout';
 import { CameraView, useCameraPermissions, useMicrophonePermissions } from 'expo-camera';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
@@ -205,7 +208,9 @@ const RecordingCameraPreview = React.memo(
         // recording profile and leaves headroom for responsive stat controls.
         videoQuality="720p"
         zoom={cameraZoom}
-        responsiveOrientationWhenOrientationLocked
+        // The scorekeeper locks the screen before recording. Do not let the
+        // fallback sample a different physical orientation for later segments.
+        responsiveOrientationWhenOrientationLocked={false}
         onCameraReady={onCameraReady}
       />
     );
@@ -250,6 +255,7 @@ export default function ScorekeeperScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const qc = useQueryClient();
+  const { width: sw, height: sh, fontScale } = useWindowDimensions();
   const createGame = useCreateGame();
   const requestUploadUrlMutation = useRequestUploadUrl();
 
@@ -477,6 +483,55 @@ export default function ScorekeeperScreen() {
     ENABLE_SHARED_CAMERA_MODE &&
     Platform.OS === 'ios' &&
     isHoopsCameraAvailable;
+  const courtsideSessionRef = useRef<ReturnType<typeof createCourtsideSession> | null>(null);
+  const courtsideStartPendingRef = useRef(false);
+  const [recordingElapsedSeconds, setRecordingElapsedSeconds] = useState(0);
+  const sessionIsTablet = isTabletDimensions(sw, sh);
+  useFocusEffect(useCallback(() => {
+    const session = createCourtsideSession(nativeCourtsideDependencies(sharedCameraMode));
+    courtsideSessionRef.current = session;
+    void session.wake().catch((error) => {
+      Alert.alert('Screen awake protection unavailable', 'Keep this screen awake manually until the app is reopened. ' + String(error));
+    });
+    return () => {
+      courtsideSessionRef.current = null;
+      session.close();
+      void (async () => {
+        // Navigation must not unlock the interface under an unfinished movie.
+        // Normal Save/Exit already finalized it; this also protects an
+        // unexpected navigation away from the scorekeeper.
+        try {
+          if (dailyLiveRef.current) {
+            await stopLiveBroadcast(liveCodeRef.current ?? '');
+          } else if (recordingStartedRef.current) {
+            recordingDesiredRef.current = false;
+            recordingTerminalIntentRef.current = true;
+            await settleRecordingForSave();
+            await clipWritesRef.current;
+          }
+        } finally {
+          await session.release(sessionIsTablet);
+        }
+      })().catch((error) => console.warn('[Courtside] Session cleanup failed:', error));
+    };
+  }, [sharedCameraMode, sessionIsTablet]));
+
+  async function ensureRecordingOrientation(): Promise<boolean> {
+    const session = courtsideSessionRef.current;
+    if (!session) return false;
+    const orientation = await session.prepare(sessionIsTablet, sw > sh, () => new Promise<boolean>((resolve) => {
+      Alert.alert(
+        'A wider view of the court',
+        'Turn your phone sideways before starting for a wider view. Keep the same orientation while filming.',
+        [
+          { text: 'Turn sideways first', style: 'cancel', onPress: () => resolve(false) },
+          { text: 'Keep portrait', onPress: () => resolve(true) },
+        ],
+        { cancelable: true, onDismiss: () => resolve(false) },
+      );
+    }));
+    return orientation !== null;
+  }
   const [hoopsCameraPermission, setHoopsCameraPermission] = useState<{
     camera: string;
     microphone: string;
@@ -508,8 +563,6 @@ export default function ScorekeeperScreen() {
   const [cameraFacing, setCameraFacing] = useState<'back' | 'front'>('back');
   const [previewVisible, setPreviewVisible] = useState(true);
   const [micMuted, setMicMuted] = useState(false);
-  // null = follow device rotation; true/false = locked to landscape/portrait
-  const [layoutLandscape, setLayoutLandscape] = useState<boolean | null>(null);
   // ── Camera zoom (pinch-to-zoom) ───────────────────────────────────────────
   // cameraZoom is 0-1 passed to CameraView's zoom prop.
   // pinchBaseZoom is the committed zoom at the START of each pinch gesture.
@@ -639,6 +692,10 @@ export default function ScorekeeperScreen() {
     try {
       // Daily is the sole camera owner for Live. Do this before changing
       // isLive so the legacy HoopsCamera/WebRTC effect cannot race it.
+      if (!(await ensureRecordingOrientation())) {
+        await stopLiveBroadcast(code);
+        return;
+      }
       await startDailyBroadcast(daily, setDailyLocalVideoTrack, cameraFacing);
       dailyLiveRef.current = true;
       setDailyLive(true);
@@ -1737,6 +1794,17 @@ export default function ScorekeeperScreen() {
     return () => { if (timerRef.current) clearInterval(timerRef.current); };
   }, [running]);
 
+  // Recording elapsed time is independent of the game clock and excludes
+  // interruption gaps not represented by saved video segments.
+  useEffect(() => {
+    const update = () => setRecordingElapsedSeconds(Math.floor(
+      (dailyLiveRef.current ? dailyRecordingElapsedMs() : readVideoTimelineMs(videoTimelineClockRef.current)) / 1000,
+    ));
+    update();
+    const timer = setInterval(update, 1000);
+    return () => clearInterval(timer);
+  }, []);
+
   async function stopCameraRecording(): Promise<void> {
     stopVideoTimelineSegment(videoTimelineClockRef.current);
     if (!sharedCameraMode) {
@@ -1872,6 +1940,14 @@ export default function ScorekeeperScreen() {
         hoopsCameraPermission?.microphone === 'granted'
       : !!cameraPermission?.granted && !!micPermission?.granted;
     if (!hasRecordingPermission) return;
+    try {
+      if (!(await ensureRecordingOrientation())) return;
+    } catch (error) {
+      pendingClockStartRef.current = false;
+      setRunning(false);
+      Alert.alert('Recording could not start safely', String(error));
+      return;
+    }
     // Older camera stacks cannot reliably service expo-camera recording and
     // react-native-webrtc capture at the same time. Trying to keep both
     // sessions open can wedge the camera service; the compiled HoopsCamera
@@ -2146,7 +2222,19 @@ export default function ScorekeeperScreen() {
     };
   }, [sharedCameraMode]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  function handleStartStop() {
+  async function handleStartStop() {
+    if (courtsideStartPendingRef.current) return;
+    if (!running && recordVideo && !recordingStartedRef.current && !dailyLiveRef.current) {
+      courtsideStartPendingRef.current = true;
+      try {
+        if (!(await ensureRecordingOrientation())) return;
+      } catch (error) {
+        Alert.alert('Recording could not start safely', String(error));
+        return;
+      } finally {
+        courtsideStartPendingRef.current = false;
+      }
+    }
     if (!running) {
       if (pendingClockStartRef.current) return;
       if (isSharingLiveLinkRef.current) {
@@ -2253,6 +2341,12 @@ export default function ScorekeeperScreen() {
       // Log the *attempted* field so the lowlight generator can identify missed shots.
       // It pairs each attempted event with nearby make events; unmatched ones = true misses.
       setEvents((prev) => [...prev, { playerId: selectedPlayerId, statField: attKey as string, delta: 1, videoTimestampMs: ts }]);
+    } else if (action === 'undoMake' || action === 'undoMiss') {
+      const line = stats[selectedPlayerId] ?? defaultLine();
+      const allowed = action === 'undoMake'
+        ? Number(line[madeKey]) > 0
+        : Number(line[attKey]) > Number(line[madeKey]);
+      if (allowed) setEvents((prev) => undoTaggedPlay(prev, selectedPlayerId, action === 'undoMake' ? statField : String(attKey)));
     }
   }
 
@@ -2272,6 +2366,8 @@ export default function ScorekeeperScreen() {
         const playerName = (players as any[])?.find((p: any) => p.id === selectedPlayerId)?.name ?? 'Player';
         broadcastWsSend({ type: 'stat-event', code: liveCode, playerName, label: STAT_LABELS[field as string] ?? String(field) });
       }
+    } else if (Number((stats[selectedPlayerId] ?? defaultLine())[field]) > 0) {
+      setEvents((prev) => undoTaggedPlay(prev, selectedPlayerId, String(field)));
     }
   }
 
@@ -3151,17 +3247,29 @@ export default function ScorekeeperScreen() {
     );
   }
 
-  const { width: sw, height: sh } = useWindowDimensions();
-  const isLandscape = layoutLandscape !== null ? layoutLandscape : sw > sh;
-  const isTablet = Math.min(sw, sh) >= 600;
+  // Orientation is owned by the OS / app orientation lock; layout always
+  // follows the real screen dimensions.
+  const isLandscape = sw > sh;
+  const courtsideLayout = computeCourtsideLayout({
+    width: sw,
+    height: sh,
+    fontScale,
+    horizontalInset: isLandscape ? insets.right : insets.left + insets.right,
+    previewVisible,
+    recordVideo,
+  });
+  const isTablet = courtsideLayout.isTablet;
 
-  const styles = makeStyles(colors, insets, sw, sh, isLandscape);
+  const styles = makeStyles(colors, insets, courtsideLayout);
   const cameraReady = recordVideo && !dailyLive && (
     sharedCameraMode
       ? hoopsCameraPermission?.camera === 'granted' && hoopsCameraPermission?.microphone === 'granted'
       : cameraPermission?.granted && micPermission?.granted
   );
   const selectedLine = selectedPlayerId ? (stats[selectedPlayerId] ?? defaultLine()) : null;
+  const recordingClock = formatTime(Math.max(0, Math.floor(recordingElapsedSeconds)));
+  const recordingActive = isRecording || dailyLive;
+  const toolIconSize = isTablet ? 26 : 22;
 
   if (playersLoading) {
     return (
@@ -3171,90 +3279,346 @@ export default function ScorekeeperScreen() {
     );
   }
 
-  // ── Shared: scoreboard rendered inside the camera section overlay ──
-  const scoreboardOverlay = (
-    <View style={styles.scoreOverlay}>
-      <TouchableOpacity onPress={handleClose} style={styles.closeBtn}>
-        <Ionicons name="close-circle-outline" size={20} color="rgba(255,255,255,0.85)" />
-        <Text style={styles.closeBtnText}>Exit game</Text>
-      </TouchableOpacity>
-      <View style={styles.scoreboard}>
-        {/* Our score — tap +1/+2/+3 to credit quick points not tracked to a player */}
-        <View style={styles.scoreCol}>
-          <Text style={styles.teamLabel} numberOfLines={1}>{teamName}</Text>
-          <View style={styles.oppScoreRow}>
+  const SHOT_COLUMNS = [
+    { label: '2PT', madeKey: 'twoMade',   attKey: 'twoAttempted',   statField: 'twoMade' },
+    { label: '3PT', madeKey: 'threeMade', attKey: 'threeAttempted', statField: 'threeMade' },
+    { label: 'FT',  madeKey: 'ftMade',    attKey: 'ftAttempted',    statField: 'ftMade' },
+  ] as const;
+  const COUNT_STATS = [
+    { label: 'REB', field: 'rebounds',  color: 'primary' },
+    { label: 'AST', field: 'assists',   color: 'primary' },
+    { label: 'STL', field: 'steals',    color: 'primary' },
+    { label: 'BLK', field: 'blocks',    color: 'primary' },
+    { label: 'TO',  field: 'turnovers', color: 'destructive' },
+  ] as const;
+
+  // ── Shared: scoreboard (clock strip + one row per team) ──
+  // Rendered OUTSIDE the camera preview so the framing stays fully visible.
+  const scoreboardPanel = (
+    <View style={[styles.scorePanel, { backgroundColor: colors.card, borderColor: colors.border }]}>
+      <View style={styles.clockStrip}>
+        <TouchableOpacity
+          onPress={handleClose}
+          style={[styles.closeBtn, { borderColor: colors.border }]}
+          accessibilityRole="button"
+          accessibilityLabel="Exit game"
+        >
+          <Ionicons name="close" size={20} color={colors.mutedForeground} />
+          <Text style={[styles.closeBtnText, { color: colors.mutedForeground }]}>Exit</Text>
+        </TouchableOpacity>
+        <View style={styles.clockReadout}>
+          <Text style={[styles.timer, { color: colors.foreground }]}>{formatTime(seconds)}</Text>
+          {recordVideo && recordingActive && (
+            <View style={styles.recInline}>
+              <View style={styles.recDot} />
+              <Text style={styles.recInlineText}>REC {recordingClock}</Text>
+            </View>
+          )}
+        </View>
+        <TouchableOpacity
+          onPress={handleStartStop}
+          accessibilityRole="button"
+          accessibilityLabel={running ? 'Pause game clock' : 'Start game clock'}
+          style={[styles.timerBtn, { backgroundColor: running ? colors.muted : colors.primary }]}
+        >
+          <Ionicons name={running ? 'pause' : 'play'} size={isTablet ? 30 : 26} color="#fff" />
+        </TouchableOpacity>
+        <TouchableOpacity
+          onPress={() => { setHalf((h) => (h === 1 ? 2 : 1)); Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); }}
+          accessibilityRole="button"
+          accessibilityLabel={`Half: ${half === 1 ? 'first' : 'second'}. Tap to switch.`}
+          style={[styles.halfBtn, { borderColor: colors.border }]}
+        >
+          <Text style={[styles.halfText, { color: colors.foreground }]}>{half === 1 ? '1st' : '2nd'}</Text>
+        </TouchableOpacity>
+      </View>
+
+      {recordVideo && recordingActive && !running && (
+        <View style={styles.clockPausedNote}>
+          <Ionicons name="pause-circle" size={16} color="#FCA5A5" />
+          <Text style={styles.clockPausedText}>Clock paused — video still recording</Text>
+        </View>
+      )}
+
+      {/* Our score — tap +1/+2/+3 to credit quick points not tracked to a player */}
+      <View style={[styles.teamRow, { borderTopColor: colors.border }]}>
+        <View style={styles.teamRowInfo}>
+          <Text style={[styles.teamLabel, { color: colors.mutedForeground }]} numberOfLines={2}>{teamName}</Text>
+          <Text style={[styles.scoreNum, { color: colors.foreground }]}>{teamScore}</Text>
+        </View>
+        {recordVideo && (
+          <View style={styles.teamRowBtns}>
             <TouchableOpacity
               onPress={() => { setTeamScoreAdj((s) => (teamScore > 0 ? s - 1 : s)); Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); }}
               disabled={teamScore === 0}
-              style={[styles.oppBtn, { opacity: teamScore === 0 ? 0.35 : 1 }]}
-              hitSlop={{ top: 14, bottom: 14, left: 14, right: 8 }}
+              accessibilityLabel={`Remove one point from ${teamName}`}
+              style={[styles.oppBtn, { backgroundColor: colors.muted, opacity: teamScore === 0 ? 0.35 : 1 }]}
             >
-              <Text style={styles.oppBtnText}>−</Text>
+              <Text style={[styles.oppBtnText, { color: colors.foreground }]}>−</Text>
             </TouchableOpacity>
-            <Text style={styles.scoreNum}>{teamScore}</Text>
             {([1, 2, 3] as const).map((pts) => (
               <TouchableOpacity
                 key={pts}
                 onPress={() => { setTeamScoreAdj((s) => s + pts); Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); }}
-                style={styles.oppOverlayQuickBtn}
-                hitSlop={{ top: 10, bottom: 10, left: 4, right: 4 }}
+                accessibilityLabel={`Add ${pts} to ${teamName}`}
+                style={[styles.oppQuickBtn, { backgroundColor: colors.primary + '20', borderColor: colors.primary + '50' }]}
               >
-                <Text style={styles.oppOverlayQuickBtnText}>+{pts}</Text>
+                <Text style={[styles.oppQuickBtnText, { color: colors.primary }]}>+{pts}</Text>
               </TouchableOpacity>
             ))}
           </View>
-        </View>
+        )}
+      </View>
 
-        {/* Center: timer + half */}
-        <View style={styles.scoreCenter}>
-          <Text style={styles.timer}>{formatTime(seconds)}</Text>
-          <TouchableOpacity
-            onPress={handleStartStop}
-            style={[styles.timerBtn, { backgroundColor: running ? 'rgba(255,255,255,0.18)' : colors.primary }]}
-          >
-            <Ionicons name={running ? 'pause' : 'play'} size={14} color="#fff" />
-          </TouchableOpacity>
-          <TouchableOpacity
-            onPress={() => { setHalf((h) => (h === 1 ? 2 : 1)); Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); }}
-            style={styles.halfBtn}
-          >
-            <Text style={styles.halfText}>{half === 1 ? '1st' : '2nd'}</Text>
-          </TouchableOpacity>
+      {/* Opponent score — mirrors our quick-score controls */}
+      <View style={[styles.teamRow, { borderTopColor: colors.border }]}>
+        <View style={styles.teamRowInfo}>
+          <Text style={[styles.teamLabel, { color: colors.mutedForeground }]} numberOfLines={2}>{opponent}</Text>
+          <Text style={[styles.scoreNum, { color: colors.foreground }]}>{opponentScore}</Text>
         </View>
-
-        {/* Opponent score — mirrors our quick-score controls */}
-        <View style={styles.scoreCol}>
-          <Text style={styles.teamLabel} numberOfLines={1}>{opponent}</Text>
-          <View style={styles.oppScoreRow}>
+        <View style={styles.teamRowBtns}>
+          <TouchableOpacity
+            onPress={() => { setOpponentScore((s) => Math.max(0, s - 1)); Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); }}
+            disabled={opponentScore === 0}
+            accessibilityLabel={`Remove one point from ${opponent}`}
+            style={[styles.oppBtn, { backgroundColor: colors.muted, opacity: opponentScore === 0 ? 0.35 : 1 }]}
+          >
+            <Text style={[styles.oppBtnText, { color: colors.foreground }]}>−</Text>
+          </TouchableOpacity>
+          {([1, 2, 3] as const).map((pts) => (
             <TouchableOpacity
-              onPress={() => { setOpponentScore((s) => Math.max(0, s - 1)); Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); }}
-              disabled={opponentScore === 0}
-              style={[styles.oppBtn, { opacity: opponentScore === 0 ? 0.35 : 1 }]}
-              hitSlop={{ top: 14, bottom: 14, left: 14, right: 8 }}
+              key={pts}
+              onPress={() => { setOpponentScore((s) => s + pts); Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); }}
+              accessibilityLabel={`Add ${pts} to ${opponent}`}
+              style={[styles.oppQuickBtn, { backgroundColor: colors.primary + '20', borderColor: colors.primary + '50' }]}
             >
-              <Text style={styles.oppBtnText}>−</Text>
+              <Text style={[styles.oppQuickBtnText, { color: colors.primary }]}>+{pts}</Text>
             </TouchableOpacity>
-            <Text style={styles.scoreNum}>{opponentScore}</Text>
-            {([1, 2, 3] as const).map((pts) => (
-              <TouchableOpacity
-                key={pts}
-                onPress={() => { setOpponentScore((s) => s + pts); Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); }}
-                style={styles.oppOverlayQuickBtn}
-                hitSlop={{ top: 10, bottom: 10, left: 4, right: 4 }}
-              >
-                <Text style={styles.oppOverlayQuickBtnText}>+{pts}</Text>
-              </TouchableOpacity>
-            ))}
-          </View>
+          ))}
         </View>
       </View>
     </View>
   );
 
+  // ── Camera toolbar ──
+  // Dedicated horizontally-scrollable strip outside the preview so no control
+  // covers the court framing. Handlers are unchanged from the overlay version.
+  const cameraToolbar = recordVideo && previewVisible && (cameraReady || dailyLive) ? (
+    <View style={[styles.camToolbarWrap, { borderColor: colors.border }]}>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.camToolbar}
+      >
+        <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityLabel={isLive ? 'Live broadcast options' : 'Go Live'}
+          onPress={() => {
+            if (recordingStartedRef.current || isRecording) {
+              showCameraNotice(
+                isLive
+                  ? 'Live video is active. Share the link after recording.'
+                  : 'Recording protected — start Live before recording.',
+              );
+              void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
+              return;
+            }
+            if (isLive) {
+              setShowGoLiveSheet(true);
+            } else {
+              startLiveBroadcast();
+            }
+          }}
+          activeOpacity={0.75}
+          disabled={liveLoading}
+          style={[
+            styles.camToolBtn,
+            styles.camToolBtnWide,
+            { backgroundColor: isLive ? 'rgba(239,68,68,0.85)' : colors.muted, borderColor: colors.border },
+            isRecording && { opacity: 0.48 },
+          ]}
+        >
+          {liveLoading ? (
+            <ActivityIndicator size="small" color="#fff" />
+          ) : isRecording && !isLive ? (
+            <Ionicons name="lock-closed" size={toolIconSize} color={colors.foreground} />
+          ) : isLive ? (
+            <Ionicons name="radio" size={toolIconSize} color="#fff" />
+          ) : (
+            <Ionicons name="radio-outline" size={toolIconSize} color={colors.foreground} />
+          )}
+          <Text style={[styles.camToolText, { color: isLive ? '#fff' : colors.foreground }]}>
+            {isLive ? 'LIVE' : 'GO LIVE'}
+          </Text>
+        </TouchableOpacity>
+
+        {/* Flip front/back — always enabled; prompts to save clip while recording */}
+        <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityLabel="Flip camera"
+          onPress={() => {
+            if (dailyLive) {
+              void cycleDailyCamera()
+                .then((facing) => {
+                  if (facing) setCameraFacing(facing);
+                  return setDailyCameraZoom(cameraZoom);
+                })
+                .then(() => {
+                  void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                })
+                .catch((error) => {
+                  Alert.alert('Camera switch failed', error instanceof Error ? error.message : 'Could not switch cameras.');
+                });
+              return;
+            }
+            toggleCameraFacing();
+          }}
+          activeOpacity={0.75}
+          style={[
+            styles.camToolBtn,
+            { backgroundColor: colors.muted, borderColor: colors.border },
+            isRecording && isTablet && { opacity: 0.4 },
+          ]}
+        >
+          <Ionicons name="camera-reverse" size={toolIconSize} color={colors.foreground} />
+          <Text style={[styles.camToolText, { color: colors.foreground }]}>Flip</Text>
+        </TouchableOpacity>
+
+        {/* Mute / unmute mic */}
+        <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityLabel={micMuted ? 'Unmute microphone' : 'Mute microphone'}
+          onPress={() => {
+            if (!dailyLive && isRecording && isTablet) {
+              Alert.alert('Recording in progress', 'Microphone settings apply when the next recording starts.');
+              return;
+            }
+            const nextMuted = !micMuted;
+            setMicMuted(nextMuted);
+            if (dailyLive) setDailyMicrophoneMuted(nextMuted);
+            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+          }}
+          activeOpacity={0.75}
+          style={[
+            styles.camToolBtn,
+            { backgroundColor: micMuted ? 'rgba(239,68,68,0.75)' : colors.muted, borderColor: colors.border },
+            !dailyLive && isRecording && isTablet && { opacity: 0.4 },
+          ]}
+        >
+          <Ionicons name={micMuted ? 'mic-off' : 'mic'} size={toolIconSize} color={micMuted ? '#fff' : colors.foreground} />
+          <Text style={[styles.camToolText, { color: micMuted ? '#fff' : colors.foreground }]}>{micMuted ? 'Muted' : 'Mic'}</Text>
+        </TouchableOpacity>
+
+        <View style={[styles.camToolDivider, { backgroundColor: colors.border }]} />
+
+        <TouchableOpacity
+          testID="camera-zoom-out"
+          accessibilityRole="button"
+          accessibilityLabel="Zoom camera out"
+          disabled={cameraZoom <= 0}
+          onPress={() => adjustCameraZoom(-CAMERA_ZOOM_STEP)}
+          activeOpacity={0.75}
+          style={[styles.camToolBtn, { backgroundColor: colors.muted, borderColor: colors.border }, cameraZoom <= 0 && styles.zoomControlBtnDisabled]}
+        >
+          <Ionicons name="remove" size={toolIconSize} color={colors.foreground} />
+          <Text style={[styles.camToolText, { color: colors.foreground }]}>Wider</Text>
+        </TouchableOpacity>
+        <View style={styles.zoomControlLevel}>
+          <Text style={[styles.zoomControlLevelText, { color: colors.foreground }]}>{(1 + cameraZoom * 4).toFixed(1)}×</Text>
+        </View>
+        <TouchableOpacity
+          testID="camera-zoom-in"
+          accessibilityRole="button"
+          accessibilityLabel="Zoom camera in"
+          disabled={cameraZoom >= 1}
+          onPress={() => adjustCameraZoom(CAMERA_ZOOM_STEP)}
+          activeOpacity={0.75}
+          style={[styles.camToolBtn, { backgroundColor: colors.muted, borderColor: colors.border }, cameraZoom >= 1 && styles.zoomControlBtnDisabled]}
+        >
+          <Ionicons name="add" size={toolIconSize} color={colors.foreground} />
+          <Text style={[styles.camToolText, { color: colors.foreground }]}>Closer</Text>
+        </TouchableOpacity>
+
+        <View style={[styles.camToolDivider, { backgroundColor: colors.border }]} />
+
+        {/* Dismiss preview — recording keeps running */}
+        <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityLabel="Hide camera preview"
+          onPress={togglePreview}
+          activeOpacity={0.75}
+          style={[styles.camToolBtn, { backgroundColor: colors.muted, borderColor: colors.border }]}
+        >
+          <Ionicons name="eye-off" size={toolIconSize} color={colors.foreground} />
+          <Text style={[styles.camToolText, { color: colors.foreground }]}>Hide</Text>
+        </TouchableOpacity>
+      </ScrollView>
+    </View>
+  ) : null;
+
   // ── Shared: stat area ──
-  // When the camera preview is filling the top half of the screen, we switch to
-  // a compact layout so ALL stat tickers are visible without scrolling.
+  // Camera visible → compact (denser) grid; camera hidden → full cards. Both
+  // keep every control at or above the courtside minimum and scroll freely.
   const cameraCompact = recordVideo && previewVisible;
+
+  const renderUndoPair = (s: typeof SHOT_COLUMNS[number], made: number, hasMiss: boolean) => (
+    <View style={styles.undoRow}>
+      <TouchableOpacity
+        onPress={() => handleShoot('undoMake', s.madeKey as any, s.attKey as any, s.statField)}
+        disabled={made === 0}
+        activeOpacity={0.7}
+        accessibilityLabel={`Undo ${s.label} make`}
+        style={[styles.undoBtn, { borderColor: colors.border, opacity: made === 0 ? 0.3 : 1 }]}
+      >
+        <Text style={[styles.undoBtnText, { color: colors.mutedForeground }]}>−Make</Text>
+      </TouchableOpacity>
+      <TouchableOpacity
+        onPress={() => handleShoot('undoMiss', s.madeKey as any, s.attKey as any, s.statField)}
+        disabled={!hasMiss}
+        activeOpacity={0.7}
+        accessibilityLabel={`Undo ${s.label} miss`}
+        style={[styles.undoBtn, { borderColor: colors.border, opacity: hasMiss ? 1 : 0.3 }]}
+      >
+        <Text style={[styles.undoBtnText, { color: colors.mutedForeground }]}>−Miss</Text>
+      </TouchableOpacity>
+    </View>
+  );
+
+  const countGrid = selectedLine ? (
+    <View style={styles.countGrid}>
+      {COUNT_STATS.map((s) => {
+        const val = (selectedLine[s.field as keyof StatLine] as number);
+        const accent = s.color === 'destructive' ? colors.destructive : colors.primary;
+        return (
+          <View key={s.label} style={[styles.countCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            <View style={styles.countHead}>
+              <Text style={[styles.countLabel, { color: colors.mutedForeground }]}>{s.label}</Text>
+              <Text style={[styles.countValue, { color: accent }]}>{val}</Text>
+            </View>
+            <View style={styles.countBtns}>
+              <TouchableOpacity
+                onPress={() => handleCount(s.field as keyof StatLine, -1)}
+                disabled={val === 0}
+                activeOpacity={0.7}
+                accessibilityLabel={`Remove ${s.label}`}
+                style={[styles.countBtn, { backgroundColor: colors.muted, opacity: val === 0 ? 0.3 : 1 }]}
+              >
+                <Text style={[styles.countBtnText, { color: colors.mutedForeground }]}>−</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() => handleCount(s.field as keyof StatLine, 1)}
+                activeOpacity={0.7}
+                accessibilityLabel={`Add ${s.label}`}
+                style={[styles.countBtn, { backgroundColor: accent + '20', borderColor: accent + '40', borderWidth: 1 }]}
+              >
+                <Text style={[styles.countBtnText, { color: accent }]}>+</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        );
+      })}
+    </View>
+  ) : null;
 
   const statArea = (
     <>
@@ -3266,294 +3630,173 @@ export default function ScorekeeperScreen() {
         </View>
       )}
 
-      {/* Camera hidden badge — subtle reminder that recording is still running */}
-      {recordVideo && !previewVisible && (
-        <View style={[styles.cameraHiddenBadge, { backgroundColor: colors.muted, borderColor: colors.border }]}>
-          <Ionicons name="videocam" size={11} color={colors.mutedForeground} />
-          <Text style={[styles.cameraHiddenText, { color: colors.mutedForeground }]}>
-            {isRecording ? 'Recording — camera hidden' : 'Camera hidden'}
-          </Text>
+      {cameraToolbar}
+
+      <ScrollView
+        style={styles.statScroll}
+        contentContainerStyle={[styles.statContent, cameraCompact && styles.statContentCompact]}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+      >
+        {scoreboardPanel}
+
+        {/* Camera hidden badge — subtle reminder that recording is still running */}
+        {recordVideo && !previewVisible && (
+          <View style={[styles.cameraHiddenBadge, { backgroundColor: colors.muted, borderColor: colors.border }]}>
+            {recordingActive ? <View style={styles.recDot} /> : <Ionicons name="videocam" size={12} color={colors.mutedForeground} />}
+            <Text style={[styles.cameraHiddenText, { color: recordingActive ? '#EF4444' : colors.mutedForeground }]}>
+              {recordingActive ? `REC ${recordingClock} — camera hidden` : 'Camera hidden'}
+            </Text>
+          </View>
+        )}
+
+        {/* Player selector */}
+        <View style={[styles.playerBar, { backgroundColor: colors.card, borderColor: colors.border }]}>
+          <FlatList
+            horizontal
+            data={players as any[]}
+            keyExtractor={(p) => String(p.id)}
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.playerBarContent}
+            renderItem={({ item: p }) => {
+              const isSelected = selectedPlayerId === p.id;
+              const pts = calcPoints(stats[p.id] ?? defaultLine());
+              return (
+                <TouchableOpacity
+                  onPress={() => {
+                    setSelectedPlayerId(p.id);
+                    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+                  }}
+                  activeOpacity={0.7}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: isSelected }}
+                  accessibilityLabel={`${p.name}, ${pts} points`}
+                  style={[
+                    styles.playerChip,
+                    {
+                      backgroundColor: isSelected ? colors.primary : colors.muted,
+                      borderColor: isSelected ? colors.primary : colors.border,
+                    },
+                  ]}
+                >
+                  <Text style={[styles.playerChipName, { color: isSelected ? '#fff' : colors.foreground }]} numberOfLines={1}>
+                    {p.name.split(' ')[0]}
+                  </Text>
+                  <Text style={[styles.playerChipPts, { color: isSelected ? 'rgba(255,255,255,0.75)' : colors.mutedForeground }]}>
+                    {pts}
+                  </Text>
+                </TouchableOpacity>
+              );
+            }}
+          />
         </View>
-      )}
 
-      {/* Player selector */}
-      <View style={[styles.playerBar, { backgroundColor: colors.card, borderColor: colors.border }]}>
-        <FlatList
-          horizontal
-          data={players as any[]}
-          keyExtractor={(p) => String(p.id)}
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={{ paddingHorizontal: 12, gap: 8 }}
-          renderItem={({ item: p }) => {
-            const isSelected = selectedPlayerId === p.id;
-            const pts = calcPoints(stats[p.id] ?? defaultLine());
-            return (
-              <TouchableOpacity
-                onPress={() => setSelectedPlayerId(p.id)}
-                activeOpacity={0.7}
-                style={[
-                  styles.playerChip,
-                  {
-                    backgroundColor: isSelected ? colors.primary : colors.muted,
-                    borderColor: isSelected ? colors.primary : colors.border,
-                  },
-                ]}
-              >
-                <Text style={[styles.playerChipName, { color: isSelected ? '#fff' : colors.foreground }]} numberOfLines={1}>
-                  {p.name.split(' ')[0]}
-                </Text>
-                <Text style={[styles.playerChipPts, { color: isSelected ? 'rgba(255,255,255,0.7)' : colors.mutedForeground }]}>
-                  {pts}
-                </Text>
-              </TouchableOpacity>
-            );
-          }}
-        />
-      </View>
-
-      {/* ── Stat area: compact flat layout when camera is live, scrollable cards otherwise ── */}
-      {cameraCompact ? (
-        /* ─── COMPACT MODE: all tickers fit on screen without scrolling ─── */
-        <View style={styles.compactStatArea}>
-          {!selectedPlayerId ? (
+        {!selectedPlayerId || !selectedLine ? (
+          <View style={styles.noPlayerBox}>
+            <Ionicons name="person-circle-outline" size={28} color={colors.mutedForeground} />
             <Text style={[styles.noPlayerText, { color: colors.mutedForeground }]}>
               Select a player above to track stats
             </Text>
-          ) : (
-            <>
-              {/* Shared-row shooting grid: header / MAKE / MISS rows across all 3 stats */}
-              <View style={styles.compactShootGrid}>
-                {/* Header row — label + made/att count side by side */}
-                <View style={styles.compactBtnRow}>
-                  {([
-                    { label: '2PT', madeKey: 'twoMade',   attKey: 'twoAttempted',   statField: 'twoMade' },
-                    { label: '3PT', madeKey: 'threeMade', attKey: 'threeAttempted', statField: 'threeMade' },
-                    { label: 'FT',  madeKey: 'ftMade',    attKey: 'ftAttempted',    statField: 'ftMade' },
-                  ] as const).map((s) => {
-                    const made = (selectedLine![s.madeKey as keyof StatLine] as number);
-                    const att  = (selectedLine![s.attKey  as keyof StatLine] as number);
-                    return (
-                      <View key={s.label} style={styles.compactShootHeaderCell}>
-                        <Text style={[styles.compactShootLabel, { color: colors.mutedForeground }]}>{s.label}</Text>
-                        <Text style={[styles.compactShootCount, { color: colors.foreground }]}>{made}/{att}</Text>
-                      </View>
-                    );
-                  })}
-                </View>
-
-                {/* MAKE row */}
-                <View style={styles.compactBtnRow}>
-                  {([
-                    { label: '2PT', madeKey: 'twoMade',   attKey: 'twoAttempted',   statField: 'twoMade' },
-                    { label: '3PT', madeKey: 'threeMade', attKey: 'threeAttempted', statField: 'threeMade' },
-                    { label: 'FT',  madeKey: 'ftMade',    attKey: 'ftAttempted',    statField: 'ftMade' },
-                  ] as const).map((s) => (
+          </View>
+        ) : cameraCompact ? (
+          /* ─── COMPACT MODE: shared make/miss rows across all three shot types ─── */
+          <>
+            <View style={styles.compactShootGrid}>
+              <View style={styles.compactBtnRow}>
+                {SHOT_COLUMNS.map((s) => {
+                  const made = (selectedLine[s.madeKey as keyof StatLine] as number);
+                  const att  = (selectedLine[s.attKey  as keyof StatLine] as number);
+                  return (
+                    <View key={s.label} style={styles.compactShootHeaderCell}>
+                      <Text style={[styles.compactShootLabel, { color: colors.mutedForeground }]}>{s.label}</Text>
+                      <Text style={[styles.compactShootCount, { color: colors.foreground }]}>{made}/{att}</Text>
+                    </View>
+                  );
+                })}
+              </View>
+              <View style={styles.compactBtnRow}>
+                {SHOT_COLUMNS.map((s) => (
+                  <TouchableOpacity
+                    key={s.label}
+                    onPress={() => handleShoot('make', s.madeKey as any, s.attKey as any, s.statField)}
+                    accessibilityLabel={`${s.label} make`}
+                    style={[styles.makeBtn, { backgroundColor: '#16a34a' }]}
+                    activeOpacity={0.7}
+                  >
+                    <Ionicons name="checkmark" size={18} color="#fff" />
+                    <Text style={styles.shootBtnText}>MAKE</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+              <View style={styles.compactBtnRow}>
+                {SHOT_COLUMNS.map((s) => (
+                  <TouchableOpacity
+                    key={s.label}
+                    onPress={() => handleShoot('miss', s.madeKey as any, s.attKey as any, s.statField)}
+                    accessibilityLabel={`${s.label} miss`}
+                    style={[styles.missBtn, { backgroundColor: colors.destructive }]}
+                    activeOpacity={0.7}
+                  >
+                    <Ionicons name="close" size={18} color="#fff" />
+                    <Text style={styles.shootBtnText}>MISS</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+              <View style={styles.compactBtnRow}>
+                {SHOT_COLUMNS.map((s) => {
+                  const made = (selectedLine[s.madeKey as keyof StatLine] as number);
+                  const att  = (selectedLine[s.attKey  as keyof StatLine] as number);
+                  return (
+                    <View key={s.label} style={styles.compactUndoCell}>
+                      {renderUndoPair(s, made, att > made)}
+                    </View>
+                  );
+                })}
+              </View>
+            </View>
+            {countGrid}
+          </>
+        ) : (
+          /* ─── FULL MODE: tall cards (no camera taking space) ─── */
+          <>
+            <View style={styles.shootRow}>
+              {SHOT_COLUMNS.map((s) => {
+                const made = selectedLine[s.madeKey as keyof StatLine] as number;
+                const att  = selectedLine[s.attKey as keyof StatLine] as number;
+                return (
+                  <View key={s.label} style={[styles.shootCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+                    <Text style={[styles.shootLabel, { color: colors.mutedForeground }]}>{s.label}</Text>
+                    <Text style={[styles.shootValue, { color: colors.foreground }]}>{made}/{att}</Text>
                     <TouchableOpacity
-                      key={s.label}
                       onPress={() => handleShoot('make', s.madeKey as any, s.attKey as any, s.statField)}
-                      style={[styles.compactMakeBtn, { backgroundColor: '#16a34a' }]}
+                      accessibilityLabel={`${s.label} make`}
+                      style={[styles.makeBtn, styles.shootCardBtn, { backgroundColor: '#16a34a' }]}
                       activeOpacity={0.7}
                     >
-                      <Ionicons name="checkmark" size={12} color="#fff" />
-                      <Text style={styles.compactActionBtnText}>MAKE</Text>
+                      <Ionicons name="checkmark" size={20} color="#fff" />
+                      <Text style={styles.shootBtnText}>MAKE</Text>
                     </TouchableOpacity>
-                  ))}
-                </View>
-
-                {/* MISS row */}
-                <View style={styles.compactBtnRow}>
-                  {([
-                    { label: '2PT', madeKey: 'twoMade',   attKey: 'twoAttempted',   statField: 'twoMade' },
-                    { label: '3PT', madeKey: 'threeMade', attKey: 'threeAttempted', statField: 'threeMade' },
-                    { label: 'FT',  madeKey: 'ftMade',    attKey: 'ftAttempted',    statField: 'ftMade' },
-                  ] as const).map((s) => (
                     <TouchableOpacity
-                      key={s.label}
                       onPress={() => handleShoot('miss', s.madeKey as any, s.attKey as any, s.statField)}
-                      style={[styles.compactMissBtn, { backgroundColor: colors.destructive }]}
+                      accessibilityLabel={`${s.label} miss`}
+                      style={[styles.missBtn, styles.shootCardBtn, { backgroundColor: colors.destructive }]}
                       activeOpacity={0.7}
                     >
-                      <Ionicons name="close" size={12} color="#fff" />
-                      <Text style={styles.compactActionBtnText}>MISS</Text>
+                      <Ionicons name="close" size={20} color="#fff" />
+                      <Text style={styles.shootBtnText}>MISS</Text>
                     </TouchableOpacity>
-                  ))}
-                </View>
-
-                {/* Undo row — −Mk / −Ms per column */}
-                <View style={styles.compactBtnRow}>
-                  {([
-                    { label: '2PT', madeKey: 'twoMade',   attKey: 'twoAttempted',   statField: 'twoMade' },
-                    { label: '3PT', madeKey: 'threeMade', attKey: 'threeAttempted', statField: 'threeMade' },
-                    { label: 'FT',  madeKey: 'ftMade',    attKey: 'ftAttempted',    statField: 'ftMade' },
-                  ] as const).map((s) => {
-                    const made = (selectedLine![s.madeKey as keyof StatLine] as number);
-                    const att  = (selectedLine![s.attKey  as keyof StatLine] as number);
-                    const hasMiss = att > made;
-                    return (
-                      <View key={s.label} style={styles.compactUndoCell}>
-                        <TouchableOpacity
-                          onPress={() => handleShoot('undoMake', s.madeKey as any, s.attKey as any, s.statField)}
-                          disabled={made === 0}
-                          activeOpacity={0.7}
-                          style={[styles.compactUndoBtn, { borderColor: colors.border, opacity: made === 0 ? 0.3 : 1 }]}
-                        >
-                          <Text style={[styles.compactUndoBtnText, { color: colors.mutedForeground }]}>UNDO{'\n'}MAKE</Text>
-                        </TouchableOpacity>
-                        <TouchableOpacity
-                          onPress={() => handleShoot('undoMiss', s.madeKey as any, s.attKey as any, s.statField)}
-                          disabled={!hasMiss}
-                          activeOpacity={0.7}
-                          style={[styles.compactUndoBtn, { borderColor: colors.border, opacity: hasMiss ? 1 : 0.3 }]}
-                        >
-                          <Text style={[styles.compactUndoBtnText, { color: colors.mutedForeground }]}>UNDO{'\n'}MISS</Text>
-                        </TouchableOpacity>
-                      </View>
-                    );
-                  })}
-                </View>
-              </View>
-
-              {/* Counting stats: larger 3-over-2 grid on landscape tablets */}
-              <View style={styles.compactCountStrip}>
-                {([
-                  { label: 'REB', field: 'rebounds',  color: 'primary' },
-                  { label: 'AST', field: 'assists',   color: 'primary' },
-                  { label: 'STL', field: 'steals',    color: 'primary' },
-                  { label: 'BLK', field: 'blocks',    color: 'primary' },
-                  { label: 'TO',  field: 'turnovers', color: 'destructive' },
-                ] as const).map((s) => {
-                  const val = (selectedLine![s.field as keyof StatLine] as number);
-                  const accent = s.color === 'destructive' ? colors.destructive : colors.primary;
-                  return (
-                    <View key={s.label} style={[styles.compactCountCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-                      <Text style={[styles.compactCountLabel, { color: colors.mutedForeground }]}>{s.label}</Text>
-                      <Text style={[styles.compactCountVal, { color: accent }]}>{val}</Text>
-                      <View style={styles.compactCountBtns}>
-                        <TouchableOpacity
-                          onPress={() => handleCount(s.field as keyof StatLine, -1)}
-                          disabled={val === 0}
-                          activeOpacity={0.7}
-                          style={[styles.compactCountBtn, { backgroundColor: colors.muted, opacity: val === 0 ? 0.3 : 1 }]}
-                        >
-                          <Text style={[styles.compactCountBtnTxt, { color: colors.mutedForeground }]}>−</Text>
-                        </TouchableOpacity>
-                        <TouchableOpacity
-                          onPress={() => handleCount(s.field as keyof StatLine, 1)}
-                          activeOpacity={0.7}
-                          style={[styles.compactCountBtn, { backgroundColor: accent + '20', borderColor: accent + '40', borderWidth: 1 }]}
-                        >
-                          <Text style={[styles.compactCountBtnTxt, { color: accent }]}>+</Text>
-                        </TouchableOpacity>
-                      </View>
-                    </View>
-                  );
-                })}
-              </View>
-            </>
-          )}
-        </View>
-      ) : (
-        /* ─── FULL MODE: scrollable tall cards (no camera taking space) ─── */
-        <ScrollView style={styles.statScroll} contentContainerStyle={styles.statContent} showsVerticalScrollIndicator={false}>
-          {!selectedPlayerId ? (
-            <Text style={[styles.noPlayerText, { color: colors.mutedForeground }]}>Select a player above to track stats</Text>
-          ) : (
-            <>
-              {/* ── Shooting stats ── */}
-              <View style={styles.shootRow}>
-                {([
-                  { label: '2PT', madeKey: 'twoMade', attKey: 'twoAttempted', statField: 'twoMade' },
-                  { label: '3PT', madeKey: 'threeMade', attKey: 'threeAttempted', statField: 'threeMade' },
-                  { label: 'FT',  madeKey: 'ftMade',   attKey: 'ftAttempted',   statField: 'ftMade' },
-                ] as const).map((s) => {
-                  const line = selectedLine!;
-                  const made = line[s.madeKey as keyof StatLine] as number;
-                  const att  = line[s.attKey as keyof StatLine] as number;
-                  const hasMiss = att > made;
-                  return (
-                    <View key={s.label} style={[styles.shootCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-                      <Text style={[styles.shootLabel, { color: colors.mutedForeground }]}>{s.label}</Text>
-                      <Text style={[styles.shootValue, { color: colors.foreground }]}>{made}/{att}</Text>
-                      <TouchableOpacity
-                        onPress={() => handleShoot('make', s.madeKey as any, s.attKey as any, s.statField)}
-                        style={[styles.makeBtn, { backgroundColor: '#16a34a' }]}
-                        activeOpacity={0.7}
-                      >
-                        <Ionicons name="checkmark" size={13} color="#fff" />
-                        <Text style={styles.shootBtnText}>MAKE</Text>
-                      </TouchableOpacity>
-                      <TouchableOpacity
-                        onPress={() => handleShoot('miss', s.madeKey as any, s.attKey as any, s.statField)}
-                        style={[styles.missBtn, { backgroundColor: colors.destructive }]}
-                        activeOpacity={0.7}
-                      >
-                        <Ionicons name="close" size={13} color="#fff" />
-                        <Text style={styles.shootBtnText}>MISS</Text>
-                      </TouchableOpacity>
-                      <View style={styles.undoRow}>
-                        <TouchableOpacity
-                          onPress={() => handleShoot('undoMake', s.madeKey as any, s.attKey as any, s.statField)}
-                          disabled={made === 0}
-                          style={[styles.undoBtn, { borderColor: colors.border, opacity: made === 0 ? 0.3 : 1 }]}
-                        >
-                          <Text style={[styles.undoBtnText, { color: colors.mutedForeground }]}>−Make</Text>
-                        </TouchableOpacity>
-                        <TouchableOpacity
-                          onPress={() => handleShoot('undoMiss', s.madeKey as any, s.attKey as any, s.statField)}
-                          disabled={!hasMiss}
-                          style={[styles.undoBtn, { borderColor: colors.border, opacity: hasMiss ? 1 : 0.3 }]}
-                        >
-                          <Text style={[styles.undoBtnText, { color: colors.mutedForeground }]}>−Miss</Text>
-                        </TouchableOpacity>
-                      </View>
-                    </View>
-                  );
-                })}
-              </View>
-
-              {/* ── Counting stats ── */}
-              <View style={styles.countGrid}>
-                {([
-                  { label: 'REB', field: 'rebounds',  color: 'primary' },
-                  { label: 'AST', field: 'assists',   color: 'primary' },
-                  { label: 'STL', field: 'steals',    color: 'primary' },
-                  { label: 'BLK', field: 'blocks',    color: 'primary' },
-                  { label: 'TO',  field: 'turnovers', color: 'destructive' },
-                ] as const).map((s) => {
-                  const val = (selectedLine![s.field as keyof StatLine] as number);
-                  const accent = s.color === 'destructive' ? colors.destructive : colors.primary;
-                  return (
-                    <View key={s.label} style={[styles.countCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-                      <Text style={[styles.countLabel, { color: colors.mutedForeground }]}>{s.label}</Text>
-                      <Text style={[styles.countValue, { color: accent }]}>{val}</Text>
-                      <View style={styles.countBtns}>
-                        <TouchableOpacity
-                          onPress={() => handleCount(s.field as keyof StatLine, -1)}
-                          disabled={val === 0}
-                          activeOpacity={0.7}
-                          style={[styles.countBtn, { backgroundColor: colors.muted, opacity: val === 0 ? 0.3 : 1 }]}
-                        >
-                          <Text style={[styles.countBtnText, { color: colors.mutedForeground }]}>−</Text>
-                        </TouchableOpacity>
-                        <TouchableOpacity
-                          onPress={() => handleCount(s.field as keyof StatLine, 1)}
-                          activeOpacity={0.7}
-                          style={[styles.countBtn, { backgroundColor: accent + '20', borderColor: accent + '40', borderWidth: 1 }]}
-                        >
-                          <Text style={[styles.countBtnText, { color: accent }]}>+</Text>
-                        </TouchableOpacity>
-                      </View>
-                    </View>
-                  );
-                })}
-              </View>
-            </>
-          )}
-        </ScrollView>
-      )}
+                    {renderUndoPair(s, made, att > made)}
+                  </View>
+                );
+              })}
+            </View>
+            {countGrid}
+          </>
+        )}
+      </ScrollView>
 
       {/* Save button */}
-      <View style={[styles.footer, { paddingBottom: insets.bottom + (cameraCompact ? 6 : 16) }]}>
+      <View style={[styles.footer, { borderTopColor: colors.border, paddingBottom: insets.bottom + (cameraCompact ? 8 : 14) }]}>
         {uploadProgress !== null ? (
           <View style={{ gap: 8 }}>
             <View style={[styles.saveBtn, { backgroundColor: colors.primary, flexDirection: 'column', gap: 6 }]}>
@@ -3569,7 +3812,7 @@ export default function ScorekeeperScreen() {
               activeOpacity={0.8}
               style={[styles.cancelUploadBtn, { borderColor: colors.border }]}
             >
-              <Ionicons name="close-circle-outline" size={16} color={colors.mutedForeground} />
+              <Ionicons name="close-circle-outline" size={18} color={colors.mutedForeground} />
               <Text style={[styles.cancelUploadText, { color: colors.mutedForeground }]}>Cancel upload</Text>
             </TouchableOpacity>
           </View>
@@ -3580,7 +3823,7 @@ export default function ScorekeeperScreen() {
             style={[styles.saveBtn, { backgroundColor: colors.primary }]}
             testID="start-game-footer"
           >
-            <Ionicons name="play-circle" size={20} color="#fff" />
+            <Ionicons name="play-circle" size={22} color="#fff" />
             <Text style={styles.saveBtnText}>Start Game</Text>
           </TouchableOpacity>
         ) : (
@@ -3597,8 +3840,13 @@ export default function ScorekeeperScreen() {
               </>
             ) : (
               <>
-                <Ionicons name="checkmark-circle" size={20} color="#fff" />
-                <Text style={styles.saveBtnText}>Save Game</Text>
+                <Ionicons name="checkmark-circle" size={22} color="#fff" />
+                <View style={styles.saveBtnLabel}>
+                  <Text style={styles.saveBtnText}>Save Game</Text>
+                  {recordVideo && recordingActive && (
+                    <Text style={styles.saveBtnSub}>Ends recording</Text>
+                  )}
+                </View>
               </>
             )}
           </TouchableOpacity>
@@ -3619,6 +3867,7 @@ export default function ScorekeeperScreen() {
     >
       <View style={styles.sheetBackdrop}>
         <View style={[styles.sheetContainer, { backgroundColor: colors.card, borderColor: colors.border }]}>
+          <ScrollView contentContainerStyle={styles.sheetScrollContent} bounces={false}>
           {/* Header */}
           <View style={styles.sheetHeader}>
             <View style={styles.sheetTitleRow}>
@@ -3627,7 +3876,7 @@ export default function ScorekeeperScreen() {
                 {isLive ? "You're Live" : 'Share Before Going Live'}
               </Text>
             </View>
-            <TouchableOpacity onPress={() => setShowGoLiveSheet(false)} style={styles.sheetCloseBtn}>
+            <TouchableOpacity onPress={() => setShowGoLiveSheet(false)} style={styles.sheetCloseBtn} accessibilityRole="button" accessibilityLabel="Close">
               <Ionicons name="close" size={20} color={colors.mutedForeground} />
             </TouchableOpacity>
           </View>
@@ -3702,6 +3951,7 @@ export default function ScorekeeperScreen() {
               {isLive ? 'End Broadcast' : 'Cancel Invite'}
             </Text>
           </TouchableOpacity>
+          </ScrollView>
         </View>
       </View>
     </Modal>
@@ -3711,70 +3961,16 @@ export default function ScorekeeperScreen() {
     <GestureHandlerRootView style={{ flex: 1 }}>
     <View
       ref={sharePresentationAnchorRef}
-      style={[styles.root, recordVideo && isLandscape && styles.rootLandscape]}
+      style={[styles.root, courtsideLayout.splitLandscape && styles.rootLandscape]}
     >
       {goLiveSheet}
 
-      {/* ── Compact scoreboard header — shown when not recording (camera hidden) ── */}
-      {!recordVideo && (
-        <View style={[styles.scoreHeader, { paddingTop: insets.top + (Platform.OS === 'ios' ? 8 : 24), backgroundColor: colors.card, borderBottomColor: colors.border }]}>
-          <TouchableOpacity onPress={handleClose} style={styles.closeBtn}>
-            <Ionicons name="close-circle-outline" size={20} color={colors.mutedForeground} />
-            <Text style={[styles.closeBtnText, { color: colors.mutedForeground }]}>Exit game</Text>
-          </TouchableOpacity>
-          <View style={styles.scoreboard}>
-            <View style={styles.scoreCol}>
-              <Text style={[styles.teamLabel, { color: colors.mutedForeground }]} numberOfLines={1}>{teamName}</Text>
-              <Text style={[styles.scoreNum, { color: colors.foreground }]}>{teamScore}</Text>
-            </View>
-            <View style={styles.scoreCenter}>
-              <Text style={[styles.timer, { color: colors.foreground }]}>{formatTime(seconds)}</Text>
-              <TouchableOpacity
-                onPress={handleStartStop}
-                style={[styles.timerBtn, { backgroundColor: running ? colors.muted : colors.primary }]}
-              >
-                <Ionicons name={running ? 'pause' : 'play'} size={14} color="#fff" />
-              </TouchableOpacity>
-              <TouchableOpacity
-                onPress={() => { setHalf((h) => (h === 1 ? 2 : 1)); Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); }}
-                style={[styles.halfBtn, { borderColor: colors.border }]}
-              >
-                <Text style={[styles.halfText, { color: colors.mutedForeground }]}>{half === 1 ? '1st' : '2nd'}</Text>
-              </TouchableOpacity>
-            </View>
-            <View style={styles.scoreCol}>
-              <Text style={[styles.teamLabel, { color: colors.mutedForeground }]} numberOfLines={1}>{opponent}</Text>
-              <View style={styles.oppScoreRow}>
-                <TouchableOpacity
-                  onPress={() => { setOpponentScore((s) => Math.max(0, s - 1)); Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); }}
-                  style={[styles.oppBtn, { backgroundColor: colors.muted }]}
-                  hitSlop={{ top: 14, bottom: 14, left: 14, right: 8 }}
-                >
-                  <Text style={[styles.oppBtnText, { color: colors.foreground }]}>−</Text>
-                </TouchableOpacity>
-                <Text style={[styles.scoreNum, { color: colors.foreground }]}>{opponentScore}</Text>
-                {([1, 2, 3] as const).map((pts) => (
-                  <TouchableOpacity
-                    key={pts}
-                    onPress={() => { setOpponentScore((s) => s + pts); Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); }}
-                    style={[styles.oppQuickBtn, { backgroundColor: colors.primary + '20', borderColor: colors.primary + '50' }]}
-                    hitSlop={{ top: 10, bottom: 10, left: 4, right: 4 }}
-                  >
-                    <Text style={[styles.oppQuickBtnText, { color: colors.primary }]}>+{pts}</Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
-            </View>
-          </View>
-        </View>
-      )}
-
-      {/* ── CAMERA SECTION (top half portrait / left half landscape) ── */}
+      {/* ── CAMERA SECTION (top strip portrait / left column landscape) ── */}
       {/* Keep this View mounted so CameraView never unmounts mid-recording */}
       <GestureDetector gesture={pinchGesture}>
       <View
         style={[
-          isLandscape ? styles.cameraSectionLand : styles.cameraSectionPort,
+          courtsideLayout.splitLandscape ? styles.cameraSectionLand : styles.cameraSectionPort,
           !previewVisible && styles.cameraSectionCollapsed,
           !recordVideo && styles.cameraSectionHidden,
         ]}
@@ -3820,15 +4016,12 @@ export default function ScorekeeperScreen() {
 
         {previewVisible ? (
           <>
-            {/* Scoreboard overlaid at bottom of camera section */}
-            {scoreboardOverlay}
-
-            {/* REC / CAM badge — top-right */}
+            {/* REC / CAM badge — small, top-right, leaves the framing visible */}
             {recordVideo && (
-              <View style={styles.recBadgeRow}>
+              <View style={styles.recBadgeRow} pointerEvents="box-none">
                 <View style={styles.recBadge}>
-                  {isRecording ? <View style={styles.recDot} /> : <Ionicons name="videocam" size={10} color="#fff" />}
-                  <Text style={styles.recText}>{isRecording ? 'REC' : 'CAM'}</Text>
+                  {recordingActive ? <View style={styles.recDot} /> : <Ionicons name="videocam" size={12} color="#fff" />}
+                  <Text style={styles.recText}>{recordingActive ? `REC ${recordingClock}` : 'CAM'}</Text>
                 </View>
                 {isLive && (isRecording ? (
                   <View style={styles.liveBadge}>
@@ -3836,7 +4029,7 @@ export default function ScorekeeperScreen() {
                     <Text style={styles.liveText}>{dailyLive ? 'LIVE · CLOUD REC' : 'LIVE · REC SAFE'}</Text>
                   </View>
                 ) : (
-                  <TouchableOpacity onPress={() => setShowGoLiveSheet(true)} style={styles.liveBadge} activeOpacity={0.8}>
+                  <TouchableOpacity onPress={() => setShowGoLiveSheet(true)} style={[styles.liveBadge, styles.liveBadgeTouchable]} activeOpacity={0.8}>
                     <Animated.View style={[styles.liveDot, { opacity: livePulse }]} />
                     <Text style={styles.liveText}>LIVE</Text>
                   </TouchableOpacity>
@@ -3844,7 +4037,7 @@ export default function ScorekeeperScreen() {
               </View>
             )}
             {(dailyLive || dailyProcessing) && (
-              <View style={styles.dailyStatusBanner}>
+              <View style={styles.dailyStatusBanner} pointerEvents="none">
                 <ActivityIndicator size="small" color="#fff" />
                 <Text style={styles.dailyStatusText}>
                   {dailyProcessing
@@ -3856,164 +4049,10 @@ export default function ScorekeeperScreen() {
               </View>
             )}
 
-            {/* Camera controls — top-left */}
-            {(cameraReady || dailyLive) && (
-              <View style={styles.camControls}>
-                {/* Keep Live first: on short landscape phones the lower controls
-                    can sit behind the scoreboard at the bottom of the camera. */}
-                <TouchableOpacity
-                  accessibilityRole="button"
-                  accessibilityLabel={isLive ? 'Live broadcast options' : 'Go Live'}
-                  onPress={() => {
-                    if (recordingStartedRef.current || isRecording) {
-                      showCameraNotice(
-                        isLive
-                          ? 'Live video is active. Share the link after recording.'
-                          : 'Recording protected — start Live before recording.',
-                      );
-                      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
-                      return;
-                    }
-                    if (isLive) {
-                      setShowGoLiveSheet(true);
-                    } else {
-                      startLiveBroadcast();
-                    }
-                  }}
-                  activeOpacity={0.75}
-                  disabled={liveLoading}
-                  style={[
-                    styles.camControlBtn,
-                    isLandscape && !isTablet && styles.phoneLandscapeLiveBtn,
-                    isLive && { backgroundColor: 'rgba(239,68,68,0.85)' },
-                    isRecording && { opacity: 0.48 },
-                  ]}
-                >
-                  {liveLoading ? (
-                    <ActivityIndicator size="small" color="#fff" />
-                  ) : isRecording && !isLive ? (
-                    <Ionicons name="lock-closed" size={isTablet ? 23 : 17} color="#fff" />
-                  ) : isLive ? (
-                    <Ionicons name="radio" size={isTablet ? 24 : 18} color="#fff" />
-                  ) : (
-                    <Ionicons name="radio-outline" size={isTablet ? 24 : 18} color="#fff" />
-                  )}
-                  {isLandscape && !isTablet && (
-                    <Text style={styles.phoneLandscapeLiveText}>{isLive ? 'LIVE' : 'GO LIVE'}</Text>
-                  )}
-                </TouchableOpacity>
-                {/* Flip front/back — always enabled; prompts to save clip while recording */}
-                <TouchableOpacity
-                  onPress={() => {
-                    if (dailyLive) {
-                      void cycleDailyCamera()
-                        .then((facing) => {
-                          if (facing) setCameraFacing(facing);
-                          return setDailyCameraZoom(cameraZoom);
-                        })
-                        .then(() => {
-                          void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                        })
-                        .catch((error) => {
-                          Alert.alert('Camera switch failed', error instanceof Error ? error.message : 'Could not switch cameras.');
-                        });
-                      return;
-                    }
-                    toggleCameraFacing();
-                  }}
-                  activeOpacity={0.75}
-                  style={[
-                    styles.camControlBtn,
-                    isRecording && isTablet && { opacity: 0.4 },
-                  ]}
-                >
-                  <Ionicons name="camera-reverse" size={isTablet ? 24 : 18} color="#fff" />
-                </TouchableOpacity>
-
-                {/* Mute / unmute mic */}
-                <TouchableOpacity
-                  onPress={() => {
-                    if (!dailyLive && isRecording && isTablet) {
-                      Alert.alert('Recording in progress', 'Microphone settings apply when the next recording starts.');
-                      return;
-                    }
-                    const nextMuted = !micMuted;
-                    setMicMuted(nextMuted);
-                    if (dailyLive) setDailyMicrophoneMuted(nextMuted);
-                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                  }}
-                  activeOpacity={0.75}
-                  style={[
-                    styles.camControlBtn,
-                    micMuted && { backgroundColor: 'rgba(239,68,68,0.75)' },
-                    !dailyLive && isRecording && isTablet && { opacity: 0.4 },
-                  ]}
-                >
-                  <Ionicons name={micMuted ? 'mic-off' : 'mic'} size={isTablet ? 24 : 18} color="#fff" />
-                </TouchableOpacity>
-
-                {/* Phone-only layout override. iPads follow the device so the
-                    native camera and recording metadata stay in sync. */}
-                {!isTablet && <TouchableOpacity
-                  onPress={() => {
-                    const next = !(layoutLandscape !== null ? layoutLandscape : sw > sh);
-                    setLayoutLandscape(next);
-                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                  }}
-                  activeOpacity={0.75}
-                  style={[styles.camControlBtn, layoutLandscape !== null && { borderWidth: 1, borderColor: 'rgba(255,255,255,0.55)' }]}
-                >
-                  <View style={{ transform: [{ rotate: isLandscape ? '90deg' : '0deg' }] }}>
-                    <Ionicons name="phone-portrait-outline" size={18} color="#fff" />
-                  </View>
-                </TouchableOpacity>}
-
-                {/* Dismiss preview */}
-                <TouchableOpacity
-                  onPress={togglePreview}
-                  activeOpacity={0.75}
-                  style={styles.camControlBtn}
-                >
-                  <Ionicons name="eye-off" size={isTablet ? 24 : 18} color="#fff" />
-                </TouchableOpacity>
-
-              </View>
-            )}
-
-            {(cameraReady || dailyLive) && (
-              <View style={styles.zoomControls}>
-                <TouchableOpacity
-                  testID="camera-zoom-out"
-                  accessibilityRole="button"
-                  accessibilityLabel="Zoom camera out"
-                  disabled={cameraZoom <= 0}
-                  onPress={() => adjustCameraZoom(-CAMERA_ZOOM_STEP)}
-                  activeOpacity={0.75}
-                  style={[styles.zoomControlBtn, cameraZoom <= 0 && styles.zoomControlBtnDisabled]}
-                >
-                  <Ionicons name="remove" size={22} color="#fff" />
-                </TouchableOpacity>
-                <View style={styles.zoomControlLevel}>
-                  <Text style={styles.zoomControlLevelText}>{(1 + cameraZoom * 4).toFixed(1)}×</Text>
-                </View>
-                <TouchableOpacity
-                  testID="camera-zoom-in"
-                  accessibilityRole="button"
-                  accessibilityLabel="Zoom camera in"
-                  disabled={cameraZoom >= 1}
-                  onPress={() => adjustCameraZoom(CAMERA_ZOOM_STEP)}
-                  activeOpacity={0.75}
-                  style={[styles.zoomControlBtn, cameraZoom >= 1 && styles.zoomControlBtnDisabled]}
-                >
-                  <Ionicons name="add" size={22} color="#fff" />
-                </TouchableOpacity>
-              </View>
-            )}
-
             {/* Permission denied — shown inside camera box */}
             {recordVideo && !dailyLive && !cameraReady && (
               <View style={styles.permBanner}>
-                <Ionicons name="videocam-off" size={15} color="rgba(255,255,255,0.6)" />
+                <Ionicons name="videocam-off" size={16} color="rgba(255,255,255,0.7)" />
                 <Text style={styles.permText}>Camera permission needed</Text>
                 <TouchableOpacity
                   onPress={async () => {
@@ -4038,19 +4077,20 @@ export default function ScorekeeperScreen() {
         ) : (
           /* Preview hidden — full-width banner with prominent restore CTA */
           <View style={styles.previewHiddenOverlay}>
-            {/* Back button — always reachable even when preview is collapsed */}
-            <TouchableOpacity onPress={handleClose} activeOpacity={0.75} style={styles.collapsedCloseBtn}>
-              <Ionicons name="chevron-down" size={20} color="rgba(255,255,255,0.55)" />
+            {/* Restore CTA — fills the bar so it's impossible to miss */}
+            <TouchableOpacity
+              onPress={togglePreview}
+              activeOpacity={0.75}
+              style={styles.expandPreviewBtn}
+              accessibilityRole="button"
+              accessibilityLabel="Show camera preview"
+            >
+              <Ionicons name="videocam" size={20} color="#fff" />
+              <Text style={styles.expandPreviewText}>Show camera</Text>
+              <Ionicons name="chevron-down" size={16} color="rgba(255,255,255,0.7)" />
             </TouchableOpacity>
 
-            {/* Full-width restore CTA — fills the bar so it's impossible to miss */}
-            <TouchableOpacity onPress={togglePreview} activeOpacity={0.75} style={styles.expandPreviewBtn}>
-              <Ionicons name="videocam" size={17} color="#fff" />
-              <Text style={styles.expandPreviewText}>Tap to show camera</Text>
-              <Ionicons name="chevron-up" size={15} color="rgba(255,255,255,0.7)" style={{ marginLeft: 2 }} />
-            </TouchableOpacity>
-
-            {/* LIVE badge — always reachable even when the camera preview is collapsed */}
+            {/* LIVE badge — always visible even when the camera preview is collapsed */}
             {isLive && (
               <View style={styles.collapsedLiveBadge}>
                 <Animated.View style={[styles.liveDot, { opacity: livePulse }]} />
@@ -4058,10 +4098,10 @@ export default function ScorekeeperScreen() {
               </View>
             )}
 
-            {recordVideo && isRecording && !isLive && (
+            {recordVideo && recordingActive && (
               <View style={styles.recDotSmallRight}>
-                <View style={styles.recDotSmall} />
-                <Text style={styles.recDotSmallLabel}>REC</Text>
+                <View style={styles.recDot} />
+                <Text style={styles.recDotSmallLabel}>REC {recordingClock}</Text>
               </View>
             )}
           </View>
@@ -4069,22 +4109,8 @@ export default function ScorekeeperScreen() {
 
         {/* ── Zoom level badge — fades in after pinch or button adjustment ── */}
         {zoomBadgeVisible && (
-          <Animated.View
-            pointerEvents="none"
-            style={{
-              position: 'absolute',
-              top: 12,
-              alignSelf: 'center',
-              opacity: zoomBadgeOpacity,
-              backgroundColor: 'rgba(0,0,0,0.52)',
-              borderRadius: 20,
-              paddingHorizontal: 14,
-              paddingVertical: 5,
-            }}
-          >
-            <Text style={{ color: '#fff', fontSize: 13, fontFamily: 'Inter_600SemiBold', letterSpacing: 0.5 }}>
-              {(1 + cameraZoom * 4).toFixed(1)}×
-            </Text>
+          <Animated.View pointerEvents="none" style={[styles.zoomBadge, { opacity: zoomBadgeOpacity }]}>
+            <Text style={styles.zoomBadgeText}>{(1 + cameraZoom * 4).toFixed(1)}×</Text>
           </Animated.View>
         )}
         {cameraNotice && (
@@ -4096,8 +4122,12 @@ export default function ScorekeeperScreen() {
       </View>
       </GestureDetector>
 
-      {/* ── STATS SECTION (bottom half portrait / right half landscape) ── */}
-      <View style={[styles.statsSection, recordVideo && isLandscape && styles.statsSectionLand]}>
+      {/* ── STATS SECTION (below portrait / right column landscape) ── */}
+      <View style={[
+        styles.statsSection,
+        courtsideLayout.splitLandscape && styles.statsSectionLand,
+        !recordVideo && { paddingTop: insets.top },
+      ]}>
         {statArea}
       </View>
     </View>
@@ -4105,25 +4135,16 @@ export default function ScorekeeperScreen() {
   );
 }
 
-function makeStyles(colors: any, insets: any, sw: number, sh: number, isLandscape: boolean) {
-  // Camera section height — bigger on tablet.
-  // Portrait: recording gets most of the screen on tablets.
-  // Landscape: tablet gets 70 % width, phone gets 55 %.
-  // Tablet detection: iPads (and large Android tablets) report at least 768px on
-  // their short edge. Platform.isPad only exists on the iOS static type, so we
-  // use a dimension heuristic that works cross-platform.
-  const shortEdge = Math.min(sw, sh);
-  const isTablet = shortEdge >= 768;
-  const isTabletLandscape = isTablet && isLandscape;
-  // Small phones (iPhone SE, etc.) have a screen height ≤ 667 pt.  At 54 % the
-  // camera alone takes ~360 pt, leaving only ~307 pt for the chip bar, stat
-  // buttons, and Save button — too cramped.  Drop back to 46 % on those devices
-  // so the controls section keeps the same space it had before the height bump.
-  // Larger phones (≥ 750 pt) and tablets keep the 54 % / 62 % values.
-  const isSmallPhone = !isTablet && sh <= 667;
-  const portraitRatio = isTablet ? 0.70 : isSmallPhone ? 0.46 : 0.54;
-  const cameraH = isLandscape ? sh : Math.round(sh * portraitRatio);
-  const cameraLandW = isTablet ? '62%' : '55%';
+function makeStyles(colors: any, insets: any, layout: CourtsideLayout) {
+  // All target sizes come from lib/courtsideLayout so the tested metrics are
+  // exactly what renders. Text containers use minHeight so accessibility
+  // text sizes grow the control instead of clipping it.
+  const {
+    isTablet, splitLandscape, minTarget, primaryTarget, cameraFraction,
+    portraitCameraHeight, contentPadding, gap, undoStacked,
+    countCardWidth, countCardPadding, toolButtonSize,
+  } = layout;
+  const T = isTablet;
 
   return StyleSheet.create({
     root: { flex: 1, backgroundColor: colors.background },
@@ -4155,173 +4176,175 @@ function makeStyles(colors: any, insets: any, sw: number, sh: number, isLandscap
     // ── Camera section ─────────────────────────────────────────────────────
     cameraSectionPort: {
       width: '100%',
-      height: cameraH,
+      height: portraitCameraHeight + insets.top,
       backgroundColor: '#0d0d0d',
       overflow: 'hidden',
     },
     cameraSectionLand: {
-      width: cameraLandW,
+      width: `${Math.round(cameraFraction * 100)}%`,
       height: '100%',
       backgroundColor: '#0d0d0d',
       overflow: 'hidden',
     },
-
-    // Scoreboard overlaid at the bottom of the camera section
-    scoreOverlay: {
-      position: 'absolute',
-      bottom: 0,
-      left: 0,
-      right: 0,
-      paddingTop: isTabletLandscape ? 12 : 8,
-      paddingBottom: isTabletLandscape ? 16 : 10,
-      paddingHorizontal: isTabletLandscape ? 18 : 10,
-      backgroundColor: 'rgba(0,0,0,0.52)',
-      zIndex: 30,
-      elevation: 30,
-    },
-    closeBtn: {
-      alignSelf: 'center',
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 5,
-      paddingHorizontal: 10,
-      paddingVertical: 5,
-      marginBottom: 2,
-      borderRadius: 999,
-      backgroundColor: 'rgba(0,0,0,0.38)',
-    },
-    closeBtnText: {
-      color: 'rgba(255,255,255,0.85)',
-      fontSize: 12,
-      fontFamily: 'Inter_600SemiBold',
-    },
-    scoreboard: { flexDirection: 'row', alignItems: 'center' },
-    scoreCol: { flex: 1, alignItems: 'center' },
-    teamLabel: {
-      fontSize: isTabletLandscape ? 16 : 11, textTransform: 'uppercase', letterSpacing: 0.5,
-      marginBottom: 1, fontFamily: 'Inter_500Medium',
-      color: 'rgba(255,255,255,0.7)', maxWidth: isTabletLandscape ? 180 : 110,
-    },
-    scoreNum: { ...tekoStyle(isTabletLandscape ? 62 : 44), color: '#fff' },
-    scoreCenter: { alignItems: 'center', gap: isTabletLandscape ? 8 : 5, paddingHorizontal: isTabletLandscape ? 14 : 8 },
-    timer: { ...tekoStyle(isTabletLandscape ? 30 : 20, 'regular'), color: 'rgba(255,255,255,0.75)' },
-    timerBtn: { width: isTabletLandscape ? 44 : 30, height: isTabletLandscape ? 44 : 30, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
-    halfBtn: {
-      borderWidth: 1, borderRadius: 6,
-      paddingHorizontal: isTabletLandscape ? 12 : 8, paddingVertical: isTabletLandscape ? 6 : 2,
-      borderColor: 'rgba(255,255,255,0.3)',
-    },
-    halfText: { fontSize: isTabletLandscape ? 14 : 11, fontFamily: 'Inter_600SemiBold', color: 'rgba(255,255,255,0.75)' },
-    oppScoreRow: {
-      position: 'relative',
-      zIndex: 31,
-      elevation: 31,
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: isTabletLandscape ? 8 : 5,
-    },
-    // Compact quick-buttons used inside the dark camera overlay (white-tinted)
-    oppOverlayQuickBtn: {
-      minWidth: isTabletLandscape ? 52 : undefined,
-      height: isTabletLandscape ? 48 : undefined,
-      paddingHorizontal: isTabletLandscape ? 12 : 7,
-      paddingVertical: 3,
-      borderRadius: 6,
-      backgroundColor: 'rgba(255,255,255,0.18)',
-      borderWidth: 1,
-      borderColor: 'rgba(255,255,255,0.35)',
-      alignItems: 'center',
-      justifyContent: 'center',
-    },
-    oppOverlayQuickBtnText: {
-      fontSize: isTabletLandscape ? 16 : 11,
-      fontFamily: 'Inter_700Bold',
-      color: '#fff',
-      lineHeight: isTabletLandscape ? 20 : 14,
-    },
-    oppQuickBtn: {
-      minWidth: isTabletLandscape ? 52 : undefined,
-      height: isTabletLandscape ? 48 : undefined,
-      paddingHorizontal: isTabletLandscape ? 12 : 7,
-      paddingVertical: isTabletLandscape ? 8 : 4,
-      borderRadius: 6,
-      borderWidth: 1,
-      alignItems: 'center',
-      justifyContent: 'center',
-    },
-    oppQuickBtnText: {
-      fontSize: isTabletLandscape ? 16 : 12,
-      fontFamily: 'Inter_700Bold',
-      lineHeight: isTabletLandscape ? 20 : 14,
-    },
-    oppBtn: {
-      width: isTabletLandscape ? 48 : 40, height: isTabletLandscape ? 48 : 40, borderRadius: 10,
-      alignItems: 'center', justifyContent: 'center',
-      backgroundColor: 'rgba(255,255,255,0.15)',
-    },
-    oppBtnText: { fontSize: 22, lineHeight: 24, fontFamily: 'Inter_600SemiBold', color: '#fff' },
-
-    // Opponent score strip in stat area (recording mode)
-    oppScoreStrip: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      paddingHorizontal: 16,
-      paddingVertical: isTabletLandscape ? 12 : 8,
-      borderBottomWidth: 1,
-    },
-    oppScoreStripTeam: {
-      alignItems: 'center',
-      minWidth: 90,
-    },
-    oppScoreStripLabel: {
-      fontSize: 10,
-      fontFamily: 'Inter_500Medium',
-      textTransform: 'uppercase',
-      letterSpacing: 0.5,
-      marginBottom: 1,
-    },
-    oppScoreStripNum: { ...tekoStyle(isTabletLandscape ? 34 : 28) },
-    oppScoreStripVs: {
-      fontSize: 11,
-      fontFamily: 'Inter_500Medium',
-      textTransform: 'uppercase',
-      letterSpacing: 1,
-    },
-
-    // Collapsed camera section (preview hidden).
-    // Must be tall enough to clear the safe-area / Dynamic Island so the
-    // "Tap to show camera" button is actually reachable.
     cameraSectionCollapsed: {
-      height: insets.top + 56,
-      minHeight: insets.top + 56,
+      width: '100%',
+      height: insets.top + minTarget + 12,
+      minHeight: insets.top + minTarget + 12,
     },
-    // Hidden camera section (not recording — collapses to nothing)
     cameraSectionHidden: {
       height: 0,
+      minHeight: 0,
       overflow: 'hidden' as const,
     },
-    // Compact scoreboard shown above stats when not recording
+
+    // ── Scoreboard panel ───────────────────────────────────────────────────
     scoreHeader: {
       borderBottomWidth: 1,
+      paddingHorizontal: contentPadding,
+      paddingBottom: 8,
+    },
+    scorePanel: {
+      borderRadius: 14,
+      borderWidth: 1,
+      overflow: 'hidden',
+    },
+    clockStrip: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      alignItems: 'center',
+      gap: gap,
+      padding: T ? 10 : 8,
+    },
+    closeBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 4,
+      minWidth: minTarget,
+      minHeight: minTarget,
       paddingHorizontal: 10,
-      paddingBottom: 12,
+      borderRadius: 10,
+      borderWidth: 1,
     },
+    closeBtnText: { fontSize: T ? 15 : 13, fontFamily: 'Inter_600SemiBold' },
+    clockReadout: {
+      flexGrow: 1,
+      flexShrink: 1,
+      alignItems: 'center',
+      justifyContent: 'center',
+      minHeight: minTarget,
+    },
+    timer: { ...tekoStyle(T ? 42 : 34) },
+    recInline: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+    recInlineText: { fontSize: T ? 13 : 11, fontFamily: 'Inter_700Bold', color: '#EF4444', letterSpacing: 0.6 },
+    timerBtn: {
+      width: primaryTarget,
+      minHeight: primaryTarget,
+      borderRadius: 14,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    halfBtn: {
+      minWidth: primaryTarget,
+      minHeight: primaryTarget,
+      paddingHorizontal: 10,
+      borderWidth: 1,
+      borderRadius: 14,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    halfText: { fontSize: T ? 18 : 15, fontFamily: 'Inter_700Bold' },
+    clockPausedNote: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      marginHorizontal: T ? 10 : 8,
+      marginBottom: 8,
+      paddingHorizontal: 10,
+      paddingVertical: 6,
+      borderRadius: 8,
+      backgroundColor: 'rgba(239,68,68,0.16)',
+    },
+    clockPausedText: { flex: 1, fontSize: T ? 14 : 12, fontFamily: 'Inter_600SemiBold', color: '#FCA5A5' },
+    teamRow: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: gap,
+      paddingHorizontal: T ? 12 : 10,
+      paddingVertical: T ? 8 : 6,
+      borderTopWidth: 1,
+    },
+    teamRowInfo: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      flexGrow: 1,
+      flexShrink: 1,
+      minWidth: 96,
+    },
+    teamLabel: {
+      flexShrink: 1,
+      fontSize: T ? 14 : 12,
+      textTransform: 'uppercase',
+      letterSpacing: 0.5,
+      fontFamily: 'Inter_600SemiBold',
+    },
+    scoreNum: { ...tekoStyle(T ? 48 : 38), minWidth: T ? 52 : 40, textAlign: 'right' as const },
+    teamRowBtns: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+    oppQuickBtn: {
+      minWidth: minTarget,
+      minHeight: minTarget,
+      paddingHorizontal: 6,
+      borderRadius: 10,
+      borderWidth: 1,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    oppQuickBtnText: { fontSize: T ? 17 : 15, fontFamily: 'Inter_700Bold' },
+    oppBtn: {
+      minWidth: minTarget,
+      minHeight: minTarget,
+      borderRadius: 10,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    oppBtnText: { fontSize: 22, fontFamily: 'Inter_600SemiBold' },
 
-    // Camera control buttons — top-left
-    camControls: {
-      position: 'absolute',
-      top: insets.top + (Platform.OS === 'web' ? 64 : 8),
-      left: isLandscape && !isTablet ? insets.left + 10 : isTabletLandscape ? 14 : 10,
-      flexDirection: 'column',
-      gap: isTabletLandscape ? 10 : 6,
-      zIndex: 10,
+    // ── Camera toolbar (outside the preview) ──────────────────────────────
+    camToolbarWrap: { borderBottomWidth: 1 },
+    camToolbar: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: gap,
+      paddingHorizontal: contentPadding,
+      paddingVertical: 6,
     },
+    camToolBtn: {
+      minWidth: toolButtonSize,
+      minHeight: toolButtonSize,
+      paddingHorizontal: 8,
+      paddingVertical: 6,
+      borderRadius: 14,
+      borderWidth: 1,
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 2,
+    },
+    camToolBtnWide: { minWidth: toolButtonSize + 24 },
+    camToolText: { fontSize: T ? 12 : 11, fontFamily: 'Inter_700Bold', letterSpacing: 0.3 },
+    camToolDivider: { width: 1, alignSelf: 'stretch', marginVertical: 8 },
+    zoomControlBtnDisabled: { opacity: 0.35 },
+    zoomControlLevel: { minWidth: 44, alignItems: 'center', justifyContent: 'center' },
+    zoomControlLevelText: { fontSize: T ? 16 : 14, fontFamily: 'Inter_700Bold' },
+
+    // ── Overlays inside the preview (non-interactive, kept small) ─────────
     cameraNotice: {
       position: 'absolute',
-      top: 58,
-      left: 14,
-      right: 14,
+      bottom: 12,
+      left: 12,
+      right: 12,
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'center',
@@ -4334,183 +4357,109 @@ function makeStyles(colors: any, insets: any, sw: number, sh: number, isLandscap
       borderColor: 'rgba(255,255,255,0.2)',
     },
     cameraNoticeText: {
+      flexShrink: 1,
       color: '#fff',
       fontSize: 12,
-      lineHeight: 16,
       fontFamily: 'Inter_600SemiBold',
       textAlign: 'center',
     },
-    camControlBtn: {
-      width: isTabletLandscape ? 52 : 34,
-      height: isTabletLandscape ? 52 : 34,
-      borderRadius: isTabletLandscape ? 14 : 10,
-      backgroundColor: 'rgba(0,0,0,0.55)',
-      alignItems: 'center',
-      justifyContent: 'center',
-    },
-    phoneLandscapeLiveBtn: {
-      width: 90,
-      minHeight: 40,
-      flexDirection: 'row',
-      gap: 5,
-      backgroundColor: 'rgba(239,68,68,0.9)',
-    },
-    phoneLandscapeLiveText: {
-      color: '#fff',
-      fontSize: 11,
-      fontFamily: 'Inter_700Bold',
-    },
-    zoomControls: {
+    zoomBadge: {
       position: 'absolute',
-      top: insets.top + (Platform.OS === 'web' ? 116 : 60),
-      right: 10,
-      alignItems: 'center',
-      gap: 5,
+      top: insets.top + 10,
+      alignSelf: 'center',
+      backgroundColor: 'rgba(0,0,0,0.52)',
+      borderRadius: 20,
+      paddingHorizontal: 14,
+      paddingVertical: 5,
     },
-    zoomControlBtn: {
-      width: 42,
-      height: 42,
-      borderRadius: 21,
-      borderWidth: 1,
-      borderColor: 'rgba(255,255,255,0.32)',
-      backgroundColor: 'rgba(0,0,0,0.62)',
-      alignItems: 'center',
-      justifyContent: 'center',
-    },
-    zoomControlBtnDisabled: {
-      opacity: 0.35,
-    },
-    zoomControlLevel: {
-      minWidth: 42,
-      paddingHorizontal: 6,
-      paddingVertical: 4,
-      borderRadius: 10,
-      backgroundColor: 'rgba(0,0,0,0.62)',
-      alignItems: 'center',
-    },
-    zoomControlLevelText: {
-      color: '#fff',
-      fontSize: 11,
-      fontFamily: 'Inter_700Bold',
-    },
+    zoomBadgeText: { color: '#fff', fontSize: 13, fontFamily: 'Inter_600SemiBold', letterSpacing: 0.5 },
 
-    // Overlay shown when preview is hidden
     previewHiddenOverlay: {
       ...StyleSheet.absoluteFillObject,
-      backgroundColor: 'rgba(0,0,0,0.92)',
-      borderTopWidth: 2,
-      borderTopColor: 'rgba(255,255,255,0.18)',
+      backgroundColor: '#0d0d0d',
       flexDirection: 'row',
       alignItems: 'stretch',
-      // Push content below the notch / Dynamic Island so buttons are tappable
-      paddingTop: insets.top,
+      gap: 6,
+      paddingTop: insets.top + 6,
+      paddingBottom: 6,
+      paddingLeft: insets.left + 8,
+      paddingRight: insets.right + 8,
     },
     expandPreviewBtn: {
       flex: 1,
+      minHeight: minTarget,
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'center',
-      gap: 7,
-      backgroundColor: 'rgba(255,255,255,0.10)',
-      borderRadius: 0,
+      gap: 8,
+      borderRadius: 12,
+      backgroundColor: 'rgba(255,255,255,0.12)',
     },
-    expandPreviewText: {
-      fontSize: 14,
-      fontFamily: 'Inter_600SemiBold',
-      color: '#fff',
-      letterSpacing: 0.2,
-    },
-    collapsedCloseBtn: {
-      width: 48,
-      alignItems: 'center',
-      justifyContent: 'center',
-      borderRightWidth: 1,
-      borderRightColor: 'rgba(255,255,255,0.1)',
-    },
+    expandPreviewText: { fontSize: 15, fontFamily: 'Inter_700Bold', color: '#fff', letterSpacing: 0.2 },
     recDotSmallRight: {
-      width: 48,
+      flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'center',
-      gap: 2,
-      borderLeftWidth: 1,
-      borderLeftColor: 'rgba(255,255,255,0.1)',
+      gap: 6,
+      paddingHorizontal: 10,
+      borderRadius: 12,
+      backgroundColor: 'rgba(239,68,68,0.16)',
     },
+    recDotSmallLabel: { fontSize: 13, fontFamily: 'Inter_700Bold', color: '#EF4444', letterSpacing: 0.5 },
     collapsedLiveBadge: {
       flexDirection: 'row',
       alignItems: 'center',
-      gap: 3,
-      backgroundColor: 'rgba(239,68,68,0.75)',
-      borderRadius: 6,
-      paddingHorizontal: 7,
-      paddingVertical: 4,
-      width: 56,
       justifyContent: 'center',
-      borderLeftWidth: 1,
-      borderLeftColor: 'rgba(255,255,255,0.1)',
-    },
-    recDotSmallLabel: {
-      fontSize: 8,
-      fontFamily: 'Inter_700Bold',
-      color: '#EF4444',
-      letterSpacing: 0.5,
+      gap: 4,
+      paddingHorizontal: 10,
+      borderRadius: 12,
+      backgroundColor: 'rgba(239,68,68,0.75)',
     },
     cameraHiddenBadge: {
       flexDirection: 'row',
       alignItems: 'center',
-      gap: 5,
+      gap: 6,
       alignSelf: 'center',
-      marginTop: 6,
-      marginBottom: 2,
       borderRadius: 20,
       borderWidth: 1,
-      paddingHorizontal: 10,
-      paddingVertical: 3,
+      paddingHorizontal: 12,
+      paddingVertical: 5,
     },
-    cameraHiddenText: {
-      fontSize: 11,
-      fontFamily: 'Inter_500Medium',
-    },
-    recDotSmall: {
-      width: 7,
-      height: 7,
-      borderRadius: 4,
-      backgroundColor: '#EF4444',
-    },
+    cameraHiddenText: { fontSize: 12, fontFamily: 'Inter_700Bold', letterSpacing: 0.3 },
 
-    // REC / LIVE badges — top-right of camera section
     recBadgeRow: {
       position: 'absolute',
-      top: insets.top + (Platform.OS === 'web' ? 64 : 8),
-      right: 10,
-      flexDirection: 'column',
+      top: insets.top + 8,
+      right: (splitLandscape ? 0 : insets.right) + 8,
       alignItems: 'flex-end',
       gap: 4,
     },
     recBadge: {
       flexDirection: 'row',
       alignItems: 'center',
-      gap: 3,
-      backgroundColor: 'rgba(0,0,0,0.55)',
-      borderRadius: 6,
-      paddingHorizontal: 5,
-      paddingVertical: 2,
+      gap: 5,
+      backgroundColor: 'rgba(0,0,0,0.6)',
+      borderRadius: 8,
+      paddingHorizontal: 8,
+      paddingVertical: 4,
     },
-    recDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: '#EF4444' },
-    recText: { fontSize: 9, fontFamily: 'Inter_700Bold', color: '#fff', letterSpacing: 0.5 },
+    recDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: '#EF4444' },
+    recText: { fontSize: 12, fontFamily: 'Inter_700Bold', color: '#fff', letterSpacing: 0.6 },
     liveBadge: {
       flexDirection: 'row',
       alignItems: 'center',
-      gap: 3,
-      backgroundColor: 'rgba(239,68,68,0.75)',
-      borderRadius: 6,
-      paddingHorizontal: 5,
-      paddingVertical: 2,
+      gap: 4,
+      backgroundColor: 'rgba(239,68,68,0.8)',
+      borderRadius: 8,
+      paddingHorizontal: 8,
+      paddingVertical: 4,
     },
-    liveDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: '#fff' },
-    liveText: { fontSize: 9, fontFamily: 'Inter_700Bold', color: '#fff', letterSpacing: 0.5 },
+    liveBadgeTouchable: { minHeight: minTarget, minWidth: minTarget, justifyContent: 'center' },
+    liveDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: '#fff' },
+    liveText: { fontSize: 11, fontFamily: 'Inter_700Bold', color: '#fff', letterSpacing: 0.5 },
     dailyStatusBanner: {
       position: 'absolute',
-      top: insets.top + (Platform.OS === 'web' ? 98 : 42),
+      bottom: 10,
       left: 12,
       right: 12,
       flexDirection: 'row',
@@ -4522,351 +4471,203 @@ function makeStyles(colors: any, insets: any, sw: number, sh: number, isLandscap
       borderRadius: 8,
       backgroundColor: 'rgba(0,0,0,0.68)',
     },
-    dailyStatusText: {
-      color: '#fff',
-      fontSize: 12,
-      fontFamily: 'Inter_600SemiBold',
-      textAlign: 'center',
-    },
+    dailyStatusText: { flexShrink: 1, color: '#fff', fontSize: 12, fontFamily: 'Inter_600SemiBold', textAlign: 'center' },
 
-    // Permission banner inside camera section
     permBanner: {
       position: 'absolute',
-      bottom: 80,
+      bottom: 12,
       left: 12,
       right: 12,
       flexDirection: 'row',
       alignItems: 'center',
       gap: 8,
-      borderRadius: 10,
+      borderRadius: 12,
       borderWidth: 1,
       borderColor: 'rgba(255,255,255,0.15)',
-      backgroundColor: 'rgba(0,0,0,0.7)',
+      backgroundColor: 'rgba(0,0,0,0.75)',
       paddingHorizontal: 12,
-      paddingVertical: 8,
+      paddingVertical: 6,
     },
-    permText: { flex: 1, fontSize: 11, fontFamily: 'Inter_400Regular', color: 'rgba(255,255,255,0.6)' },
-    permBtn: { borderRadius: 7, paddingHorizontal: 10, paddingVertical: 5 },
-    permBtnText: { fontSize: 11, fontFamily: 'Inter_600SemiBold', color: '#fff' },
+    permText: { flex: 1, fontSize: 13, fontFamily: 'Inter_500Medium', color: 'rgba(255,255,255,0.8)' },
+    permBtn: { minHeight: minTarget, minWidth: minTarget + 20, borderRadius: 10, paddingHorizontal: 14, alignItems: 'center', justifyContent: 'center' },
+    permBtnText: { fontSize: 14, fontFamily: 'Inter_700Bold', color: '#fff' },
 
     // ── Stats section ──────────────────────────────────────────────────────
-    statsSection: { flex: 1, backgroundColor: colors.background },
-    statsSectionLand: { flex: 1 },
-
-    playerBar: {
-      borderTopWidth: 1,
-      borderBottomWidth: 1,
-      paddingVertical: isTabletLandscape ? 10 : 6,
+    statsSection: {
+      flex: 1,
+      backgroundColor: colors.background,
+      paddingLeft: splitLandscape ? 0 : insets.left,
+      paddingRight: insets.right,
     },
+    statsSectionLand: { flex: 1, paddingTop: insets.top },
+    statScroll: { flex: 1 },
+    statContent: { padding: contentPadding, gap: T ? 14 : 10, paddingBottom: 16 },
+    statContentCompact: { gap: T ? 10 : 8 },
+
+    playerBar: { borderRadius: 14, borderWidth: 1, paddingVertical: 6 },
+    playerBarContent: { paddingHorizontal: 6, gap: gap, alignItems: 'center' },
     playerChip: {
       flexDirection: 'row',
       alignItems: 'center',
-      gap: 5,
-      minWidth: isTabletLandscape ? 100 : undefined,
       justifyContent: 'center',
-      paddingHorizontal: isTabletLandscape ? 16 : 12,
-      paddingVertical: isTabletLandscape ? 11 : 7,
-      borderRadius: 20,
+      gap: 6,
+      minHeight: primaryTarget,
+      minWidth: primaryTarget + 20,
+      maxWidth: T ? 220 : 170,
+      paddingHorizontal: T ? 18 : 14,
+      paddingVertical: 6,
+      borderRadius: 14,
       borderWidth: 1,
     },
-    playerChipName: { fontSize: isTabletLandscape ? 18 : 14, fontFamily: 'Inter_600SemiBold' },
-    playerChipPts: { fontSize: isTabletLandscape ? 16 : 12, fontFamily: 'Inter_500Medium' },
+    playerChipName: { flexShrink: 1, fontSize: T ? 18 : 15, fontFamily: 'Inter_600SemiBold' },
+    playerChipPts: { fontSize: T ? 16 : 13, fontFamily: 'Inter_600SemiBold' },
 
-    // Stat scroll
-    statScroll: { flex: 1 },
-    statContent: { padding: 10, gap: 10 },
-    noPlayerText: { textAlign: 'center', fontFamily: 'Inter_400Regular', fontSize: 14, marginTop: 24 },
+    noPlayerBox: { alignItems: 'center', gap: 6, paddingVertical: 20 },
+    noPlayerText: { textAlign: 'center', fontFamily: 'Inter_500Medium', fontSize: 14 },
 
-    // Shooting row
-    shootRow: { flexDirection: 'row', gap: 7 },
-    shootCard: {
-      flex: 1, borderRadius: 12, borderWidth: 1,
-      padding: 9, alignItems: 'center', gap: 5,
-    },
-    shootLabel: { fontSize: 11, fontFamily: 'Inter_700Bold', textTransform: 'uppercase', letterSpacing: 0.5 },
-    shootValue: { ...tekoStyle(20) },
+    // Shooting — shared by compact grid and full cards
     makeBtn: {
-      width: '100%', height: 34, borderRadius: 8,
-      flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4,
+      flex: 1,
+      minWidth: primaryTarget,
+      minHeight: primaryTarget,
+      borderRadius: 12,
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 4,
+      paddingHorizontal: 4,
+      paddingVertical: 6,
     },
     missBtn: {
-      width: '100%', height: 34, borderRadius: 8,
-      flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4,
+      flex: 1,
+      minWidth: primaryTarget,
+      minHeight: primaryTarget,
+      borderRadius: 12,
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 4,
+      paddingHorizontal: 4,
+      paddingVertical: 6,
     },
-    shootBtnText: { fontSize: 11, fontFamily: 'Inter_700Bold', color: '#fff', letterSpacing: 0.3 },
-    undoRow: { flexDirection: 'row', gap: 4, width: '100%' },
+    shootCardBtn: { flex: 0, width: '100%' },
+    shootBtnText: { flexShrink: 1, fontSize: T ? 16 : 14, fontFamily: 'Inter_700Bold', color: '#fff', letterSpacing: 0.4, textAlign: 'center' },
+    undoRow: { flexDirection: undoStacked ? 'column' : 'row', gap: 4, width: '100%' },
     undoBtn: {
-      flex: 1, height: 22, borderRadius: 6, borderWidth: 1,
-      alignItems: 'center', justifyContent: 'center',
-    },
-    undoBtnText: { fontSize: 10, fontFamily: 'Inter_500Medium' },
-
-    // Counting grid
-    countGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
-    countCard: {
-      flex: 1, minWidth: '18%', borderRadius: 12, borderWidth: 1,
-      padding: 9, alignItems: 'center', gap: 5,
-    },
-    countLabel: { fontSize: 11, fontFamily: 'Inter_700Bold', textTransform: 'uppercase', letterSpacing: 0.5 },
-    countValue: { ...tekoStyle(26) },
-    countBtns: { flexDirection: 'row', gap: 5, width: '100%' },
-    countBtn: {
-      flex: 1, height: 26, borderRadius: 8,
-      alignItems: 'center', justifyContent: 'center',
-    },
-    countBtnText: { fontSize: 14, lineHeight: 16, fontFamily: 'Inter_700Bold' },
-
-    // ── Opponent bar (replaces the old VS strip) ─────────────────────────────
-    oppBar: {
-      flexDirection: 'row',
+      flex: undoStacked ? 0 : 1,
+      minHeight: minTarget,
+      minWidth: minTarget,
+      paddingHorizontal: 2,
+      borderRadius: 10,
+      borderWidth: 1,
       alignItems: 'center',
-      justifyContent: 'space-between',
-      paddingHorizontal: isTabletLandscape ? 16 : 12,
-      paddingVertical: isTabletLandscape ? 11 : 7,
-      borderBottomWidth: 1,
+      justifyContent: 'center',
     },
-    oppBarLeft: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 7,
-      flex: 1,
-      minWidth: 0,
-    },
-    oppBarTagPill: {
-      paddingHorizontal: 5,
-      paddingVertical: 2,
-      borderRadius: 4,
-    },
-    oppBarTagText: {
-      fontSize: isTabletLandscape ? 12 : 9,
-      fontFamily: 'Inter_700Bold',
-      letterSpacing: 1,
-    },
-    oppBarName: {
-      fontSize: isTabletLandscape ? 17 : 14,
-      fontFamily: 'Inter_600SemiBold',
-      flexShrink: 1,
-    },
-    oppBarRight: {
-      position: 'relative',
-      zIndex: 30,
-      elevation: 30,
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: isTabletLandscape ? 8 : 4,
-    },
-    oppBarScore: {
-      ...tekoStyle(isTabletLandscape ? 34 : 24),
-      minWidth: isTabletLandscape ? 40 : 28,
-      textAlign: 'center' as const,
-    },
+    undoBtnText: { fontSize: T ? 14 : 12, fontFamily: 'Inter_600SemiBold', textAlign: 'center' },
 
-    // ── Compact stat area (camera recording mode) ─────────────────────────────
-    compactStatArea: {
-      flex: 1,
-      paddingHorizontal: isTablet ? 5 : 8,
-      paddingTop: isTablet ? 8 : 3,
-      paddingBottom: isTablet ? 8 : 3,
-      gap: isTabletLandscape ? 16 : (isTablet ? 12 : 5),
-      justifyContent: isTabletLandscape ? 'space-evenly' : 'flex-start',
-    },
-    compactShootGrid: { gap: isTabletLandscape ? 16 : (isTablet ? 8 : 4) },
-    compactBtnRow: { flexDirection: 'row', gap: 5 },
+    compactShootGrid: { gap: T ? 10 : 6 },
+    compactBtnRow: { flexDirection: 'row', gap: gap },
     compactShootHeaderCell: {
       flex: 1,
       flexDirection: 'row',
-      alignItems: 'center',
+      flexWrap: 'wrap',
+      alignItems: 'baseline',
       justifyContent: 'center',
-      gap: 5,
-      paddingVertical: 1,
+      gap: 6,
     },
-    compactShootLabel: {
-      fontSize: isTabletLandscape ? 12 : 10,
-      fontFamily: 'Inter_700Bold',
-      letterSpacing: 0.5,
-      textTransform: 'uppercase' as const,
-    },
-    compactShootCount: {
-      fontSize: isTabletLandscape ? 14 : 12,
-      fontFamily: 'Inter_600SemiBold',
-    },
-    compactMakeBtn: {
+    compactShootLabel: { fontSize: T ? 14 : 12, fontFamily: 'Inter_700Bold', letterSpacing: 0.5, textTransform: 'uppercase' as const },
+    compactShootCount: { ...tekoStyle(T ? 26 : 22) },
+    compactUndoCell: { flex: 1 },
+
+    shootRow: { flexDirection: 'row', gap: gap },
+    shootCard: {
       flex: 1,
-      height: isTabletLandscape ? 70 : (isTablet ? 48 : 36),
-      borderRadius: 9,
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'center',
-      gap: 4,
-    },
-    compactMissBtn: {
-      flex: 1,
-      height: isTabletLandscape ? 70 : (isTablet ? 48 : 36),
-      borderRadius: 9,
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'center',
-      gap: 4,
-    },
-    compactActionBtnText: {
-      fontSize: isTabletLandscape ? 13 : 10,
-      fontFamily: 'Inter_700Bold',
-      color: '#fff',
-      letterSpacing: 0.3,
-    },
-    compactUndoCell: {
-      flex: 1,
-      flexDirection: 'row' as const,
-      gap: 3,
-    },
-    compactUndoBtn: {
-      flex: 1,
-      height: isTabletLandscape ? 44 : (isTablet ? 36 : 24),
-      borderRadius: 5,
+      borderRadius: 14,
       borderWidth: 1,
-      alignItems: 'center' as const,
-      justifyContent: 'center' as const,
+      padding: T ? 10 : 6,
+      alignItems: 'center',
+      gap: 6,
     },
-    compactUndoBtnText: {
-      fontSize: isTabletLandscape ? 10 : (isTablet ? 9 : 7),
-      lineHeight: isTabletLandscape ? 12 : (isTablet ? 11 : 9),
-      textAlign: 'center',
-      fontFamily: 'Inter_700Bold',
-    },
-    compactCountStrip: {
-      flexDirection: 'row',
-      flexWrap: isTabletLandscape ? 'wrap' : 'nowrap',
-      gap: isTabletLandscape ? 8 : 4,
-      minHeight: isTabletLandscape ? 220 : (isTablet ? 90 : undefined),
-      marginTop: isTablet ? 4 : 0,
-    },
-    compactCountCard: {
-      flexGrow: 1,
-      flexBasis: isTabletLandscape ? '31%' : 0,
-      borderRadius: 8,
+    shootLabel: { fontSize: T ? 14 : 12, fontFamily: 'Inter_700Bold', textTransform: 'uppercase', letterSpacing: 0.5 },
+    shootValue: { ...tekoStyle(T ? 34 : 28) },
+
+    // Counting — wrapping cards sized from the tested layout metrics
+    countGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: gap },
+    countCard: {
+      width: countCardWidth,
+      borderRadius: 14,
       borderWidth: 1,
-      padding: isTabletLandscape ? 10 : (isTablet ? 7 : 4),
-      alignItems: 'center',
-      justifyContent: 'center',
-      gap: 2,
+      padding: countCardPadding,
+      gap: 6,
     },
-    compactCountLabel: {
-      fontSize: isTabletLandscape ? 11 : 9,
-      fontFamily: 'Inter_700Bold',
-      letterSpacing: 0.5,
-      textTransform: 'uppercase' as const,
-    },
-    compactCountVal: { ...tekoStyle(isTabletLandscape ? 36 : (isTablet ? 22 : 16)) },
-    compactCountBtns: { flexDirection: 'row', gap: 3, width: '100%' },
-    compactCountBtn: {
+    countHead: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', flexWrap: 'wrap', gap: 4 },
+    countLabel: { fontSize: T ? 14 : 12, fontFamily: 'Inter_700Bold', textTransform: 'uppercase', letterSpacing: 0.5 },
+    countValue: { ...tekoStyle(T ? 34 : 28) },
+    countBtns: { flexDirection: 'row', gap: gap },
+    countBtn: {
       flex: 1,
-      height: isTabletLandscape ? 42 : (isTablet ? 30 : 24),
-      borderRadius: 6,
+      minWidth: primaryTarget,
+      minHeight: primaryTarget,
+      borderRadius: 12,
       alignItems: 'center',
       justifyContent: 'center',
     },
-    compactCountBtnTxt: {
-      fontSize: isTabletLandscape ? 16 : 12,
-      fontFamily: 'Inter_700Bold',
-    },
+    countBtnText: { fontSize: T ? 24 : 22, fontFamily: 'Inter_700Bold' },
 
     // Footer
-    footer: {
-      paddingHorizontal: 14,
-      paddingTop: 8,
-      borderTopWidth: 1,
-      borderTopColor: 'rgba(255,255,255,0.06)',
-    },
+    footer: { paddingHorizontal: contentPadding, paddingTop: 8, borderTopWidth: 1 },
     saveBtn: {
+      minWidth: minTarget,
       flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
-      gap: 8, height: 50, borderRadius: 13,
+      gap: 10, minHeight: primaryTarget, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 8,
     },
-    saveBtnText: { fontSize: 16, fontFamily: 'Inter_700Bold', color: '#fff' },
+    saveBtnLabel: { alignItems: 'flex-start', flexShrink: 1 },
+    saveBtnText: { fontSize: T ? 18 : 16, fontFamily: 'Inter_700Bold', color: '#fff' },
+    saveBtnSub: { fontSize: 12, fontFamily: 'Inter_600SemiBold', color: 'rgba(255,255,255,0.8)' },
     uploadTrack: {
       width: '80%', height: 4, borderRadius: 2,
       backgroundColor: 'rgba(255,255,255,0.3)',
       overflow: 'hidden',
     },
-    uploadFill: {
-      height: 4, borderRadius: 2,
-      backgroundColor: '#fff',
-    },
+    uploadFill: { height: 4, borderRadius: 2, backgroundColor: '#fff' },
     cancelUploadBtn: {
+      minWidth: minTarget,
       flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
-      gap: 6, height: 36, borderRadius: 10, borderWidth: 1,
+      gap: 6, minHeight: minTarget, borderRadius: 12, borderWidth: 1, paddingHorizontal: 12,
     },
-    cancelUploadText: {
-      fontSize: 13, fontFamily: 'Inter_600SemiBold',
-    },
+    cancelUploadText: { fontSize: 14, fontFamily: 'Inter_600SemiBold' },
 
     // ── Go Live modal sheet ────────────────────────────────────────────────
-    sheetBackdrop: {
-      flex: 1,
-      backgroundColor: 'rgba(0,0,0,0.55)',
-      justifyContent: 'flex-end',
-    },
+    sheetBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.55)', justifyContent: 'flex-end' },
     sheetContainer: {
+      maxHeight: '92%',
       borderTopLeftRadius: 20,
       borderTopRightRadius: 20,
       borderWidth: 1,
       borderBottomWidth: 0,
-      paddingHorizontal: 20,
-      paddingTop: 20,
-      paddingBottom: insets.bottom + 28,
+    },
+    sheetScrollContent: {
+      paddingLeft: insets.left + 20,
+      paddingRight: insets.right + 20,
+      paddingTop: 16,
+      paddingBottom: insets.bottom + 24,
       gap: 14,
     },
-    sheetHeader: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-    },
-    sheetTitleRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 8,
-    },
-    sheetLiveDot: {
-      width: 10,
-      height: 10,
-      borderRadius: 5,
-      backgroundColor: '#EF4444',
-    },
-    sheetTitle: {
-      fontSize: 20,
-      fontFamily: 'Inter_700Bold',
-    },
-    sheetCloseBtn: {
-      padding: 4,
-    },
-    sheetSub: {
-      fontSize: 13,
-      fontFamily: 'Inter_400Regular',
-      lineHeight: 18,
-    },
-    codeBox: {
-      borderRadius: 12,
-      borderWidth: 1,
-      padding: 14,
-      alignItems: 'center',
-      gap: 4,
-    },
-    codeLabel: {
-      fontSize: 11,
-      fontFamily: 'Inter_600SemiBold',
-      textTransform: 'uppercase',
-      letterSpacing: 0.8,
-    },
-    codeValue: {
-      ...tekoStyle(36),
-      letterSpacing: 6,
-    },
-    watchAddress: {
-      fontSize: 11,
-      fontFamily: 'Inter_500Medium',
-      marginTop: 6,
-    },
+    sheetHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+    sheetTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1 },
+    sheetLiveDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: '#EF4444' },
+    sheetTitle: { flexShrink: 1, fontSize: 20, fontFamily: 'Inter_700Bold' },
+    sheetCloseBtn: { minWidth: minTarget, minHeight: minTarget, alignItems: 'center', justifyContent: 'center' },
+    sheetSub: { fontSize: 13, fontFamily: 'Inter_400Regular', lineHeight: 18 },
+    codeBox: { borderRadius: 12, borderWidth: 1, padding: 14, alignItems: 'center', gap: 4 },
+    codeLabel: { fontSize: 11, fontFamily: 'Inter_600SemiBold', textTransform: 'uppercase', letterSpacing: 0.8 },
+    codeValue: { ...tekoStyle(36), letterSpacing: 6 },
+    watchAddress: { fontSize: 11, fontFamily: 'Inter_500Medium', marginTop: 6 },
     shareLinkBtn: {
-      height: 48,
+      minWidth: minTarget,
+      minHeight: primaryTarget,
       borderRadius: 12,
       borderWidth: 1,
       borderColor: colors.primary + '80',
@@ -4874,28 +4675,25 @@ function makeStyles(colors: any, insets: any, sw: number, sh: number, isLandscap
     },
     glossyButtonFill: {
       flex: 1,
+      minHeight: primaryTarget,
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'center',
       gap: 8,
+      paddingHorizontal: 12,
     },
-    shareLinkText: {
-      fontSize: 15,
-      fontFamily: 'Inter_700Bold',
-      color: '#fff',
-    },
+    shareLinkText: { fontSize: 15, fontFamily: 'Inter_700Bold', color: '#fff' },
     stopLiveBtn: {
+      minWidth: minTarget,
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'center',
       gap: 8,
-      height: 44,
+      minHeight: minTarget + 8,
+      paddingHorizontal: 12,
       borderRadius: 12,
       borderWidth: 1,
     },
-    stopLiveText: {
-      fontSize: 14,
-      fontFamily: 'Inter_600SemiBold',
-    },
+    stopLiveText: { fontSize: 14, fontFamily: 'Inter_600SemiBold' },
   });
 }
