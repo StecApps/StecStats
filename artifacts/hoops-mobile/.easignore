@@ -1,0 +1,21 @@
+# Build from app.json rather than uploading stale generated native projects.
+node_modules/
+.expo/
+dist/
+web-build/
+expo-env.d.ts
+/ios/
+/android/
+*.orig.*
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+.DS_Store
+*.pem
+.env
+.env*.local
+*.tsbuildinfo
+.vercel/
+# Do NOT ignore nested ios/ directories: modules/hoops-camera/ios is source.

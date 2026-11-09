@@ -7,7 +7,7 @@ store submission, or OTA update is part of it.
 
 1. Use the existing release/CI process with the **production** build profile.
    Increase the store build number/version code as required by the stores,
-   but preserve runtime `1.0.0-daily-20260960` and production update channel.
+   with isolated runtime `1.0.0-daily-20260961` and the production update channel.
 2. Regenerate/synchronize native projects from app.json so the local HoopsCamera
    module, expo-file-system, expo-updates and withRecordingSafety plugin are
    included. Do not reuse a previous archive: native storage APIs and disabled

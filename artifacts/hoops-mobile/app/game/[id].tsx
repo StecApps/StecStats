@@ -34,6 +34,7 @@ import { tekoStyle } from '@/lib/tekoStyle';
 import { saveReviewVideo } from '@/lib/saveReviewVideo';
 import { FullFilmActions } from '@/components/FullFilmActions';
 import { YoutubeUpload } from '@/components/YoutubeUpload';
+import { isMissingServerFeature, requireYoutubeBackgroundUploads, YOUTUBE_SERVER_UNAVAILABLE } from '@/lib/serverFeatureCompatibility';
 import { usePendingReel } from '@/lib/usePendingReel';
 import { syncPendingMasterUploadIfAvailable, type PendingUpload } from '@/lib/pendingMasterUpload';
 import { queueGameYoutubeUpload, getGetGameYoutubeUploadsQueryKey } from '@workspace/api-client-react';
@@ -2251,13 +2252,17 @@ function HighlightSection({ gameId, colors }: { gameId: number; colors: any }) {
     if (!uploadTitle.trim() || uploading) return;
     setUploading(true);
     try {
+      await requireYoutubeBackgroundUploads(gameId);
       const data = await queueGameYoutubeUpload(gameId, 'highlight', { title: uploadTitle.trim(), privacyStatus: uploadPrivacy });
       await youtubeQueryClient.invalidateQueries({ queryKey: getGetGameYoutubeUploadsQueryKey(gameId) });
       setYoutubeUrl(data.youtubeUrl ?? null);
       setUploadModalVisible(false);
       Alert.alert('YouTube upload queued', 'Upload continues on our server. Progress and the final link appear on this game.');
     } catch (error: any) {
-      if (error?.data?.error === 'YOUTUBE_NOT_CONNECTED') {
+      if (isMissingServerFeature(error)) {
+        setUploadModalVisible(false);
+        Alert.alert('YouTube upload unavailable', YOUTUBE_SERVER_UNAVAILABLE);
+      } else if (error?.data?.error === 'YOUTUBE_NOT_CONNECTED') {
         Alert.alert('Connect YouTube', error.data.message, [
           { text: 'Cancel', style: 'cancel' },
           { text: 'Profile', onPress: () => router.push('/(tabs)/profile') },
