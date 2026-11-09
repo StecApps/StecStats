@@ -27,6 +27,50 @@ tags:
   - name: live
     description: Live video and recording imports.
 paths:
+  /games/{gameId}/youtube-uploads:
+    get:
+      operationId: getGameYoutubeUploads
+      tags: [youtube]
+      summary: Read persistent upload progress and links for this game
+      parameters:
+        - in: path
+          name: gameId
+          required: true
+          schema: { type: integer }
+      responses:
+        "200":
+          description: Upload jobs owned by the signed-in game's owner
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/YoutubeUploadJob" }
+  /games/{gameId}/{mediaKind}/upload-youtube:
+    post:
+      operationId: queueGameYoutubeUpload
+      tags: [youtube]
+      summary: Queue a resumable background YouTube upload
+      parameters:
+        - in: path
+          name: gameId
+          required: true
+          schema: { type: integer }
+        - in: path
+          name: mediaKind
+          required: true
+          schema: { type: string, enum: [highlight, lowlight, film] }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/YoutubeUploadRequest"
+      responses:
+        "202":
+          description: Persistent upload job; poll the game's upload list
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/YoutubeUploadJob" }
   /users/me:
     get:
       operationId: getMe
@@ -965,6 +1009,21 @@ paths:
 
 components:
   schemas:
+    YoutubeUploadRequest:
+      type: object
+      required: [title]
+      properties:
+        title: { type: string, minLength: 1, maxLength: 100 }
+        privacyStatus: { type: string, enum: [public, unlisted, private], default: unlisted }
+    YoutubeUploadJob:
+      type: object
+      required: [kind, status, progress, youtubeUrl, error]
+      properties:
+        kind: { type: string, enum: [highlight, lowlight, film] }
+        status: { type: string, enum: [queued, uploading, complete, failed] }
+        progress: { type: integer, minimum: 0, maximum: 100 }
+        youtubeUrl: { type: string, nullable: true }
+        error: { type: string, nullable: true }
     LiveRecordingAttachBody:
       type: object
       required: [gameId]

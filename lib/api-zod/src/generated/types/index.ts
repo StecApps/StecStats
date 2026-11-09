@@ -73,3 +73,8 @@ export * from './uploadUrlRequest';
 export * from './uploadUrlResponse';
 export * from './userProfile';
 export * from './userProfileUpdate';
+export * from './youtubeUploadJob';
+export * from './youtubeUploadJobKind';
+export * from './youtubeUploadJobStatus';
+export * from './youtubeUploadRequest';
+export * from './youtubeUploadRequestPrivacyStatus';

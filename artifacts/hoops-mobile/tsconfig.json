@@ -4,6 +4,9 @@
     "baseUrl": ".",
     "strict": true,
     "paths": {
+      "@workspace/plan-copy": [
+        "./packages/plan-copy/src"
+      ],
       "@/*": [
         "./*"
       ],

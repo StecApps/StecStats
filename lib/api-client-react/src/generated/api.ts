@@ -56,7 +56,9 @@ import type {
   UploadUrlRequest,
   UploadUrlResponse,
   UserProfile,
-  UserProfileUpdate
+  UserProfileUpdate,
+  YoutubeUploadJob,
+  YoutubeUploadRequest
 } from './api.schemas';
 
 import { customFetch } from '../custom-fetch';
@@ -85,6 +87,157 @@ const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKe
   }
   return result;
 };
+
+export const getGetGameYoutubeUploadsUrl = (gameId: number,) => {
+
+
+
+
+  return `/api/games/${gameId}/youtube-uploads`
+}
+
+/**
+ * @summary Read persistent upload progress and links for this game
+ */
+export const getGameYoutubeUploads = async (gameId: number, options?: RequestInit): Promise<YoutubeUploadJob[]> => {
+
+  return customFetch<YoutubeUploadJob[]>(getGetGameYoutubeUploadsUrl(gameId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetGameYoutubeUploadsQueryKey = (gameId: number,) => {
+    return [
+    `/api/games/${gameId}/youtube-uploads`
+    ] as const;
+    }
+
+
+export const getGetGameYoutubeUploadsQueryOptions = <TData = Awaited<ReturnType<typeof getGameYoutubeUploads>>, TError = ErrorType<unknown>>(gameId: number, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getGameYoutubeUploads>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetGameYoutubeUploadsQueryKey(gameId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getGameYoutubeUploads>>> = ({ signal }) => getGameYoutubeUploads(gameId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: gameId !== null && gameId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getGameYoutubeUploads>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetGameYoutubeUploadsQueryResult = NonNullable<Awaited<ReturnType<typeof getGameYoutubeUploads>>>
+export type GetGameYoutubeUploadsQueryError = ErrorType<unknown>
+
+
+/**
+ * @summary Read persistent upload progress and links for this game
+ */
+
+export function useGetGameYoutubeUploads<TData = Awaited<ReturnType<typeof getGameYoutubeUploads>>, TError = ErrorType<unknown>>(
+ gameId: number, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getGameYoutubeUploads>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetGameYoutubeUploadsQueryOptions(gameId,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getQueueGameYoutubeUploadUrl = (gameId: number,
+    mediaKind: 'highlight' | 'lowlight' | 'film',) => {
+
+
+
+
+  return `/api/games/${gameId}/${mediaKind}/upload-youtube`
+}
+
+/**
+ * @summary Queue a resumable background YouTube upload
+ */
+export const queueGameYoutubeUpload = async (gameId: number,
+    mediaKind: 'highlight' | 'lowlight' | 'film',
+    youtubeUploadRequest: YoutubeUploadRequest, options?: RequestInit): Promise<YoutubeUploadJob> => {
+
+  return customFetch<YoutubeUploadJob>(getQueueGameYoutubeUploadUrl(gameId,mediaKind),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(youtubeUploadRequest)
+  }
+);}
+
+
+
+
+
+export const getQueueGameYoutubeUploadMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof queueGameYoutubeUpload>>, TError,{gameId: number;mediaKind: 'highlight' | 'lowlight' | 'film';data: BodyType<YoutubeUploadRequest>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof queueGameYoutubeUpload>>, TError,{gameId: number;mediaKind: 'highlight' | 'lowlight' | 'film';data: BodyType<YoutubeUploadRequest>}, TContext> => {
+
+const mutationKey = ['queueGameYoutubeUpload'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof queueGameYoutubeUpload>>, {gameId: number;mediaKind: 'highlight' | 'lowlight' | 'film';data: BodyType<YoutubeUploadRequest>}> = (props) => {
+          const {gameId,mediaKind,data} = props ?? {};
+
+          return  queueGameYoutubeUpload(gameId,mediaKind,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type QueueGameYoutubeUploadMutationResult = NonNullable<Awaited<ReturnType<typeof queueGameYoutubeUpload>>>
+    export type QueueGameYoutubeUploadMutationBody = BodyType<YoutubeUploadRequest>
+    export type QueueGameYoutubeUploadMutationError = ErrorType<unknown>
+
+    /**
+ * @summary Queue a resumable background YouTube upload
+ */
+export const useQueueGameYoutubeUpload = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof queueGameYoutubeUpload>>, TError,{gameId: number;mediaKind: 'highlight' | 'lowlight' | 'film';data: BodyType<YoutubeUploadRequest>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof queueGameYoutubeUpload>>,
+        TError,
+        {gameId: number;mediaKind: 'highlight' | 'lowlight' | 'film';data: BodyType<YoutubeUploadRequest>},
+        TContext
+      > => {
+      return useMutation(getQueueGameYoutubeUploadMutationOptions(options));
+    }
 
 export const getGetMeUrl = () => {
 

@@ -4,8 +4,7 @@ import { randomUUID, createHmac, timingSafeEqual } from "crypto";
 import { db, usersTable, gamesTable, playerGameStatsTable, playersTable } from "@workspace/db";
 import { GetGameParams } from "@workspace/api-zod";
 import { requireAuth } from "../middlewares/requireAuth";
-import { getEntitlementsForUser, getEntitlements, isPro } from "../lib/entitlements";
-import { ObjectStorageService } from "../lib/objectStorage";
+import { getEntitlementsForUser, isPro } from "../lib/entitlements";
 import { logger } from "../lib/logger";
 import {
   isYoutubeConfigured,
@@ -13,13 +12,12 @@ import {
   exchangeCode,
   revokeToken,
   probeToken,
-  uploadToYoutube,
   YouTubeAuthError,
 } from "../lib/youtubeClient";
 import { encryptToken, decryptToken } from "../lib/tokenEncryption";
+import { enqueueYoutubeUpload, listYoutubeJobs, type YoutubeMediaKind } from "../lib/youtubeUploadJobs";
 
 const router: IRouter = Router();
-const objectStorageService = new ObjectStorageService();
 
 // Stateless OAuth state using HMAC-signed tokens.
 // This replaces the old in-memory nonce map so OAuth flows survive server
@@ -207,8 +205,7 @@ router.get("/auth/youtube/status", requireAuth, async (req, res) => {
     plainToken = decryptToken(user.youtubeRefreshToken);
   } catch (err) {
     logger.error({ err, userId: req.appUser!.id }, "Failed to decrypt YouTube refresh token during probe");
-    await db.update(usersTable).set({ youtubeRefreshToken: null }).where(eq(usersTable.id, req.appUser!.id));
-    res.json({ connected: false });
+    res.status(503).json({ error: "YOUTUBE_CONNECTION_UNAVAILABLE", message: "The server could not read your YouTube connection. It has not been removed. Please try again later." });
     return;
   }
 
@@ -231,7 +228,19 @@ router.get("/auth/youtube/status", requireAuth, async (req, res) => {
 
 // POST /api/games/:gameId/highlight/upload-youtube
 // Streams the highlight MP4 from object storage to the coach's YouTube channel.
-router.post("/games/:gameId/highlight/upload-youtube", requireAuth, async (req, res) => {
+router.get("/games/:gameId/youtube-uploads", requireAuth, async (req, res) => {
+  const { gameId } = GetGameParams.parse(req.params);
+  const game = await db.query.gamesTable.findFirst({
+    where: and(eq(gamesTable.id, gameId), eq(gamesTable.ownerId, req.appUser!.id)),
+  });
+  if (!game) { res.status(404).json({ error: "Game not found" }); return; }
+  res.set("Cache-Control", "no-store");
+  res.json(await listYoutubeJobs(gameId, req.appUser!.id));
+});
+
+router.post("/games/:gameId/:mediaKind/upload-youtube", requireAuth, async (req, res) => {
+  const kind = req.params.mediaKind as YoutubeMediaKind;
+  if (!["highlight", "lowlight", "film"].includes(kind)) { res.status(404).json({ error: "Unknown video type" }); return; }
   if (!isYoutubeConfigured()) {
     res.status(503).json({ error: "YouTube OAuth not configured on this server" });
     return;
@@ -253,8 +262,10 @@ router.post("/games/:gameId/highlight/upload-youtube", requireAuth, async (req, 
     return;
   }
 
-  if (game.highlightStatus !== "ready" || !game.highlightObjectPath) {
-    res.status(400).json({ error: "Highlight reel is not ready" });
+  const objectPath = kind === "film" ? game.videoObjectPath : kind === "lowlight" ? game.lowlightObjectPath : game.highlightObjectPath;
+  const ready = kind === "film" || (kind === "lowlight" ? game.lowlightStatus : game.highlightStatus) === "ready";
+  if (!ready || !objectPath) {
+    res.status(400).json({ error: `${kind === "film" ? "Full game recording" : kind === "lowlight" ? "Lowlight reel" : "Highlight reel"} is not ready` });
     return;
   }
 
@@ -274,7 +285,7 @@ router.post("/games/:gameId/highlight/upload-youtube", requireAuth, async (req, 
     title?: string;
     privacyStatus?: string;
   };
-  if (!title || typeof title !== "string" || title.trim().length === 0) {
+  if (!title || typeof title !== "string" || title.trim().length === 0 || title.trim().length > 100) {
     res.status(400).json({ error: "title is required" });
     return;
   }
@@ -283,19 +294,13 @@ router.post("/games/:gameId/highlight/upload-youtube", requireAuth, async (req, 
     return;
   }
 
-  let refreshToken: string;
   try {
-    refreshToken = decryptToken(user.youtubeRefreshToken);
+    decryptToken(user.youtubeRefreshToken);
   } catch (err) {
     logger.error({ err, userId: req.appUser!.id }, "Failed to decrypt YouTube refresh token");
-    // Treat as disconnected — coach will need to reconnect.
-    await db
-      .update(usersTable)
-      .set({ youtubeRefreshToken: null })
-      .where(eq(usersTable.id, req.appUser!.id));
-    res.status(403).json({
-      error: "YOUTUBE_NOT_CONNECTED",
-      message: "YouTube connection is invalid — please reconnect",
+    res.status(503).json({
+      error: "YOUTUBE_CONNECTION_UNAVAILABLE",
+      message: "The server could not read your YouTube connection. It has not been removed. Please try again later.",
     });
     return;
   }
@@ -328,7 +333,7 @@ router.post("/games/:gameId/highlight/upload-youtube", requireAuth, async (req, 
     : "";
 
   const lines: string[] = [];
-  lines.push(`StecStats - Highlight Reel`);
+  lines.push(`StecStats - ${kind === "film" ? "Full Game" : kind === "lowlight" ? "Lowlight Reel" : "Highlight Reel"}`);
   lines.push(`${game.result ?? ""} vs ${game.opponent ?? "Opponent"}  ${game.teamScore ?? ""}–${game.opponentScore ?? ""}  ${dateStr}`.trim());
   lines.push(``);
 
@@ -365,24 +370,11 @@ router.post("/games/:gameId/highlight/upload-youtube", requireAuth, async (req, 
   const description = lines.join("\n");
 
   try {
-    const objectFile = await objectStorageService.getObjectEntityFile(game.highlightObjectPath);
-    const stream = objectFile.createReadStream();
-
-    const youtubeUrl = await uploadToYoutube({
-      refreshToken,
-      title: title.trim(),
-      description,
-      privacyStatus: privacyStatus as "public" | "unlisted" | "private",
-      stream,
+    const job = await enqueueYoutubeUpload({
+      gameId, ownerId: req.appUser!.id, kind, objectPath,
+      title: title.trim(), description, privacyStatus,
     });
-
-    // Persist so the mobile app can re-surface the link after remounting.
-    await db
-      .update(gamesTable)
-      .set({ highlightYoutubeUrl: youtubeUrl })
-      .where(eq(gamesTable.id, gameId));
-
-    res.json({ youtubeUrl });
+    res.status(202).json(job);
   } catch (err) {
     if (err instanceof YouTubeAuthError) {
       logger.warn({ gameId, userId: req.appUser!.id }, "YouTube token expired — clearing stale token");

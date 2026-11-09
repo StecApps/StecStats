@@ -91,8 +91,8 @@ vi.mock("@workspace/db", () => ({
             highlightGeneratorVersion: null,
             highlightMusicTrack: null,
             highlightYoutubeUrl: null,
-            lowlightObjectPath: null,
-            lowlightStatus: null,
+            lowlightObjectPath: scenario.value === "ready" ? "/objects/lowlight.mp4" : null,
+            lowlightStatus: scenario.value === "ready" ? "ready" : null,
             lowlightError: null,
             lowlightStartedAt: null,
             lowlightGeneratorVersion: null,
@@ -263,6 +263,7 @@ vi.mock("child_process", () => ({ execFile: vi.fn(), spawn: vi.fn() }));
 vi.mock("fs", async () => {
   const { Readable } = await import("stream");
   return {
+    existsSync: vi.fn(() => false),
     promises: {
       mkdtemp: vi.fn().mockResolvedValue("/tmp/test-stub"),
       writeFile: vi.fn().mockResolvedValue(undefined),
@@ -321,6 +322,21 @@ beforeEach(() => {
   storageCalls.getSignedURL   = 0;
   storageCalls.createReadStream = 0;
   signedUrlCalls.length = 0;
+});
+
+describe("public lowlight share links", () => {
+  it("returns the lowlight's signed URL without streaming or exposing the master", async () => {
+    const response = await fetch(`${baseUrl}/api/games/public/${SHARE_TOKEN}/lowlight`);
+    expect(response.status).toBe(200);
+    const body = await response.json() as { videoUrl: string };
+    expect(body.videoUrl).toBeTruthy();
+    expect(JSON.stringify(signedUrlCalls)).toContain("/objects/lowlight.mp4");
+    expect(storageCalls.createReadStream).toBe(0);
+  });
+  it("rejects invalid tokens before signing any video", async () => {
+    expect((await fetch(`${baseUrl}/api/games/public/not-a-token/lowlight`)).status).toBe(404);
+    expect(signedUrlCalls).toHaveLength(0);
+  });
 });
 
 // ---------------------------------------------------------------------------

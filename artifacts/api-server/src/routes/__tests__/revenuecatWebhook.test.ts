@@ -176,6 +176,14 @@ async function getBillingStatus(): Promise<{ plan: string; status: string | null
 // ---------------------------------------------------------------------------
 
 describe("RevenueCat webhook → billing status", () => {
+  it("grants Pro billing status for a non-renewing Season Pass purchase", async () => {
+    const res = await postWebhook(makeWebhookBody("NON_RENEWING_PURCHASE", ["pro"]));
+    expect(res.status).toBe(200);
+    expect(testUserState.revenueCatEntitlement).toBe("pro");
+    const billing = await getBillingStatus();
+    expect(billing.plan).toBe("pro");
+    expect(billing.status).toBe("active");
+  });
   // -------------------------------------------------------------------------
   // 1. Baseline: no purchase → plan is "free"
   // -------------------------------------------------------------------------

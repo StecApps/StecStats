@@ -346,6 +346,8 @@ const LOGO_FILE = path.resolve(__dirname, "..", "assets", "watermark.png");
 // -force_key_frames encoding the drift is ≤ 2 s per skipped chunk so
 // lead-in is guaranteed ≥ 18 - 3×2 = 12 s even for a long game.
 const PRE_SECONDS = 18;
+/** Includes the shot/result around the stat tap, without the normal long lead-in. */
+export const FREE_THROW_CLIP_SECONDS = 4;
 const POST_SECONDS = 2;
 
 // Hard cap on a single (merged) segment's length. buildSegments merges
@@ -378,7 +380,7 @@ const MAX_SEGMENT_SEC = 300;
 // v15 = publish a complete four-second VOD HLS derivative before marking each
 //       Highlight or Lowlight ready, eliminating per-playback segment encodes.
 // v16 = retain moments within the native finalization tolerance at video end.
-export const GENERATOR_VERSION = 16;
+export const GENERATOR_VERSION = 17;
 export const HIGHLIGHT_PLAYBACK_VERSION = 1;
 export const REEL_HLS_SEGMENT_DURATION_SEC = 4;
 
@@ -2142,13 +2144,23 @@ export function buildSegments(
     const t = rawTimeSec >= duration
       ? Math.max(0.001, duration - END_EVENT_INSET_MS / 1000)
       : rawTimeSec;
-    const start = Math.max(0, t - PRE_SECONDS);
-    const end = Math.min(duration, t + POST_SECONDS);
+    const freeThrow = e.statField === "ftMade" || e.statField === "ftAttempted";
+    const start = Math.max(0, t - (freeThrow ? FREE_THROW_CLIP_SECONDS - 1 : PRE_SECONDS));
+    const end = Math.min(duration, t + (freeThrow ? 1 : POST_SECONDS));
     if (end - start < 0.5) continue;
     const label = STAT_LABELS[e.statField] ?? e.statField;
     const name = nameById.get(e.playerId) ?? "Player";
     const moment: Moment = { timeSec: t, caption: `${name} \u2014 ${label}` };
     const last = segments[segments.length - 1];
+    const lastIsFreeThrow = last?.moments.every(m => /FT Made|FT Miss|Free Throw/i.test(m.caption));
+    // Keep FT windows separate from normal plays; for overlapping consecutive
+    // attempts retain only the new footage, then concatenate without pauses.
+    if (freeThrow || lastIsFreeThrow) {
+      const nextStart = freeThrow && last && start < last.end ? last.end : start;
+      if (end - nextStart >= 0.5) segments.push({ start: nextStart, end, moments: [moment] });
+      else if (last) last.moments.push(moment);
+      continue;
+    }
     if (last && start <= last.end) {
       const mergedLen = Math.max(last.end, end) - last.start;
       if (mergedLen <= MAX_SEGMENT_SEC) {

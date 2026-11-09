@@ -1,6 +1,6 @@
 - [Clerk mobile JWT 401 — publishableKeyFromHost](clerk-mobile-jwt-401.md) — dynamic key resolution returns undefined for plain hostnames; use clerkMiddleware() with no args instead.
 - [iOS-safe reel timestamps](ts-segment-timestamps.md) — reset TS inputs and re-encode one continuous final timeline; stream-copy can seek yet stall at clip boundaries.
-- [Orval params naming collision](orval-params-collision.md) — mixing a path param + query param in one operation can cause a TS2308 name collision between generators.
+- [Orval generated-name collisions](orval-params-collision.md) — path/query combinations and inline bodies can collide across generators; use distinct named schemas.
 - [Frontend API routing convention](api-routing-convention.md) — hoops-stats/monorepo apps call `/api/...` as root-relative paths directly, not prefixed by artifact BASE_URL.
 - [Testing camera/media features](testing-camera-media.md) — test sandbox has no camera; design a graceful getUserMedia error path and verify via DB/API, not camera E2E.
 - [Live streaming via custom WebRTC signaling](live-streaming-webrtc.md) — in-memory `ws` signaling relay on api-server, now with Metered.ca TURN relay and DB-backed session metadata.
@@ -120,4 +120,5 @@
 - [Failed publish can still apply schema](failed-publish-schema.md) — a VM readiness failure can leave new production tables in place while the previous app version serves traffic.
 - [Homepage marketing direction](homepage-marketing-direction.md) — approved visual-first scoring demo with own game footage; keep illustrative scores clearly labeled.
 - [Free signup and trial strategy](free-and-trial-strategy.md) — preserve card-free Free signup; offer a separate, optional card-backed Pro trial.
+- [Parent positioning and Season Pass](parent-season-pass.md) — parent-first copy; Apple non-renewing purchases need explicit timed access, not a lifetime entitlement mapping.
 - [Browser recording fail-safe policy](browser-recording-failsafe.md) — liveness timeouts warn without stopping or discarding capture; warning-only changes are not root-cause fixes.

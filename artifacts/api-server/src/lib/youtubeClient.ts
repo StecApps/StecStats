@@ -90,10 +90,11 @@ function getGoogleErrorDetails(err: unknown) {
   };
 }
 
-function isGoogleAuthFailure(status: number | undefined, reason: string, message: string): boolean {
+export function isGoogleAuthFailure(status: number | undefined, reason: string, message: string): boolean {
+  if (/invalid_grant|invalid_token|token has been expired or revoked/i.test(`${reason} ${message}`)) return true;
   if (status === 401) return true;
   if (status !== 403) return false;
-  return /(authError|invalidCredentials|insufficientPermissions|unauthorized)/i.test(`${reason} ${message}`);
+  return /(authError|invalidCredentials|unauthorized)/i.test(`${reason} ${message}`);
 }
 
 function mapYouTubeError(err: unknown): never {
@@ -315,8 +316,8 @@ export async function uploadToYoutube({
       },
     );
   } catch (err: unknown) {
-    const status = (err as { status?: number; code?: number })?.status ?? (err as { status?: number; code?: number })?.code;
-    if (status === 401 || status === 403) {
+    const { status, reason, message } = getGoogleErrorDetails(err);
+    if (isGoogleAuthFailure(status, reason, message)) {
       throw new YouTubeAuthError("YouTube token expired or revoked — please reconnect");
     }
     throw err;
@@ -326,4 +327,26 @@ export async function uploadToYoutube({
   if (!videoId) throw new Error("YouTube did not return a video ID");
 
   return `https://youtu.be/${videoId}`;
+}
+
+/** A resumable session is a credential. Never return or log its URL. */
+export function createYoutubeRequest(refreshToken: string) {
+  const client = makeOAuth2Client();
+  client.setCredentials({ refresh_token: refreshToken });
+  return async (url: string, init: RequestInit): Promise<Response> => {
+    let accessToken: string | null | undefined;
+    try {
+      accessToken = (await client.getAccessToken()).token;
+    } catch (err) {
+      const { status, reason, message } = getGoogleErrorDetails(err);
+      if (isGoogleAuthFailure(status, reason, message)) throw new YouTubeAuthError("Your YouTube connection expired. Reconnect YouTube in Profile.");
+      throw err;
+    }
+    if (!accessToken) throw new YouTubeAuthError("Reconnect your YouTube account.");
+    return fetch(url, {
+      ...init,
+      headers: { ...init.headers, Authorization: `Bearer ${accessToken}` },
+      signal: init.signal ?? AbortSignal.timeout(60_000),
+    });
+  };
 }

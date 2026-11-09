@@ -1,6 +1,6 @@
 ---
 name: Orval params naming collision
-description: TS2308 collision when an OpenAPI operation mixes path params and query params under Orval's zod + TS client generators.
+description: TS2308 name collisions across Orval's Zod and TypeScript generators for parameters and inline request bodies.
 ---
 
 When an operation has both a path param and a query param, Orval's zod
@@ -17,3 +17,9 @@ surfaces when an operation mixes path + query params together.
 same OpenAPI operation. Prefer filtering client-side after fetching the
 path-scoped resource, or split into distinct endpoints/path segments
 instead of a query string, to sidestep the collision entirely.
+
+Use explicitly named reusable component schemas for request bodies rather than inline body schemas.
+
+**Why:** An inline request body can make both generators export the same operation-derived `Body` identifier through the shared Zod barrel, causing another TS2308 collision. A named component schema keeps its type name distinct from the operation's validator.
+
+**How to apply:** Reference the body component from the endpoint and rerun codegen; never repair the generated barrel or generated types by hand.

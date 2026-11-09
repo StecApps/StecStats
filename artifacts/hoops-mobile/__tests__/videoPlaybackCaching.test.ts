@@ -78,13 +78,13 @@ describe('saved-video playback caching', () => {
 
   test('shares highlight clips without requiring YouTube', () => {
     expect(gameScreen).toContain('async function handleShareClip()');
-    expect(gameScreen).toContain('`${WEB_BASE}/highlight/${shareToken}`');
+    expect(gameScreen).toContain("await sharePublicReel(gameId, 'highlight', getToken)");
     expect(gameScreen).toContain("sharingClip ? 'Preparing…' : 'Share Clip'");
   });
 
   test('shares the complete lowlight reel through a public link', () => {
     expect(gameScreen).toContain('async function handleShareLowlight()');
-    expect(gameScreen).toContain('`${WEB_BASE}/lowlight/${shareToken}`');
+    expect(gameScreen).toContain("await sharePublicReel(gameId, 'lowlight', getToken)");
     expect(gameScreen).toContain("sharingLowlight ? 'Preparing…' : 'Share Link'");
   });
 

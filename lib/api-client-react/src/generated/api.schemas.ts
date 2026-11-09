@@ -5,6 +5,55 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
+export type YoutubeUploadRequestPrivacyStatus = typeof YoutubeUploadRequestPrivacyStatus[keyof typeof YoutubeUploadRequestPrivacyStatus];
+
+
+export const YoutubeUploadRequestPrivacyStatus = {
+  public: 'public',
+  unlisted: 'unlisted',
+  private: 'private',
+} as const;
+
+export interface YoutubeUploadRequest {
+  /**
+     * @minLength 1
+     * @maxLength 100
+     */
+  title: string;
+  privacyStatus?: YoutubeUploadRequestPrivacyStatus;
+}
+
+export type YoutubeUploadJobKind = typeof YoutubeUploadJobKind[keyof typeof YoutubeUploadJobKind];
+
+
+export const YoutubeUploadJobKind = {
+  highlight: 'highlight',
+  lowlight: 'lowlight',
+  film: 'film',
+} as const;
+
+export type YoutubeUploadJobStatus = typeof YoutubeUploadJobStatus[keyof typeof YoutubeUploadJobStatus];
+
+
+export const YoutubeUploadJobStatus = {
+  queued: 'queued',
+  uploading: 'uploading',
+  complete: 'complete',
+  failed: 'failed',
+} as const;
+
+export interface YoutubeUploadJob {
+  kind: YoutubeUploadJobKind;
+  status: YoutubeUploadJobStatus;
+  /**
+     * @minimum 0
+     * @maximum 100
+     */
+  progress: number;
+  youtubeUrl: string | null;
+  error: string | null;
+}
+
 export interface LiveRecordingAttachBody {
   /** @minimum 1 */
   gameId: number;

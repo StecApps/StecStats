@@ -10,7 +10,7 @@ import { FAILED_CHECKOUT_KEY, decodeCheckoutIntent } from "@/pages/pricing";
 import type { CheckoutIntent } from "@/pages/pricing";
 import { trackEvent } from "@/lib/analytics";
 
-import { FREE_FEATURES, PRO_FEATURES, PREMIUM_FEATURES } from "@workspace/plan-copy";
+import { FREE_FEATURES, PRO_FEATURES, PREMIUM_FEATURES, getPaywallCopy } from "@workspace/plan-copy";
 
 function formatDate(value: string | null | undefined): string | null {
   if (!value) return null;
@@ -59,6 +59,7 @@ export default function Billing() {
   // Parse search params before the query hook so they're available in the
   // refetchInterval closure on the very first render.
   const params = new URLSearchParams(search);
+  const copy = getPaywallCopy(params.get("context"));
   const checkoutResult = params.get("checkout");
   const isCheckoutSuccess = checkoutResult === "success";
 
@@ -351,7 +352,7 @@ export default function Billing() {
   return (
     <div className="flex flex-col space-y-6 max-w-4xl mx-auto w-full pb-20 md:pb-0">
       <div>
-        <h1 className="text-4xl font-display font-bold uppercase tracking-tight text-secondary">Billing</h1>
+        <h1 className="text-4xl font-display font-bold uppercase tracking-tight text-secondary">{params.has("context") ? copy.headline : "Billing"}</h1>
         <p className="text-muted-foreground">Manage your plan and subscription.</p>
       </div>
 
@@ -556,12 +557,14 @@ export default function Billing() {
             </CardHeader>
             <CardContent className="space-y-4">
               <ul className="space-y-2">
-                {PRO_FEATURES.map((f) => (
+                {PRO_FEATURES.map((feature, index) => {
+                  const f = index === 0 ? copy.firstFeature : feature;
+                  return (
                   <li key={f} className="flex items-center gap-2 text-sm">
                     <Check className="w-4 h-4 text-primary shrink-0" />
                     {f}
                   </li>
-                ))}
+                ); })}
               </ul>
               {!isPro && (
                 <div className="flex flex-col sm:flex-row gap-2 pt-2">

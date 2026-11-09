@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useLocation } from "wouter";
+import { useLocation, useSearch } from "wouter";
 import { useUser } from "@clerk/react";
 import { useCreateCheckoutSession } from "@workspace/api-client-react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -39,9 +39,10 @@ export function decodeCheckoutIntent(raw: string | null): CheckoutIntent | null 
   return null;
 }
 
-import { FREE_FEATURES, PRO_FEATURES } from "@workspace/plan-copy";
+import { FREE_FEATURES, PRO_FEATURES, getPaywallCopy } from "@workspace/plan-copy";
 
 export default function Pricing() {
+  const copy = getPaywallCopy(new URLSearchParams(useSearch()).get("context"));
   const [, setLocation] = useLocation();
   const { toast } = useToast();
   const { isSignedIn, isLoaded } = useUser();
@@ -91,10 +92,10 @@ export default function Pricing() {
         <div className="text-center max-w-xl space-y-3">
           <p className="text-xs font-bold uppercase tracking-[0.3em] text-primary">Simple, honest pricing</p>
           <h1 className="text-4xl md:text-5xl font-display font-bold uppercase tracking-tight text-secondary">
-            Pick your plan
+            {copy.headline}
           </h1>
           <p className="text-muted-foreground">
-            Start free. Upgrade to Pro whenever you want the full career picture, live streaming, and highlight reels.
+            Start free. Follow your player's progress, share highlight reels with family, and stream games for relatives who can't be there.
           </p>
         </div>
 
@@ -151,12 +152,14 @@ export default function Pricing() {
             </CardHeader>
             <CardContent className="space-y-4">
               <ul className="space-y-2">
-                {PRO_FEATURES.map((f) => (
+                {PRO_FEATURES.map((feature, index) => {
+                  const f = index === 0 ? copy.firstFeature : feature;
+                  return (
                   <li key={f} className="flex items-center gap-2 text-sm">
                     <Check className="w-4 h-4 text-primary shrink-0" />
                     {f}
                   </li>
-                ))}
+                ); })}
               </ul>
               <Button
                 className="w-full font-display uppercase tracking-wide"

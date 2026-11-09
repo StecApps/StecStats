@@ -52,6 +52,9 @@ import { createRecordingSessionId, saveChunk, getOrderedChunks, deleteSession } 
 import { getSportProfile, SPORT_EMOJI } from "@/lib/sport-profiles";
 import MusicTrackSelector, { MUSIC_TRACKS, stopPreview as stopMusicPreview } from "@/components/MusicTrackSelector";
 import { trackEvent } from "@/lib/analytics";
+import { YoutubeUploads } from "@/components/YoutubeUploads";
+import { shareReelLink } from "@/lib/reelSharing";
+import { queueGameYoutubeUpload, getGetGameYoutubeUploadsQueryKey } from "@workspace/api-client-react";
 
 type StatCounters = {
   playerId: number;
@@ -442,6 +445,7 @@ export default function RecordGame() {
   };
 
   const handleDownloadHighlight = () => {
+    if (billingStatus?.plan === "free") { navigate("/pricing?context=highlight"); return; }
     if (!highlight?.highlightObjectPath) return;
     const cached = highlightBlobCacheRef.current;
     const a = document.createElement("a");
@@ -464,39 +468,39 @@ export default function RecordGame() {
     if (cached) setTimeout(() => URL.revokeObjectURL(a.href), 10000);
   };
 
+  const [preparedShare, setPreparedShare] = useState<{ gameId: number; token: string } | null>(null);
+  const prepareReelShare = async () => {
+    if (!gameId) return;
+    const response = await fetch(`/api/games/${gameId}/share-token`, { method: "POST" });
+    if (!response.ok) throw new Error("Could not prepare share link");
+    const { shareToken } = await response.json();
+    setPreparedShare({ gameId, token: shareToken });
+  };
+  useEffect(() => {
+    if (gameId && (highlight?.status === "ready" || lowlight?.status === "ready")) {
+      void prepareReelShare().catch(() => {});
+    }
+  }, [gameId, highlight?.status, lowlight?.status]);
+
   const handleShareHighlight = async () => {
+    if (billingStatus?.plan === "free") { navigate("/pricing?context=highlight"); return; }
     if (!highlight?.highlightObjectPath || !gameId) return;
     setIsPreparingShare(true);
     try {
-      // Generate (or return the existing) share token for this game so we can
-      // produce a public /highlight/:shareToken URL — no blob download needed.
-      const tokenRes = await fetch(`/api/games/${gameId}/share-token`, { method: "POST" });
-      if (!tokenRes.ok) throw new Error("Failed to create share token");
-      const { shareToken } = await tokenRes.json() as { shareToken: string };
-      const url = `${window.location.origin}/highlight/${shareToken}`;
-      const title = `Game Highlights${opponent ? ` — vs ${opponent}` : ""}`;
-      if (typeof navigator.share === "function") {
-        try {
-          await navigator.share({ title, url });
-          trackEvent("highlight_shared", {
-            asset_type: "highlight",
-            share_channel: "native",
-            music_selected: Boolean(highlightLastUsedTrack),
-          });
-          return;
-        } catch (err) {
-          // AbortError = user dismissed the share sheet — don't fall through
-          if (err instanceof Error && err.name === "AbortError") return;
-          // Other share errors: fall through to clipboard
-        }
+      if (preparedShare?.gameId !== gameId) {
+        await prepareReelShare();
+        toast({ title: "Share link ready. Tap Share again." }); return;
       }
-      await navigator.clipboard.writeText(url);
+      const url = `${window.location.origin}/highlight/${preparedShare.token}`;
+      const title = `Game Highlights${opponent ? ` — vs ${opponent}` : ""}`;
+      const outcome = await shareReelLink(url, title);
+      if (outcome === "cancelled") return;
       trackEvent("highlight_shared", {
         asset_type: "highlight",
-        share_channel: "clipboard",
+        share_channel: outcome === "copied" ? "clipboard" : "native",
         music_selected: Boolean(highlightLastUsedTrack),
       });
-      toast({ title: "Link copied", description: "Anyone with the link can watch the highlight reel." });
+      if (outcome === "copied") toast({ title: "Link copied", description: "Anyone with the link can watch the highlight reel." });
     } catch (err) {
       if (err instanceof Error && err.name === "AbortError") return;
       toast({ title: "Couldn't create share link", variant: "destructive" });
@@ -582,28 +586,18 @@ export default function RecordGame() {
   };
 
   const handleShareLowlight = async () => {
-    if (!lowlight?.lowlightObjectPath) return;
-    const nav = navigator as Navigator & { canShare?: (data?: ShareData) => boolean };
+    if (!lowlight?.lowlightObjectPath || !gameId) return;
     try {
-      let blob = lowlightBlobCacheRef.current?.path === lowlight.lowlightObjectPath
-        ? lowlightBlobCacheRef.current.blob
-        : null;
-      if (!blob) {
-        setIsPreparingLowlightShare(true);
-        const res = await fetch(videoObjectSrc(lowlight.lowlightObjectPath));
-        blob = await res.blob();
-        setIsPreparingLowlightShare(false);
+      if (preparedShare?.gameId !== gameId) {
+        await prepareReelShare();
+        toast({ title: "Share link ready. Tap Share again." }); return;
       }
-      const file = new File([blob], lowlightFileName(), { type: "video/mp4" });
-      if (nav.canShare && nav.canShare({ files: [file] })) {
-        await nav.share({ files: [file], title: "Game Lowlights" });
-      } else {
-        handleDownloadLowlight();
-      }
+      const outcome = await shareReelLink(`${window.location.origin}/lowlight/${preparedShare.token}`, `Game Lowlights${opponent ? ` — vs ${opponent}` : ""}`);
+      if (outcome === "copied") toast({ title: "Link copied", description: "Anyone with the link can watch the lowlight reel." });
     } catch (err) {
       setIsPreparingLowlightShare(false);
       if (err instanceof Error && err.name === "AbortError") return;
-      handleDownloadLowlight();
+      toast({ title: "Couldn't share lowlights. Please try again.", variant: "destructive" });
     }
   };
 
@@ -826,29 +820,12 @@ export default function RecordGame() {
     if (!gameId || !youtubeTitle.trim()) return;
     setIsUploadingToYoutube(true);
     try {
-      const res = await fetch(`/api/games/${gameId}/highlight/upload-youtube`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title: youtubeTitle.trim(), privacyStatus: youtubePrivacy }),
-      });
-      const data = await res.json() as { youtubeUrl?: string; error?: string; message?: string };
-      if (!res.ok) {
-        if (data.error === "YOUTUBE_NOT_CONNECTED") {
-          setIsYoutubeConnected(false);
-          setIsYoutubeDialogOpen(false);
-          toast({
-            title: "YouTube connection expired",
-            description: "Your YouTube connection expired — reconnecting now…",
-            variant: "destructive",
-          });
-          window.location.href = `/api/auth/youtube/connect?returnTo=${encodeURIComponent(`/record/${gameId}`)}`;
-          return;
-        }
-        throw new Error(data.error ?? "Upload failed");
-      }
-      const url = data.youtubeUrl ?? null;
+      const data = await queueGameYoutubeUpload(gameId, "highlight", { title: youtubeTitle.trim(), privacyStatus: youtubePrivacy });
+      await queryClient.invalidateQueries({ queryKey: getGetGameYoutubeUploadsQueryKey(gameId) });
+      const url = data.youtubeUrl;
       setYoutubeVideoUrl(url);
       setIsYoutubeDialogOpen(false);
+      toast({ title: "YouTube upload queued", description: "You can leave this screen. Progress and the final link appear under YouTube uploads." });
       if (url) {
         toast({
           title: "Uploaded to YouTube!",
@@ -3735,6 +3712,9 @@ export default function RecordGame() {
 
   return (
     <div className="record-setup-page flex flex-col space-y-6 pb-40 md:pb-24">
+      {gameId && <YoutubeUploads gameId={gameId} available={{
+        highlight: highlight?.status === "ready", lowlight: lowlight?.status === "ready", film: !!existingVideoObjectPath,
+      }} />}
       {sidelineMode && isRecording && (
         <SidelineMode
           players={(players ?? []).filter(p => selectedPlayerIds.includes(p.id))}
@@ -4164,6 +4144,7 @@ export default function RecordGame() {
                           <DialogContent>
                             <DialogHeader>
                               <DialogTitle>Upload to YouTube</DialogTitle>
+                              <p className="text-sm text-muted-foreground">Videos over 15 minutes require a phone-verified YouTube channel (youtube.com/verify). Uploads continue on our server after you leave this screen.</p>
                             </DialogHeader>
                             {youtubeVideoUrl ? (
                               <div className="space-y-3">

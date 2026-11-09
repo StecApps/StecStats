@@ -35,6 +35,7 @@ describe('production RevenueCat configuration', () => {
     expect(REVENUECAT_PACKAGE_IDS).toEqual({
       monthly: '$rc_monthly',
       annual: '$rc_annual',
+      seasonPass: 'season_pass',
     });
     expect(PRO_ENTITLEMENT).toBe('pro');
   });

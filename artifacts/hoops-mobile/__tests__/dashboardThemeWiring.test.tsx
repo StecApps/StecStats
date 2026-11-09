@@ -37,6 +37,7 @@ jest.mock('expo-router', () => ({
 }));
 
 jest.mock('@workspace/api-client-react', () => ({
+  useGetBillingStatus: jest.fn(() => ({ data: { plan: 'pro' } })),
   useGetPlayerSummary: jest.fn(() => ({
     data: {
       games: 10,

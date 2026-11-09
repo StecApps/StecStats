@@ -13,7 +13,7 @@ import {
 import * as WebBrowser from 'expo-web-browser';
 import { useColors } from '@/hooks/useColors';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
+import { useRouter, useLocalSearchParams } from 'expo-router';
 import { useSubscription, PRO_ENTITLEMENT, PREMIUM_ENTITLEMENT } from '@/lib/revenuecat';
 import * as Haptics from 'expo-haptics';
 import { Ionicons } from '@expo/vector-icons';
@@ -21,15 +21,17 @@ import { tekoStyle } from '@/lib/tekoStyle';
 import { Image } from 'expo-image';
 import { useQueryClient } from '@tanstack/react-query';
 import { getGetBillingStatusQueryKey } from '@workspace/api-client-react';
-import { findRevenueCatPackages } from '@/lib/revenuecatConfig';
+import { findRevenueCatPackages, selectRevenueCatPackage, getPurchaseDisclosure, type PurchaseChoice } from '@/lib/revenuecatConfig';
 import { openContactSupport } from '@/lib/supportConfig';
 
-import { FREE_FEATURES, PRO_FEATURES, PREMIUM_FEATURES } from '@workspace/plan-copy';
+import { FREE_FEATURES, PRO_FEATURES, PREMIUM_FEATURES, getPaywallCopy } from '@workspace/plan-copy';
 
 export default function PaywallScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const router = useRouter();
+  const { context } = useLocalSearchParams<{ context?: string }>();
+  const copy = getPaywallCopy(context);
   const queryClient = useQueryClient();
   const {
     offerings,
@@ -47,7 +49,7 @@ export default function PaywallScreen() {
   } =
     useSubscription();
 
-  const [billingPeriod, setBillingPeriod] = useState<'monthly' | 'annual'>('annual');
+  const [billingPeriod, setBillingPeriod] = useState<PurchaseChoice>('annual');
   const [isVerifying, setIsVerifying] = useState(false);
 
   // Keep a ref so the async verification loop can read the latest isPro value.
@@ -56,20 +58,27 @@ export default function PaywallScreen() {
   const currentOffering = offerings?.current;
   const packages = currentOffering?.availablePackages ?? [];
 
-  const { monthly: monthlyPkg, annual: annualPkg } = findRevenueCatPackages(packages);
+  const { monthly: monthlyPkg, annual: annualPkg, seasonPass: seasonPkg } = findRevenueCatPackages(packages);
   const hasAnnual  = !!annualPkg;
+  useEffect(() => {
+    if (billingPeriod === 'seasonPass' && !seasonPkg) setBillingPeriod('annual');
+  }, [billingPeriod, seasonPkg]);
 
   // Pick active package based on toggle; default to annual when available
-  const activePkg = hasAnnual && billingPeriod === 'annual' ? annualPkg : monthlyPkg;
+  const activePkg = selectRevenueCatPackage(packages, billingPeriod);
+  const isSeasonPass = !!seasonPkg && activePkg === seasonPkg;
+  const selectedChoice = isSeasonPass ? 'seasonPass' : activePkg === annualPkg ? 'annual' : 'monthly';
 
   // Derive the price string shown in the card
-  const proPrice = activePkg?.product?.priceString ?? (billingPeriod === 'annual' ? '$59.99' : '$9.99');
+  const proPrice = activePkg?.product?.priceString ?? '';
 
   // Monthly equivalent for annual plan (annualPkg.product.price / 12)
   const annualMonthlyEquiv = (() => {
     const annualPrice = annualPkg?.product?.price;
     if (!annualPrice) return null;
-    return `~$${(annualPrice / 12).toFixed(2)}`;
+    try {
+      return `~${new Intl.NumberFormat(undefined, { style: 'currency', currency: annualPkg!.product.currencyCode }).format(annualPrice / 12)}`;
+    } catch { return null; }
   })();
   const annualSavings = (() => {
     if (!annualPkg || !monthlyPkg) return null;
@@ -137,7 +146,7 @@ export default function PaywallScreen() {
         PRO_ENTITLEMENT in activeEntitlements || PREMIUM_ENTITLEMENT in activeEntitlements;
       if (isNowPro) {
         await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-        Alert.alert('Purchases restored', 'Your Pro subscription has been restored.', [
+        Alert.alert('Purchases restored', 'Your Pro access has been restored.', [
           { text: 'OK', onPress: () => router.back() },
         ]);
       } else {
@@ -163,7 +172,7 @@ export default function PaywallScreen() {
         <View style={styles.verifyingOverlay}>
           <ActivityIndicator size="large" color={colors.primary} />
           <Text style={[styles.verifyingText, { color: colors.foreground }]}>
-            Verifying your subscription…
+            Verifying your purchase…
           </Text>
         </View>
       )}
@@ -184,9 +193,9 @@ export default function PaywallScreen() {
             style={styles.heroLogo}
             contentFit="contain"
           />
-          <Text style={styles.heroTitle}>Pick Your Plan</Text>
+          <Text style={styles.heroTitle}>{copy.headline}</Text>
           <Text style={styles.heroSub}>
-            Start free. Upgrade to Pro whenever you want the full career picture, live streaming, and highlight reels.
+            Start free. Keep your player's career stats, share highlight reels with family, and bring relatives closer with live streams.
           </Text>
         </View>
 
@@ -213,7 +222,7 @@ export default function PaywallScreen() {
         </View>
 
         {/* Billing period toggle — only shown if RevenueCat has annual packages */}
-        {hasAnnual && (
+        {(hasAnnual || seasonPkg) && (
           <View style={[styles.periodToggle, { backgroundColor: colors.muted, borderColor: colors.border }]}>
             <TouchableOpacity
               onPress={() => setBillingPeriod('monthly')}
@@ -238,6 +247,18 @@ export default function PaywallScreen() {
                 </View>
               )}
             </TouchableOpacity>
+            {seasonPkg && (
+              <TouchableOpacity
+                testID="plan-season-pass"
+                accessibilityRole="button"
+                accessibilityState={{ selected: isSeasonPass }}
+                onPress={() => setBillingPeriod('seasonPass')}
+                style={[styles.periodBtn, { flexDirection: 'column' }, isSeasonPass && { backgroundColor: colors.card }]}
+              >
+                <Text style={[styles.periodBtnText, { color: isSeasonPass ? colors.foreground : colors.mutedForeground }]}>Season Pass</Text>
+                <Text style={{ color: colors.mutedForeground, fontSize: 12 }}>{seasonPkg.product.priceString}</Text>
+              </TouchableOpacity>
+            )}
           </View>
         )}
 
@@ -245,7 +266,7 @@ export default function PaywallScreen() {
         <View style={[styles.tierCard, styles.proCard, { backgroundColor: colors.card, borderColor: colors.primary }]}>
           {/* Badge */}
           <View style={[styles.trialBadge, { backgroundColor: colors.primary }]}>
-            <Text style={styles.trialBadgeText}>14-DAY FREE TRIAL</Text>
+            <Text style={styles.trialBadgeText}>{isSeasonPass ? 'SEASON PASS' : '14-DAY FREE TRIAL'}</Text>
           </View>
 
           <View style={styles.tierHeader}>
@@ -256,7 +277,7 @@ export default function PaywallScreen() {
             {configured ? (
               isLoading ? (
                 <ActivityIndicator size="small" color={colors.foreground} />
-              ) : billingPeriod === 'annual' && annualMonthlyEquiv ? (
+              ) : selectedChoice === 'annual' && annualMonthlyEquiv ? (
                 <Text style={[styles.tierPriceSub, { color: colors.mutedForeground, textAlign: 'right' }]}>
                   <Text style={[styles.tierPrice, { color: colors.foreground }]}>{annualMonthlyEquiv}</Text>
                   {' / mo\n'}
@@ -266,23 +287,26 @@ export default function PaywallScreen() {
                 <Text style={[styles.tierPrice, { color: colors.foreground }]}>
                   {proPrice}{' '}
                   <Text style={[styles.tierPriceSub, { color: colors.mutedForeground }]}>
-                    / month
+                    {isSeasonPass ? 'one payment' : '/ month'}
                   </Text>
                 </Text>
               ) : null
             ) : (
               <Text style={[styles.tierPrice, { color: colors.foreground }]}>
-                $9.99 <Text style={[styles.tierPriceSub, { color: colors.mutedForeground }]}>/ month</Text>
+                <Text style={[styles.tierPriceSub, { color: colors.mutedForeground }]}>Store price unavailable</Text>
               </Text>
             )}
           </View>
 
-          {PRO_FEATURES.map((f) => (
+          {PRO_FEATURES.map((feature, index) => {
+            const f = index === 0 ? copy.firstFeature : feature;
+            return (
             <View key={f} style={styles.featureRow}>
               <Ionicons name="checkmark-circle" size={14} color={colors.primary} />
               <Text style={[styles.featureText, { color: colors.foreground }]}>{f}</Text>
             </View>
-          ))}
+          ); })}
+          {isSeasonPass && <Text style={[styles.legal, { color: colors.mutedForeground }]}>one payment for this season, no renewal</Text>}
 
           {configured ? (
             isLoading ? (
@@ -299,7 +323,7 @@ export default function PaywallScreen() {
                 {isPurchasing ? (
                   <ActivityIndicator color="#fff" />
                 ) : (
-                  <Text style={styles.proCtaText}>Start Free Trial</Text>
+                  <Text style={styles.proCtaText}>{isSeasonPass ? 'Get Season Pass' : 'Start Free Trial'}</Text>
                 )}
               </TouchableOpacity>
             ) : (
@@ -379,9 +403,7 @@ export default function PaywallScreen() {
 
         {/* Required Apple subscription disclosure */}
         <Text style={[styles.legal, { color: colors.mutedForeground }]}>
-          Payment charged to your Apple ID at purchase confirmation. Subscription auto-renews
-          unless cancelled at least 24 hours before the end of the current period. Manage or
-          cancel in your Apple ID Account Settings.
+          {getPurchaseDisclosure(selectedChoice, proPrice || 'the store price shown at checkout')}
         </Text>
 
         {/* Privacy Policy + Terms links */}

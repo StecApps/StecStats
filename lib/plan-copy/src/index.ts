@@ -16,14 +16,30 @@ export const FREE_FEATURES: string[] = [
 ];
 
 export const PRO_FEATURES: string[] = [
-  'Unlimited players & seasons',
-  'Full career dashboard',
-  'Shooting gauges & advanced stats',
-  'Live streaming to family & fans',
-  'Saved game video & highlight reels',
-  'YouTube highlight upload with auto box score',
-  'Shareable player profile',
+  "Follow your players across unlimited seasons",
+  "Keep your player's stats in one career dashboard",
+  'Understand progress with shooting gauges & advanced stats',
+  "Live streams for relatives who can't make the game",
+  'Save game video & share highlight reels with family',
+  'Upload highlights to YouTube with a game box score',
+  "Share your player's profile with family and coaches",
 ];
+
+export type PaywallContext = 'highlight' | 'profile' | 'career';
+
+export function getPaywallCopy(context?: string | string[] | null) {
+  const value = Array.isArray(context) ? context[0] : context;
+  switch (value) {
+    case 'highlight':
+      return { headline: 'Share highlight reels with family and coaches', firstFeature: 'Save and share the plays you want to remember' };
+    case 'profile':
+      return { headline: "Share your player's progress with family and coaches", firstFeature: "Give family and coaches one link to your player's stats" };
+    case 'career':
+      return { headline: 'Keep every season in one career record', firstFeature: "Follow your player's progress across teams and seasons" };
+    default:
+      return { headline: "Follow your player's basketball journey", firstFeature: PRO_FEATURES[0] };
+  }
+}
 
 export const PREMIUM_FEATURES: string[] = [
   'Everything in Pro',

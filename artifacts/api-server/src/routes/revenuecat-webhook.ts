@@ -78,6 +78,7 @@ export async function handleRevenueCatWebhook(req: Request, res: Response): Prom
   // Events that grant or renew an entitlement
   const GRANT_EVENTS = new Set([
     "INITIAL_PURCHASE",
+    "NON_RENEWING_PURCHASE",
     "RENEWAL",
     "PRODUCT_CHANGE",
     "UNCANCELLATION",

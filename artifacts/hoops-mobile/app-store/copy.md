@@ -3,42 +3,44 @@
 ## App Name
 StecStats
 
-## Subtitle (30 chars max — 29 chars)
-Basketball Stats for Coaches
+## Subtitle (30 chars max)
+Your Player. Every Season.
 
 ## Description (4000 chars max)
-StecStats is the coaching tool that replaces the clipboard, the spreadsheet, and the dedicated camera — all in one app.
+Follow your player's basketball journey with StecStats. Built for parents tracking their own player, with tools coaches can use too, StecStats brings game stats, season progress, and memorable plays together.
 
 **Live Stat Tracking**
-Track points, rebounds, assists, steals, blocks, fouls, and turnovers in real time during a game. Tap a player, tap a stat — that's it. The scorekeeper is built to keep up with the pace of a real game.
+Track made and missed free throws, two-pointers and three-pointers, plus rebounds, assists, steals, blocks, and turnovers. Points and shooting percentages are calculated from the stats you enter.
 
 **Video Recording + Highlights**
-Record your games directly in the app. StecStats automatically generates highlight and lowlight reels from your recorded footage so you can review key plays without scrubbing through an entire game.
+Record game footage and tag plays while keeping stats. Pro includes saved game video and highlight and lowlight reels generated from recorded, tagged moments. Save or share highlights with family and coaches.
 
 **Career Stats**
-Every game builds a player's career record. See shooting efficiency, totals, and trends across an entire season or roster from a single screen.
+Keep your player's progress together across school, travel, and AAU teams. Pro adds past seasons, a career dashboard, and advanced shooting stats so you can look beyond one game.
 
 **Game Film Review**
-After a game, watch the footage alongside the box score. Drill into individual player performance and share clips with your team.
+Review saved footage alongside game stats. With Pro, share a player's profile by link so family and coaches can follow their progress.
 
-**YouTube Live Streaming**
-Go live to YouTube directly from the app. Parents and fans can watch from anywhere while you coach.
+**Bring Relatives Closer**
+Use Pro live streaming to share games with relatives who cannot make it to the gym. YouTube connection is optional for supported streaming and highlight-upload features.
 
 **Roster Management**
-Build your roster once. Add players, rename them, or adjust your lineup between seasons — your history follows automatically.
+Add your player and organize their teams and games. Coaches can also manage rosters and track player stats.
 
-**Free to start. Pro and Premium for serious coaches.**
-The free tier covers full stat tracking for a single team. Upgrade to Pro for video recording and multiple teams, or Premium for live streaming, advanced film tools, and priority support.
+**Start Free. Grow With Your Player.**
+Free includes one player, current-season stats, and basic box scores. Pro adds unlimited players and seasons, career stats, live streaming, saved video, highlight reels, and a shareable player profile.
+
+Monthly and annual Pro options are available with a 14-day free trial for eligible purchases. Subscriptions renew automatically unless canceled. Where offered, Season Pass is a separate one-time purchase with no renewal; see the app and store purchase sheet for its price and access terms.
 
 ---
 
-Whether you coach youth rec ball or varsity, StecStats keeps the focus on the game — not the paperwork.
+From the first travel-team game to the next school season, keep your player's story in one place. Parents come first, and coaches are welcome.
 
 ## Keywords (100 chars max — comma-separated, no spaces after commas)
-basketball,coach,stats,scorekeeper,game film,highlights,roster,tracking,box score,live stream
+basketball,parents,player,stats,AAU,highlights,career,scorekeeper,box score,live stream
 
 ## What's New (first release)
-StecStats is here. Track stats live, record games, auto-generate highlights, and review film — all from your phone. Built for coaches who want to spend more time coaching and less time managing spreadsheets.
+Follow your player's progress with game stats, season and career views, and Pro video and sharing tools. Built for basketball parents, with coaches welcome too.
 
 ## Support URL
 https://stecstats.com

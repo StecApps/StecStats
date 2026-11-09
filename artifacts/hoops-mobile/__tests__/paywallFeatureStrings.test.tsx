@@ -11,6 +11,7 @@
 
 jest.mock('expo-router', () => ({
   useRouter: jest.fn(() => ({ back: jest.fn() })),
+  useLocalSearchParams: jest.fn(() => ({})),
 }));
 
 jest.mock('expo-web-browser', () => ({
@@ -122,6 +123,50 @@ function treeContainsText(node: any, text: string): boolean {
 }
 
 // ── Tests ─────────────────────────────────────────────────────────────────────
+
+describe('PaywallScreen — parent offers', () => {
+  const subscription = require('@/lib/revenuecat').useSubscription;
+  const params = require('expo-router').useLocalSearchParams;
+  const baseline = subscription();
+  let rendered: renderer.ReactTestRenderer | undefined;
+  afterEach(async () => {
+    if (rendered) await act(async () => rendered!.unmount());
+    rendered = undefined;
+    subscription.mockReturnValue(baseline);
+    params.mockReturnValue({});
+  });
+  test.each([
+    ['highlight', 'Share highlight reels with family and coaches'],
+    ['profile', "Share your player's progress with family and coaches"],
+    ['career', 'Keep every season in one career record'],
+  ])('renders the %s context headline', async (context, headline) => {
+    params.mockReturnValue({ context });
+    await act(async () => { rendered = renderer.create(<PaywallScreen />); });
+    expect(treeContainsText(rendered!.toJSON(), headline)).toBe(true);
+  });
+  const monthly = { identifier: '$rc_monthly', product: { priceString: '€8,99', price: 8.99, currencyCode: 'EUR' } };
+  const annual = { identifier: '$rc_annual', product: { priceString: '€59,99', price: 59.99, currencyCode: 'EUR' } };
+  const pass = { identifier: 'season_pass', product: { priceString: '€28,49', price: 28.49, currencyCode: 'EUR' } };
+  function withPackages(packages: unknown[]) {
+    subscription.mockReturnValue({ ...baseline, configured: true, offeringsIssue: null,
+      offerings: { current: { identifier: 'default', availablePackages: packages } } });
+  }
+  test('does not show a Season Pass when it is not offered', async () => {
+    withPackages([monthly, annual]);
+    await act(async () => { rendered = renderer.create(<PaywallScreen />); });
+    expect(rendered!.root.findAllByProps({ testID: 'plan-season-pass' })).toHaveLength(0);
+    expect(treeContainsText(rendered!.toJSON(), 'Start Free Trial')).toBe(true);
+  });
+  test('shows the store price and replaces subscription disclosures when selected', async () => {
+    withPackages([monthly, annual, pass]);
+    await act(async () => { rendered = renderer.create(<PaywallScreen />); });
+    await act(async () => rendered!.root.findByProps({ testID: 'plan-season-pass' }).props.onPress());
+    expect(treeContainsText(rendered!.toJSON(), '€28,49')).toBe(true);
+    expect(treeContainsText(rendered!.toJSON(), 'Get Season Pass')).toBe(true);
+    expect(JSON.stringify(rendered!.toJSON())).not.toContain('Automatically renews');
+    expect(JSON.stringify(rendered!.toJSON())).not.toContain('14-DAY FREE TRIAL');
+  });
+});
 
 describe('PaywallScreen — plan-copy feature strings', () => {
   let tree: renderer.ReactTestRenderer;

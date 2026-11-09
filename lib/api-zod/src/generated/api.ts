@@ -9,6 +9,59 @@ import * as zod from 'zod';
 
 
 /**
+ * @summary Read persistent upload progress and links for this game
+ */
+export const GetGameYoutubeUploadsParams = zod.object({
+  "gameId": zod.coerce.number()
+})
+
+export const getGameYoutubeUploadsResponseProgressMin = 0;
+export const getGameYoutubeUploadsResponseProgressMax = 100;
+
+
+
+export const GetGameYoutubeUploadsResponseItem = zod.object({
+  "kind": zod.enum(['highlight', 'lowlight', 'film']),
+  "status": zod.enum(['queued', 'uploading', 'complete', 'failed']),
+  "progress": zod.number().min(getGameYoutubeUploadsResponseProgressMin).max(getGameYoutubeUploadsResponseProgressMax),
+  "youtubeUrl": zod.string().nullable(),
+  "error": zod.string().nullable()
+})
+export const GetGameYoutubeUploadsResponse = zod.array(GetGameYoutubeUploadsResponseItem)
+
+
+/**
+ * @summary Queue a resumable background YouTube upload
+ */
+export const QueueGameYoutubeUploadParams = zod.object({
+  "gameId": zod.coerce.number(),
+  "mediaKind": zod.enum(['highlight', 'lowlight', 'film'])
+})
+
+export const queueGameYoutubeUploadBodyTitleMax = 100;
+
+export const queueGameYoutubeUploadBodyPrivacyStatusDefault = `unlisted`;
+
+export const QueueGameYoutubeUploadBody = zod.object({
+  "title": zod.string().min(1).max(queueGameYoutubeUploadBodyTitleMax),
+  "privacyStatus": zod.enum(['public', 'unlisted', 'private']).default(queueGameYoutubeUploadBodyPrivacyStatusDefault)
+})
+
+export const queueGameYoutubeUploadResponseProgressMin = 0;
+export const queueGameYoutubeUploadResponseProgressMax = 100;
+
+
+
+export const QueueGameYoutubeUploadResponse = zod.object({
+  "kind": zod.enum(['highlight', 'lowlight', 'film']),
+  "status": zod.enum(['queued', 'uploading', 'complete', 'failed']),
+  "progress": zod.number().min(queueGameYoutubeUploadResponseProgressMin).max(queueGameYoutubeUploadResponseProgressMax),
+  "youtubeUrl": zod.string().nullable(),
+  "error": zod.string().nullable()
+})
+
+
+/**
  * @summary Get the current user's stored profile (name, etc.)
  */
 export const GetMeResponse = zod.object({

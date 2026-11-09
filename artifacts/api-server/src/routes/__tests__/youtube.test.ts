@@ -152,6 +152,14 @@ vi.mock("../../lib/logger", () => ({
   },
 }));
 
+vi.mock("../../lib/youtubeUploadJobs", () => ({
+  enqueueYoutubeUpload: vi.fn(async (input) => {
+    await mocks.uploadToYoutubeImpl();
+    return { kind: input.kind, status: "queued", progress: 0, youtubeUrl: null, error: null };
+  }),
+  listYoutubeJobs: vi.fn(async () => []),
+}));
+
 // Mock youtubeClient so we control what uploadToYoutube throws/returns.
 // The unit tests below separately verify that googleapis 401/403 → YouTubeAuthError.
 vi.mock("../../lib/youtubeClient", async (importOriginal) => {
@@ -288,8 +296,8 @@ describe("YouTube upload route — token-expiry reconnect flow", () => {
     mocks.probeTokenImpl.mockResolvedValue(undefined);
   });
 
-  async function post(body: object) {
-    return fetch(`${baseUrl}/games/${GAME_ID}/highlight/upload-youtube`, {
+  async function post(body: object, kind = "highlight") {
+    return fetch(`${baseUrl}/games/${GAME_ID}/${kind}/upload-youtube`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
@@ -451,7 +459,7 @@ describe("YouTube upload route — token-expiry reconnect flow", () => {
   // Test 4: successful upload — returns YouTube URL, persists it to the game
   //         row, but never touches the refresh token
   // -------------------------------------------------------------------------
-  it("returns a YouTube URL on success, persists it to the game row, and never touches the refresh token", async () => {
+  it("returns a queued job without waiting for media or touching the refresh token", async () => {
     mocks.findFirstGame.mockResolvedValue(makeMockGame());
     mocks.findFirstUser.mockResolvedValue({
       id: 42,
@@ -461,20 +469,36 @@ describe("YouTube upload route — token-expiry reconnect flow", () => {
 
     const res = await post({ title: "Test Upload", privacyStatus: "unlisted" });
 
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(202);
     const body = (await res.json()) as Record<string, unknown>;
-    expect(body.youtubeUrl).toBe("https://youtu.be/abc123Video");
+    expect(body).toMatchObject({ kind: "highlight", status: "queued", progress: 0, youtubeUrl: null });
 
-    // The route must persist the YouTube URL to the game row so the mobile
-    // app can re-surface the link after remounting.
-    expect(mocks.dbUpdate).toHaveBeenCalledTimes(1);
-    expect(mocks.dbUpdateSet).toHaveBeenCalledWith({
-      highlightYoutubeUrl: "https://youtu.be/abc123Video",
-    });
+    // Only the worker publishes the final link; the request just queues work.
+    expect(mocks.dbUpdate).not.toHaveBeenCalled();
 
     // The refresh token must NOT be cleared on a successful upload — only
     // auth failures should clear it.
     const setArg = mocks.dbUpdateSet.mock.calls[0]?.[0] as Record<string, unknown>;
-    expect(setArg).not.toHaveProperty("youtubeRefreshToken");
+    expect(setArg).toBeUndefined();
+  });
+  it.each(["lowlight", "film"])("queues the %s source through the same background endpoint", async kind => {
+    mocks.findFirstGame.mockResolvedValue(makeMockGame({ lowlightStatus: "ready", lowlightObjectPath: "/low.mp4", videoObjectPath: "/film.webm" }));
+    mocks.findFirstUser.mockResolvedValue({ youtubeRefreshToken: encryptedToken });
+    mocks.uploadToYoutubeImpl.mockResolvedValue("unused");
+    const response = await post({ title: "Game upload" }, kind);
+    expect(response.status).toBe(202);
+    await expect(response.json()).resolves.toMatchObject({ kind, status: "queued", progress: 0 });
+    expect(mocks.dbUpdate).not.toHaveBeenCalled();
+  });
+  it("does not expose another owner's upload status", async () => {
+    mocks.findFirstGame.mockResolvedValue(null);
+    expect((await fetch(`${baseUrl}/games/${GAME_ID}/youtube-uploads`)).status).toBe(404);
+  });
+  it.each(["upload", "status"])("does not erase a connection for a server-side decryption problem (%s)", async operation => {
+    mocks.findFirstGame.mockResolvedValue(makeMockGame());
+    mocks.findFirstUser.mockResolvedValue({ youtubeRefreshToken: encryptedToken.slice(0, -3) });
+    const response = operation === "status" ? await getStatus() : await post({ title: "Game" });
+    expect(response.status).toBe(503);
+    expect(mocks.dbUpdate).not.toHaveBeenCalled();
   });
 });

@@ -5,6 +5,7 @@ export const PREMIUM_ENTITLEMENT = 'premium';
 export const REVENUECAT_PACKAGE_IDS = {
   monthly: '$rc_monthly',
   annual: '$rc_annual',
+  seasonPass: 'season_pass',
 } as const;
 
 export const IOS_PRODUCT_IDS = {
@@ -37,6 +38,7 @@ export interface RevenueCatOfferingIssue {
 export function findRevenueCatPackages<T extends PackageLike>(packages: T[]): {
   monthly: T | null;
   annual: T | null;
+  seasonPass: T | null;
 } {
   const monthly =
     packages.find((pkg) => pkg.identifier === REVENUECAT_PACKAGE_IDS.monthly) ??
@@ -47,7 +49,22 @@ export function findRevenueCatPackages<T extends PackageLike>(packages: T[]): {
     packages.find((pkg) => pkg.packageType === 'ANNUAL') ??
     null;
 
-  return { monthly, annual };
+  const seasonPass = packages.find(pkg => pkg.identifier === REVENUECAT_PACKAGE_IDS.seasonPass) ?? null;
+  return { monthly, annual, seasonPass };
+}
+
+export type PurchaseChoice = 'monthly' | 'annual' | 'seasonPass';
+
+export function selectRevenueCatPackage<T extends PackageLike>(packages: T[], choice: PurchaseChoice): T | null {
+  const options = findRevenueCatPackages(packages);
+  if (choice === 'seasonPass') return options.seasonPass ?? options.annual ?? options.monthly;
+  return choice === 'annual' ? options.annual ?? options.monthly : options.monthly;
+}
+
+export function getPurchaseDisclosure(choice: PurchaseChoice, price: string) {
+  return choice === 'seasonPass'
+    ? `${price} — one payment for this season, no renewal. Charged when you confirm your purchase.`
+    : `14-day free trial, then ${price} per ${choice === 'annual' ? 'year' : 'month'}. Automatically renews unless canceled at least 24 hours before the end of the current period. Payment will be charged to your store account. Manage or cancel in your account settings.`;
 }
 
 export function getRevenueCatOfferingIssue({

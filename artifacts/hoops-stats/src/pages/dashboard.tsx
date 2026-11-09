@@ -365,6 +365,7 @@ function PlayerDashboard({ playerId, player, isPro, isPremium }: { playerId: num
               <span className="w-2 h-2 rounded-full bg-primary animate-pulse" />
               {summary.seasonScope === "career" ? "Career Summary Dashboard" : "Current Season Summary"}
             </span>
+            {!isPro && <Link href="/pricing?context=career" className="text-sm text-primary underline">View past seasons &amp; career stats</Link>}
             <Dialog open={isEditOpen} onOpenChange={setIsEditOpen}>
               <DialogTrigger asChild>
                 <Button variant="outline" size="icon" className="h-8 w-8 rounded-full" aria-label="Manage player">
@@ -589,7 +590,7 @@ function PlayerChip({ playerId, name, active, onClick, onDelete }: { playerId: n
       const res = await fetch(`/api/players/${playerId}/share-token`, { method: "POST" });
       if (!res.ok) {
         if (res.status === 403) {
-          toast({ title: "Pro feature", description: "Upgrade to Pro to share player profiles." });
+          window.location.assign("/pricing?context=profile");
           return;
         }
         throw new Error("Failed");

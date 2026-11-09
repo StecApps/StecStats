@@ -34,6 +34,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Ionicons } from '@expo/vector-icons';
 import { tekoStyle } from '@/lib/tekoStyle';
 import { GlossyButton } from '@/components/GlossyButton';
+import { useParentOffer } from '@/lib/useParentOffer';
 
 // ─── Theme helpers ────────────────────────────────────────────────────────────
 function hexToRgba(hex: string, alpha: number): string {
@@ -331,6 +332,8 @@ const consoleS = StyleSheet.create({
 
 // ─── Player Dashboard ─────────────────────────────────────────────────────────
 function PlayerDashboard({ player }: { player: any }) {
+  const offerRouter = useRouter();
+  const { isFree } = useParentOffer();
   const c = useColors();
   const { width, height } = useWindowDimensions();
   const isLandscape = width > height;
@@ -359,6 +362,7 @@ function PlayerDashboard({ player }: { player: any }) {
   );
 
   async function handleShareProfile() {
+    if (isFree) { offerRouter.push({ pathname: '/paywall', params: { context: 'profile' } }); return; }
     setSharing(true);
     try {
       const token = await getToken();
@@ -368,12 +372,7 @@ function PlayerDashboard({ player }: { player: any }) {
         headers: { Authorization: `Bearer ${token}` },
       });
       if (res.status === 403) {
-        const body = await res.json().catch(() => ({}));
-        Alert.alert(
-          'Pro Feature',
-          body.error ?? 'Shareable player profiles are a Pro feature. Upgrade to share your players.',
-          [{ text: 'OK' }],
-        );
+        offerRouter.push({ pathname: '/paywall', params: { context: 'profile' } });
         return;
       }
       if (!res.ok) throw new Error('Failed to generate share link');
@@ -483,6 +482,11 @@ function PlayerDashboard({ player }: { player: any }) {
                   <Text style={[consoleS.eyebrow, { color: c.primary }]}>
                     {summary.seasonScope === 'career' ? 'CAREER DASHBOARD' : 'SEASON DASHBOARD'}
                   </Text>
+                  {isFree && (
+                    <TouchableOpacity accessibilityRole="button" onPress={() => offerRouter.push({ pathname: '/paywall', params: { context: 'career' } })}>
+                      <Text style={{ color: c.primary, paddingVertical: 8 }}>View past seasons & career stats — Pro</Text>
+                    </TouchableOpacity>
+                  )}
                 </View>
                 <View style={consoleS.actionButtons}>
                   <TouchableOpacity

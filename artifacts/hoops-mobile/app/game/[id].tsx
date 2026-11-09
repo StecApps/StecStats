@@ -32,6 +32,11 @@ import { Ionicons, Feather } from '@expo/vector-icons';
 import { tekoStyle } from '@/lib/tekoStyle';
 import { saveReviewVideo } from '@/lib/saveReviewVideo';
 import { FullFilmActions } from '@/components/FullFilmActions';
+import { YoutubeUpload } from '@/components/YoutubeUpload';
+import { queueGameYoutubeUpload, getGetGameYoutubeUploadsQueryKey } from '@workspace/api-client-react';
+import { useQueryClient } from '@tanstack/react-query';
+import { useParentOffer } from '@/lib/useParentOffer';
+import { getPublicReelUrl, sharePublicReel } from '@/lib/reelSharing';
 import { setVideoCacheSizeAsync, VideoView, useVideoPlayer } from 'expo-video';
 import * as Updates from 'expo-updates';
 import * as WebBrowser from 'expo-web-browser';
@@ -49,21 +54,6 @@ const WEB_BASE = process.env.EXPO_PUBLIC_DOMAIN
   ? `https://${process.env.EXPO_PUBLIC_DOMAIN}`
   : 'https://stecstats.com';
 
-async function getPublicReelUrl(
-  gameId: number,
-  reelType: 'highlight' | 'lowlight',
-  getToken: () => Promise<string | null>,
-) {
-  const token = await getToken();
-  if (!token) throw new Error('Your session expired. Please sign in again.');
-  const res = await fetch(`${API_BASE}/api/games/${gameId}/share-token`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${token}` },
-  });
-  if (!res.ok) throw new Error('Could not open the complete video.');
-  const { shareToken } = await res.json() as { shareToken: string };
-  return `${WEB_BASE}/${reelType}/${shareToken}`;
-}
 const RUNNING_UPDATE_ID = Updates.updateId ?? (Updates.isEmbeddedLaunch ? 'embedded-build' : 'development');
 
 function reelDownloadStatus(download: {
@@ -750,6 +740,7 @@ function VideoSection({ game, colors }: { game: any; colors: any }) {
   return <>
     <VideoPlaybackSection game={game} colors={colors} />
     {game.videoObjectPath && <FullFilmActions gameId={game.id} objectPath={game.videoObjectPath} opponent={game.opponent} colors={colors} />}
+    {game.videoObjectPath && <YoutubeUpload gameId={game.id} kind="film" />}
   </>;
 }
 
@@ -1451,23 +1442,10 @@ function LowlightSection({ gameId, colors }: { gameId: number; colors: any }) {
     if (sharingLowlight) return;
     setSharingLowlight(true);
     try {
-      const token = await getToken();
-      if (!token) throw new Error('Not signed in');
-      const res = await fetch(`${API_BASE}/api/games/${gameId}/share-token`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (!res.ok) throw new Error('Could not generate share link');
-      const { shareToken } = await res.json() as { shareToken: string };
-      const url = `${WEB_BASE}/lowlight/${shareToken}`;
-      await Share.share({
-        title: 'Game Lowlights',
-        message: `Watch our game lowlights: ${url}`,
-        url,
-      });
+      await sharePublicReel(gameId, 'lowlight', getToken);
     } catch (error: any) {
       if (error?.message !== 'User did not share') {
-        Alert.alert('Share Failed', 'Could not create the lowlight link. Please try again.');
+        Alert.alert('Share Failed', error?.message ?? 'Could not create the lowlight link. Please try again.');
       }
     } finally {
       setSharingLowlight(false);
@@ -1519,6 +1497,7 @@ function LowlightSection({ gameId, colors }: { gameId: number; colors: any }) {
   if (lowlight.status === 'ready') {
     return (
       <View style={{ flex: 1, backgroundColor: colors.card }}>
+        <YoutubeUpload gameId={gameId} kind="lowlight" />
         <ZoomableVideo style={{ flex: 1, backgroundColor: colors.card }}>
           {Platform.OS === 'ios' && !useNativeDiagnostic ? (
             <View style={[videoStyle.webPlaybackLauncher, { backgroundColor: colors.background }]}>
@@ -1760,6 +1739,8 @@ function LowlightSection({ gameId, colors }: { gameId: number; colors: any }) {
 
 type PrivacyStatus = 'public' | 'unlisted' | 'private';
 function HighlightSection({ gameId, colors }: { gameId: number; colors: any }) {
+  const youtubeQueryClient = useQueryClient();
+  const { isFree } = useParentOffer();
   const { getToken } = useAuth();
   const { downloads, cellularAllowed, downloadManagerReady, setCellularAllowed } = useReelDownloads();
   const getTokenRef = useRef(getToken);
@@ -2216,69 +2197,31 @@ function HighlightSection({ gameId, colors }: { gameId: number; colors: any }) {
     if (!uploadTitle.trim() || uploading) return;
     setUploading(true);
     try {
-      const token = await getToken();
-      const res = await fetch(`${API_BASE}/api/games/${gameId}/highlight/upload-youtube`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({ title: uploadTitle.trim(), privacyStatus: uploadPrivacy }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        if (data.error === 'YOUTUBE_NOT_CONNECTED') {
-          setUploadModalVisible(false);
-          Alert.alert(
-            'YouTube Not Connected',
-            'Connect your YouTube account in the Profile tab first.',
-            [
-              { text: 'Cancel', style: 'cancel' },
-              { text: 'Go to Profile', onPress: () => router.push('/(tabs)/profile') },
-            ],
-          );
-        } else if (data.error === 'UPGRADE_REQUIRED') {
-          setUploadModalVisible(false);
-          Alert.alert(
-            'Pro Required',
-            data.message ?? 'YouTube upload requires a Pro subscription.',
-            [
-              { text: 'Cancel', style: 'cancel' },
-              { text: 'Upgrade', onPress: () => router.push('/paywall') },
-            ],
-          );
-        } else {
-          Alert.alert('Upload Failed', data.error ?? 'Something went wrong. Please try again.');
-        }
-        return;
-      }
+      const data = await queueGameYoutubeUpload(gameId, 'highlight', { title: uploadTitle.trim(), privacyStatus: uploadPrivacy });
+      await youtubeQueryClient.invalidateQueries({ queryKey: getGetGameYoutubeUploadsQueryKey(gameId) });
       setYoutubeUrl(data.youtubeUrl ?? null);
       setUploadModalVisible(false);
-    } catch {
-      Alert.alert('Upload Failed', 'Something went wrong. Please try again.');
+      Alert.alert('YouTube upload queued', 'Upload continues on our server. Progress and the final link appear on this game.');
+    } catch (error: any) {
+      if (error?.data?.error === 'YOUTUBE_NOT_CONNECTED') {
+        Alert.alert('Connect YouTube', error.data.message, [
+          { text: 'Cancel', style: 'cancel' },
+          { text: 'Profile', onPress: () => router.push('/(tabs)/profile') },
+        ]);
+      } else {
+        Alert.alert('Upload Failed', error?.data?.message ?? error?.data?.error ?? error?.message ?? 'Something went wrong. Please try again.');
+      }
     } finally {
       setUploading(false);
     }
   }
 
   async function handleShareClip() {
+    if (isFree) { router.push({ pathname: '/paywall', params: { context: 'highlight' } }); return; }
     if (sharingClip) return;
     setSharingClip(true);
     try {
-      const token = await getToken();
-      if (!token) throw new Error('Not signed in');
-      const res = await fetch(`${API_BASE}/api/games/${gameId}/share-token`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (!res.ok) throw new Error('Could not generate share link');
-      const { shareToken } = await res.json() as { shareToken: string };
-      const url = `${WEB_BASE}/highlight/${shareToken}`;
-      await Share.share({
-        title: 'Game Highlights',
-        message: `Watch our game highlights: ${url}`,
-        url,
-      });
+      await sharePublicReel(gameId, 'highlight', getToken);
     } catch (error: any) {
       if (error?.message !== 'User did not share') {
         Alert.alert('Share Failed', 'Could not create the highlight link. Please try again.');
@@ -2302,6 +2245,7 @@ function HighlightSection({ gameId, colors }: { gameId: number; colors: any }) {
   }
 
   async function handleSaveClip() {
+    if (isFree) { router.push({ pathname: '/paywall', params: { context: 'highlight' } }); return; }
     if (savingClip) return;
     setSavingClip(true);
     try {
@@ -2359,6 +2303,7 @@ function HighlightSection({ gameId, colors }: { gameId: number; colors: any }) {
   if (highlight.status === 'ready') {
     return (
       <View style={{ flex: 1, backgroundColor: colors.card }}>
+        <YoutubeUpload gameId={gameId} kind="highlight" showButton={false} />
         {/* Segmented iOS playback deliberately never enters AVPlayerViewController. */}
         <ZoomableVideo style={{ flex: 1 }}>
           {Platform.OS === 'ios' && !useNativeDiagnostic ? (
@@ -2604,6 +2549,9 @@ function HighlightSection({ gameId, colors }: { gameId: number; colors: any }) {
               >
                 <Text style={[ytStyle.sheetTitle, { color: colors.foreground }]}>
                   Upload to YouTube
+                </Text>
+                <Text style={{ color: colors.mutedForeground, marginBottom: 12 }}>
+                  Videos over 15 minutes require a phone-verified YouTube channel (youtube.com/verify). Uploads continue on our server when you leave this screen.
                 </Text>
 
                 {/* Title input */}

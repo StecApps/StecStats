@@ -25,6 +25,7 @@ import { startLiveFinalizerWorker } from "./lib/liveFinalizer";
 import { startPaidAdsUploadRetries } from "./lib/paidAdsConversions";
 import { applyApprovedFilmReplacement } from "./lib/approvedFilmReplacement";
 import { applyBrandedFilmSchema, startBrandedFilmWorker } from "./lib/brandedFilmExports";
+import { applyYoutubeUploadSchema, startYoutubeUploadWorker } from "./lib/youtubeUploadJobs";
 
 const rawPort = process.env["PORT"];
 
@@ -586,6 +587,8 @@ async function boot() {
   // would turn every claim/status request into a runtime SQL error.
   await applyReelLeaseSchemaAdditions();
   await applyBrandedFilmSchema();
+  await applyYoutubeUploadSchema();
+  if (process.env.NODE_ENV !== "test") startYoutubeUploadWorker();
 
   // First-paid Stripe events are persisted by the webhook handler. This
   // idempotent schema migration must succeed before startup can serve traffic.
