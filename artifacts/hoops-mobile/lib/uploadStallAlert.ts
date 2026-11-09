@@ -24,7 +24,7 @@ export interface UploadStallDeps {
   /** Per-attempt cancel token; checked before showing the alert. */
   attemptToken: { cancelled: boolean };
   /** Ref to the in-flight XHR so "Save without video" can abort it. */
-  uploadXhrRef: { current: XMLHttpRequest | null };
+  uploadXhrRef: { current: { abort(): void } | null };
   /** Called with null to clear the progress bar, or a number to set it. */
   setUploadProgress: (v: number | null) => void;
   /** Called with false when the coach chooses to save without video. */

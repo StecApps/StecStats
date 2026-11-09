@@ -31,6 +31,7 @@ import {
 import {
   loadPendingMasterUploads,
   syncPendingMasterUploadIfAvailable,
+  recoverRecordingJournals,
 } from './pendingMasterUpload';
 import { requestUploadUrl } from '@workspace/api-client-react';
 
@@ -127,6 +128,7 @@ export function useOfflineQueueSync(apiBase: string) {
   const syncInFlightRef = useRef(false);
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const prevOnlineRef = useRef(true);
+  const journalsRecoveredRef = useRef(false);
 
   async function syncPendingMaster() {
     const pendingUploads = await loadPendingMasterUploads().catch((err) => {
@@ -134,6 +136,7 @@ export function useOfflineQueueSync(apiBase: string) {
       return [];
     });
     for (const pending of pendingUploads) {
+      if (pending.capturing) continue;
       // Foreground saves have priority. Never start a second upload/PATCH.
       try {
         const result = await syncPendingMasterUploadIfAvailable(pending, {
@@ -141,7 +144,7 @@ export function useOfflineQueueSync(apiBase: string) {
           getToken,
           requestUploadUrl: async (data) => requestUploadUrl(data),
         });
-        if (!result) break; // lease belongs to the scorekeeper
+        if (!result) continue; // lease belongs to the scorekeeper
         qc.invalidateQueries({ queryKey: getListAllGamesQueryKey() });
         qc.invalidateQueries({ queryKey: getListTeamGamesQueryKey(pending.teamId) });
       } catch (err) {
@@ -157,6 +160,10 @@ export function useOfflineQueueSync(apiBase: string) {
     if (syncInFlightRef.current) return;
     syncInFlightRef.current = true;
     try {
+      if (!journalsRecoveredRef.current) {
+        await recoverRecordingJournals();
+        journalsRecoveredRef.current = true;
+      }
       await syncPendingMaster();
       const { synced, syncedGames } = await syncQueuedGames({
         apiBase,
@@ -172,6 +179,8 @@ export function useOfflineQueueSync(apiBase: string) {
           qc.invalidateQueries({ queryKey: getListTeamGamesQueryKey(teamId) });
         }
       }
+    } catch (error) {
+      console.warn('[PendingMaster] Recovery deferred:', error);
     } finally {
       syncInFlightRef.current = false;
     }

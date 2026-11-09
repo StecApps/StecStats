@@ -1,126 +1,96 @@
-/**
- * uploadVideoFile
- *
- * Uploads a local video URI to object storage via a presigned PUT URL.
- *
- * iOS WebKit can suppress or fire xhr.upload.onprogress only once, so a
- * simulated progress ticker runs in parallel — it advances the bar visibly
- * using an asymptotic curve toward 90 %. Real XHR progress events win
- * whenever they report a higher value; the ticker is cleared on completion.
- */
+import { AppState } from 'react-native';
 
 export const UPLOAD_CANCELLED_MSG = 'Upload cancelled';
-
-/** Milliseconds of no real XHR progress before onStall fires. */
 export const UPLOAD_STALL_MS = 45_000;
+export const UPLOAD_INACTIVITY_MS = 180_000;
 
+/**
+ * Native binary file upload: URLSession uploads from disk on iOS; Android uses
+ * the filesystem's native uploader. No fetch(uri).blob(), JS file buffer, or
+ * artificial progress. Background execution is OS-managed, not guaranteed on
+ * Android or after a user force-quits. Recovery restarts the incomplete file.
+ */
 export async function uploadVideoFile(
   uri: string,
   requestUploadUrlFn: (body: { name: string; size: number; contentType: string }) => Promise<{ uploadURL: string; objectPath: string }>,
   onProgress?: (pct: number) => void,
-  xhrRef?: { current: XMLHttpRequest | null },
+  abortRef?: { current: { abort(): void } | null },
   cancelToken?: { cancelled: boolean },
   onStall?: () => void,
 ): Promise<string> {
-  const fileResponse = await fetch(uri);
-  const blob = await fileResponse.blob();
-  // Check for cancellation after the potentially slow fetch+blob step.
+  // Resolve only when uploading, not during auth/navigation cold start.
+  const FileSystem = require('expo-file-system/legacy') as typeof import('expo-file-system/legacy');
+  const info = await FileSystem.getInfoAsync(uri);
+  if (!info.exists || info.isDirectory || !info.size) {
+    throw new Error('The saved recording is missing or empty. No local footage was deleted.');
+  }
   if (cancelToken?.cancelled) throw new Error(UPLOAD_CANCELLED_MSG);
-  const contentType = uri.endsWith('.mov') ? 'video/quicktime' : 'video/mp4';
-  const ext = uri.endsWith('.mov') ? 'mov' : 'mp4';
+  const mov = /\.mov(?:$|\?)/i.test(uri);
+  const contentType = mov ? 'video/quicktime' : 'video/mp4';
+  // Obtain the short-lived signed capability only after local file checks.
   const { uploadURL, objectPath } = await requestUploadUrlFn({
-    name: `game-recording-${Date.now()}.${ext}`,
-    size: blob.size || 1,
+    name: `game-recording-${Date.now()}.${mov ? 'mov' : 'mp4'}`,
+    size: info.size,
     contentType,
   });
-  // Check again after the presign round-trip before opening the XHR.
   if (cancelToken?.cancelled) throw new Error(UPLOAD_CANCELLED_MSG);
-  await new Promise<void>((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    if (xhrRef) xhrRef.current = xhr;
-    // If cancel was requested between the check above and the XHR send, bail immediately.
-    if (cancelToken?.cancelled) {
-      if (xhrRef) xhrRef.current = null;
-      reject(new Error(UPLOAD_CANCELLED_MSG));
-      return;
+
+  let lastBytes = 0;
+  let lastProgress = Date.now();
+  let warned = false;
+  let aborted = false;
+  let inactive = false;
+  let rejectAbort!: (error: Error) => void;
+  const abortPromise = new Promise<never>((_, reject) => { rejectAbort = reject; });
+  const task = FileSystem.createUploadTask(uploadURL, uri, {
+    httpMethod: 'PUT',
+    uploadType: FileSystem.FileSystemUploadType.BINARY_CONTENT,
+    sessionType: FileSystem.FileSystemSessionType.BACKGROUND,
+    headers: { 'Content-Type': contentType },
+  }, ({ totalBytesSent, totalBytesExpectedToSend }) => {
+    if (totalBytesSent > lastBytes) {
+      lastBytes = totalBytesSent;
+      lastProgress = Date.now();
+      warned = false;
+      onProgress?.(Math.min(99, Math.floor(totalBytesSent / (totalBytesExpectedToSend || info.size) * 100)));
     }
-    xhr.open('PUT', uploadURL);
-    xhr.setRequestHeader('Content-Type', contentType);
-    // 10-minute hard cap — without this, xhr.ontimeout never fires and the
-    // upload can stall at the simulated 89 % progress ticker forever.
-    xhr.timeout = 600_000;
-
-    // iOS WebKit can suppress or fire onprogress only once. Run a simulated
-    // progress ticker so the bar always advances visibly. Real XHR events win
-    // whenever they report a higher value; the ticker is cleared on completion.
-    let reportedPct = 0;
-    const TICK_MS = 300;
-    // Asymptotic curve: each tick advances ~8 % of the remaining gap to 90 %.
-    const CAP = 90;
-    const simulatedTimer = onProgress
-      ? setInterval(() => {
-          if (reportedPct < CAP) {
-            reportedPct = Math.min(CAP, reportedPct + Math.ceil((CAP - reportedPct) * 0.08));
-            onProgress(reportedPct);
-          }
-        }, TICK_MS)
-      : null;
-
-    // Stall watchdog: if no real XHR progress fires within UPLOAD_STALL_MS,
-    // call onStall so the UI can prompt the coach. The timer resets on every
-    // progress event that reports new bytes, and is cancelled on completion.
-    // On iOS, onprogress can be suppressed entirely — the watchdog still fires
-    // after UPLOAD_STALL_MS of silence, giving the coach an early warning.
-    let stallTimer: ReturnType<typeof setTimeout> | null = null;
-    const armStallTimer = () => {
-      if (stallTimer !== null) clearTimeout(stallTimer);
-      stallTimer = setTimeout(() => {
-        stallTimer = null;
-        onStall?.();
-      }, UPLOAD_STALL_MS);
-    };
-    if (onStall) armStallTimer();
-
-    const finish = () => {
-      if (simulatedTimer !== null) clearInterval(simulatedTimer);
-      if (stallTimer !== null) { clearTimeout(stallTimer); stallTimer = null; }
-      if (xhrRef) xhrRef.current = null;
-    };
-
-    // Tracks the last real byte count reported by the XHR.  Updated
-    // independently of reportedPct so the stall watchdog resets on any genuine
-    // byte progress — even when the simulated ticker has already pushed
-    // reportedPct above the real percentage.
-    let lastLoadedBytes = -1;
-
-    xhr.upload.onprogress = (e) => {
-      // Reset the stall watchdog whenever real bytes advance, regardless of
-      // what the simulated ticker has already reported.
-      if (e.lengthComputable && e.loaded > lastLoadedBytes) {
-        lastLoadedBytes = e.loaded;
-        if (onStall) armStallTimer();
-      }
-      if (e.lengthComputable && onProgress) {
-        const real = Math.round((e.loaded / e.total) * 100);
-        if (real > reportedPct) {
-          reportedPct = real;
-          onProgress(real);
-        }
-      }
-    };
-    xhr.onload = () => {
-      finish();
-      if (xhr.status >= 200 && xhr.status < 300) {
-        onProgress?.(100);
-        resolve();
-      } else {
-        reject(new Error(`Video upload failed (${xhr.status})`));
-      }
-    };
-    xhr.onerror = () => { finish(); reject(new Error('Video upload failed (network error)')); };
-    xhr.ontimeout = () => { finish(); reject(new Error('Video upload timed out')); };
-    xhr.onabort = () => { finish(); reject(new Error(UPLOAD_CANCELLED_MSG)); };
-    xhr.send(blob);
   });
-  return objectPath;
+  const abort = () => {
+    if (aborted) return;
+    aborted = true;
+    void task.cancelAsync().catch(() => {});
+    rejectAbort(new Error(inactive ? 'Video upload stalled: no bytes sent for 3 minutes. Retry when connected.' : UPLOAD_CANCELLED_MSG));
+  };
+  if (abortRef) abortRef.current = { abort };
+  // JS timers are not the background transfer engine. Do not cancel a native
+  // background task just because JS progress delivery was suspended.
+  const foreground = AppState.addEventListener('change', (state) => {
+    if (state === 'active') lastProgress = Date.now();
+  });
+  const timer = setInterval(() => {
+    if (cancelToken?.cancelled) return abort();
+    if (AppState.currentState !== 'active') return;
+    const elapsed = Date.now() - lastProgress;
+    if (elapsed >= UPLOAD_INACTIVITY_MS) {
+      inactive = true;
+      abort();
+    } else if (!warned && elapsed >= UPLOAD_STALL_MS) {
+      warned = true;
+      onStall?.();
+    }
+  }, 1000);
+  onProgress?.(0);
+  try {
+    const result = await Promise.race([task.uploadAsync(), abortPromise]);
+    if (aborted || cancelToken?.cancelled) throw new Error(UPLOAD_CANCELLED_MSG);
+    if (!result || result.status < 200 || result.status >= 300) {
+      throw new Error(`Video upload failed (${result?.status ?? 'no response'}). The recording is kept for retry.`);
+    }
+    onProgress?.(100);
+    return objectPath;
+  } finally {
+    clearInterval(timer);
+    foreground.remove();
+    if (abortRef) abortRef.current = null;
+  }
 }

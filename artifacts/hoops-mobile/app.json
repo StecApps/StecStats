@@ -88,6 +88,7 @@
         }
       ],
       "./plugins/withSwiftConcurrencyFix",
+      "./plugins/withRecordingSafety",
       [
         "@daily-co/config-plugin-rn-daily-js",
         {

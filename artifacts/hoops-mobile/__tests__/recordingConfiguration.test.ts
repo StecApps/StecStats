@@ -1,0 +1,26 @@
+import fs from 'node:fs';
+import path from 'node:path';
+const root = path.join(__dirname, '..');
+test('prebuild plugin preserves enabled updates, unchanged runtime, production channel and backup exclusions', () => {
+  const config = JSON.parse(fs.readFileSync(path.join(root, 'app.json'), 'utf8')).expo;
+  const plugin = fs.readFileSync(path.join(root, 'plugins/withRecordingSafety.js'), 'utf8');
+  expect(config.updates.enabled).toBe(true);
+  expect(config.runtimeVersion).toBe('1.0.0-daily-20260960');
+  expect(config.plugins).toContain('./plugins/withRecordingSafety');
+  expect(plugin).toContain("const channel = 'production'");
+  expect(plugin).toContain('EXUpdatesEnabled: true');
+  expect(plugin).toContain('EXUpdatesRuntimeVersion: config.runtimeVersion');
+  expect(plugin).toContain("'expo.modules.updates.ENABLED': 'true'");
+  expect(plugin).toContain('<exclude domain="file" path="recordings/"/>');
+});
+test('native recording module sources are not excluded by the generated project ignore rules', () => {
+  const ignore = fs.readFileSync(path.join(root, '.gitignore'), 'utf8');
+  expect(ignore.split('\n')).toContain('/ios/');
+  expect(ignore.split('\n')).not.toContain('ios/');
+});
+test('notifications open the game only after sign-in and registration errors are checked', () => {
+  const source = fs.readFileSync(path.join(root, 'app/_layout.tsx'), 'utf8');
+  expect(source).toContain('if (!lastResponse || !isSignedIn) return');
+  expect(source).toContain('router.replace(`/game/${gameId}`');
+  expect(source).toContain('if (!registered.ok)');
+});

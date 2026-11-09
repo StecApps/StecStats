@@ -6,9 +6,10 @@ const gameScreen = fs.readFileSync(path.join(__dirname, '../app/game/[id].tsx'),
 const handoff = fs.readFileSync(path.join(__dirname, '../lib/localGameVideo.ts'), 'utf8');
 
 describe('just-saved local game film handoff', () => {
-  test('remembers a single finalized native movie before navigating', () => {
-    expect(scorekeeper).toContain('recordedUrisRef.current.length === 1');
-    expect(scorekeeper).toContain('rememberLocalGameVideo(gameId, recordedUrisRef.current[0])');
+  test('cleans durable copies after attachment and both reel requests, without retaining a stale playback URI', () => {
+    expect(scorekeeper).toContain('await updatePendingMasterUpload(pendingMasterClientIdRef.current, { gameId, videoObjectPath })');
+    expect(scorekeeper).toContain('await syncPendingMasterUpload(pending,');
+    expect(scorekeeper).not.toContain('rememberLocalGameVideo(gameId, recordedUrisRef.current[0])');
   });
 
   test('plays and saves the local movie while the server proxy is processing', () => {

@@ -42,6 +42,11 @@ jest.mock('@workspace/api-client-react', () => ({
   getListAllGamesQueryKey: jest.fn(() => ['listAllGames']),
   getListTeamGamesQueryKey: jest.fn((id: number) => ['listTeamGames', id]),
 }));
+jest.mock('@/lib/durableRecordings', () => ({
+  deleteAttachedRecordings: jest.fn().mockResolvedValue(undefined),
+  readRecordingJournals: jest.fn().mockResolvedValue([]),
+}));
+jest.mock('@/lib/uploadVideoFile', () => ({ uploadVideoFile: jest.fn() }));
 
 // ── In-memory AsyncStorage ───────────────────────────────────────────────────
 let mockAsyncStore: Record<string, string> = {};

@@ -8,6 +8,10 @@ jest.mock('@react-native-async-storage/async-storage', () => ({
 }));
 jest.mock('@/lib/uploadVideoFile', () => ({ uploadVideoFile: jest.fn() }));
 jest.mock('@/lib/concatSegmentsWithTimeout', () => ({ concatSegmentsWithTimeout: jest.fn() }));
+jest.mock('@/lib/durableRecordings', () => ({
+  deleteAttachedRecordings: jest.fn().mockResolvedValue(undefined),
+  readRecordingJournals: jest.fn().mockResolvedValue([]),
+}));
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { uploadVideoFile } from '@/lib/uploadVideoFile';
@@ -21,8 +25,12 @@ import {
   syncPendingMasterUploadIfAvailable,
   tryAcquirePendingMasterLease,
   releasePendingMasterLease,
+  appendPendingClip,
+  recoverRecordingJournals,
+  setPendingRecordingActive,
   type PendingUpload,
 } from '@/lib/pendingMasterUpload';
+import { readRecordingJournals, deleteAttachedRecordings } from '@/lib/durableRecordings';
 
 const store = AsyncStorage as jest.Mocked<typeof AsyncStorage>;
 const upload = uploadVideoFile as jest.Mock;
@@ -62,6 +70,66 @@ test('migrates the legacy single marker without losing it when another game ends
   expect((await loadPendingMasterUploads())[0].uploadedPaths).toBeUndefined();
   await removePendingMasterUpload(second.clientId);
   expect(await loadPendingMasterUploads()).toEqual([pending]);
+});
+
+test('each completed clip immediately joins its game without replacing another game', async () => {
+  await enqueuePendingMasterUpload({ ...pending, clientId: 'other' });
+  await appendPendingClip({ ...pending, capturing: true }, 'file:///clip-1.mov');
+  await appendPendingClip({ ...pending, capturing: true }, 'file:///clip-2.mov');
+  const game = (await loadPendingMasterUploads()).find((item) => item.clientId === pending.clientId)!;
+  expect(game.uris).toEqual(['file:///clip-1.mov', 'file:///clip-2.mov']);
+  expect(await loadPendingMasterUploads()).toHaveLength(2);
+});
+test('a native interruption journal restores the game and both clips after relaunch', async () => {
+  (readRecordingJournals as jest.Mock).mockResolvedValueOnce([
+    { ...pending, uris: ['file:///part-1.mov'], capturing: true },
+    { ...pending, uris: ['file:///part-2.mov'], capturing: true },
+  ]);
+  await recoverRecordingJournals();
+  expect((await loadPendingMasterUploads())[0]).toMatchObject({
+    clientId: pending.clientId, uris: ['file:///part-1.mov', 'file:///part-2.mov'], capturing: false,
+  });
+});
+test('automatic recovery cannot upload an actively recorded game', async () => {
+  await enqueuePendingMasterUpload(pending);
+  setPendingRecordingActive(pending.clientId, true);
+  try {
+    expect(await syncPendingMasterUploadIfAvailable(pending, deps())).toBeNull();
+    expect(upload).not.toHaveBeenCalled();
+  } finally { setPendingRecordingActive(pending.clientId, false); }
+});
+test('accepted attachment and both reel jobs precede local cleanup', async () => {
+  await enqueuePendingMasterUpload({ ...pending, gameId: 77, uploadedPaths: ['objects/master.mp4'] });
+  (global as any).fetch = jest.fn()
+    .mockResolvedValueOnce({ ok: true, status: 200 })
+    .mockResolvedValueOnce({ ok: true, status: 202 })
+    .mockResolvedValueOnce({ ok: true, status: 202 });
+  await syncPendingMasterUpload((await loadPendingMasterUploads())[0], deps());
+  expect(deleteAttachedRecordings).toHaveBeenCalledWith(expect.objectContaining({ attached: true, gameId: 77 }));
+  expect(await loadPendingMasterUploads()).toEqual([]);
+});
+test('failed reel start keeps the queue, skips the accepted reel on recovery, and never reuploads an attached file', async () => {
+  jest.useFakeTimers();
+  try {
+    await enqueuePendingMasterUpload({ ...pending, gameId: 77, attached: true, videoObjectPath: 'objects/master.mp4' });
+    (global as any).fetch = jest.fn(async (url: string) => ({
+      ok: url.endsWith('/highlight'), status: url.endsWith('/highlight') ? 202 : 503,
+    }));
+    const first = syncPendingMasterUpload((await loadPendingMasterUploads())[0], deps());
+    const failure = expect(first).rejects.toThrow('lowlight request failed');
+    await jest.advanceTimersByTimeAsync(3100);
+    await failure;
+    const retained = (await loadPendingMasterUploads())[0];
+    expect(retained.highlightAccepted).toBe(true);
+    expect(retained.lowlightAccepted).not.toBe(true);
+    expect(deleteAttachedRecordings).not.toHaveBeenCalled();
+    expect(upload).not.toHaveBeenCalled();
+    (global as any).fetch = jest.fn().mockResolvedValue({ ok: true, status: 202 });
+    await syncPendingMasterUpload(retained, deps());
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    expect((global.fetch as jest.Mock).mock.calls[0][0]).toContain('/lowlight');
+    expect(await loadPendingMasterUploads()).toEqual([]);
+  } finally { jest.useRealTimers(); }
 });
 
 test('a failed storage write does not destroy the first game or poison subsequent writes', async () => {

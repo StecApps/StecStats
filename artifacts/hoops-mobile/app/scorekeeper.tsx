@@ -16,9 +16,13 @@ import {
   tryAcquirePendingMasterLease,
   releasePendingMasterLease,
   enqueuePendingMasterUpload,
-  removePendingMasterUpload,
   updatePendingMasterUpload,
+  appendPendingClip,
+  loadPendingMasterUploads,
+  syncPendingMasterUpload,
+  setPendingRecordingActive,
 } from '@/lib/pendingMasterUpload';
+import { preserveFinishedClip, recordingDirectory, setNativeRecordingContext, finishFallbackRecording } from '@/lib/durableRecordings';
 import {
   View,
   Text,
@@ -332,7 +336,7 @@ export default function ScorekeeperScreen() {
   const [running, setRunning] = useState(false);
   const [saving, setSaving] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
-  const uploadXhrRef = useRef<XMLHttpRequest | null>(null);
+  const uploadXhrRef = useRef<{ abort(): void } | null>(null);
   // Per-attempt cancel token. Each handleSave() creates a fresh object; async stages
   // close over their own token so a subsequent attempt's reset can't un-cancel an
   // in-flight attempt.
@@ -439,6 +443,11 @@ export default function ScorekeeperScreen() {
   // All clip URIs collected so far (one per camera-flip segment + final clip).
   const recordedUrisRef = useRef<string[]>([]);
   const pendingMasterClientIdRef = useRef<string | null>(null);
+  const clipWritesRef = useRef<Promise<void>>(Promise.resolve());
+  const clipWriteErrorRef = useRef<unknown>(null);
+  const seenClipUrisRef = useRef(new Set<string>());
+  const failedClipUrisRef = useRef(new Set<string>());
+  const recordingSnapshotRef = useRef<import('@/lib/pendingMasterUpload').PendingUpload | null>(null);
   // A lifecycle stop is native-owned. This remains true while the finalized
   // clip is settling, and is cleared only by the matching native resume event.
   const lifecycleInterruptedRef = useRef(false);
@@ -475,8 +484,24 @@ export default function ScorekeeperScreen() {
 
   function addRecordedUri(uri: string | undefined) {
     if (!uri) return;
-    if (recordedUrisRef.current.includes(uri)) return;
-    recordedUrisRef.current.push(uri);
+    if (seenClipUrisRef.current.has(uri)) return;
+    seenClipUrisRef.current.add(uri);
+    const snapshot = recordingSnapshotRef.current;
+    if (!snapshot?.clientId) {
+      clipWriteErrorRef.current = new Error('Recording game identity is unavailable.');
+      return;
+    }
+    clipWritesRef.current = clipWritesRef.current.then(async () => {
+      const durableUri = await preserveFinishedClip(uri, { ...snapshot, savedAt: new Date().toISOString() });
+      await appendPendingClip({ ...snapshot, capturing: true }, durableUri);
+      failedClipUrisRef.current.delete(uri);
+      if (!recordedUrisRef.current.includes(durableUri)) recordedUrisRef.current.push(durableUri);
+    }).catch((error) => {
+      clipWriteErrorRef.current = error;
+      failedClipUrisRef.current.add(uri);
+      seenClipUrisRef.current.delete(uri);
+      Alert.alert('Recording needs attention', 'Your clip has not been deleted, but its recovery record could not be saved. Keep this screen open and retry End Game.');
+    });
   }
 
   // Camera UI state
@@ -1874,6 +1899,14 @@ export default function ScorekeeperScreen() {
     setShowGoLiveSheet(false);
     setIsRecording(true);
     try {
+      const clientId = pendingMasterClientIdRef.current ?? generateClientId();
+      pendingMasterClientIdRef.current = clientId;
+      setPendingRecordingActive(clientId, true);
+      const snapshot = recordingSnapshotRef.current;
+      if (!snapshot) throw new Error('Game recovery information is not ready.');
+      snapshot.clientId = clientId;
+      await recordingDirectory();
+      await setNativeRecordingContext(snapshot);
       if (sharedCameraMode) {
         let resolveCompletion!: (recording: { uri: string } | undefined) => void;
         let rejectCompletion!: (error: unknown) => void;
@@ -2411,6 +2444,23 @@ export default function ScorekeeperScreen() {
     broadcastWsSend({ type: 'scoreboard', code: liveCode, teamScore, opponentScore });
   }, [teamScore, opponentScore, isLive, liveCode]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  recordingSnapshotRef.current = {
+    uris: [], teamId: Number(teamId), teamName: teamName as string,
+    opponent: opponent as string, date: date as string,
+    teamScore, opponentScore, stats, events,
+    clientId: pendingMasterClientIdRef.current ?? '',
+    savedAt: new Date().toISOString(), capturing: true,
+  };
+  useEffect(() => {
+    const snapshot = recordingSnapshotRef.current;
+    if ((sharedCameraMode || Platform.OS === 'android') && snapshot?.clientId) {
+      void setNativeRecordingContext(snapshot).catch((error) => {
+        clipWriteErrorRef.current = error;
+        console.warn('[Recording] Context persistence failed:', error);
+      });
+    }
+  }, [stats, events, teamScore, opponentScore, sharedCameraMode]);
+
   // ─── Cleanup broadcaster WS on unmount ───────────────────────────────────
   useEffect(() => {
     return () => {
@@ -2706,6 +2756,37 @@ export default function ScorekeeperScreen() {
     // When there's no network, skip video upload entirely and queue the game
     // locally.  Video requires a working upload connection so we offer
     // stats-only or cancellation.
+    await clipWritesRef.current;
+    try {
+      // A transient disk error must be retryable without losing the original
+      // URI or leaving the End Game action permanently blocked.
+      if (recordingSnapshotRef.current?.clientId) {
+        await setNativeRecordingContext(recordingSnapshotRef.current);
+      }
+      clipWriteErrorRef.current = null;
+      for (const uri of [...failedClipUrisRef.current]) addRecordedUri(uri);
+      await clipWritesRef.current;
+    } catch (error) {
+      clipWriteErrorRef.current = error;
+    }
+    if (clipWriteErrorRef.current) {
+      setSaving(false);
+      recordingTerminalIntentRef.current = false;
+      Alert.alert('Recording is kept on this device', String(clipWriteErrorRef.current));
+      return;
+    }
+    if (pendingMasterClientIdRef.current) {
+      try {
+        if (recordingSnapshotRef.current) await finishFallbackRecording(recordingSnapshotRef.current);
+        await updatePendingMasterUpload(pendingMasterClientIdRef.current, { capturing: false });
+        setPendingRecordingActive(pendingMasterClientIdRef.current, false);
+      } catch (error) {
+        setSaving(false);
+        recordingTerminalIntentRef.current = false;
+        Alert.alert('Could not finish the recovery record', 'Footage has not been deleted. Keep this screen open and retry End Game. ' + (error as Error).message);
+        return;
+      }
+    }
     if (!isOnlineRef.current) {
       if (recordVideo && recordedUrisRef.current.length > 0) {
         const clientId = pendingMasterClientIdRef.current ?? generateClientId();
@@ -2715,7 +2796,7 @@ export default function ScorekeeperScreen() {
             teamId: Number(teamId), teamName: teamName as string,
             opponent: opponent as string, date: date as string,
             teamScore, opponentScore, stats, events, clientId,
-            savedAt: new Date().toISOString(),
+            savedAt: new Date().toISOString(), capturing: false,
           });
           pendingMasterClientIdRef.current = clientId;
           await clearDraft();
@@ -2751,7 +2832,8 @@ export default function ScorekeeperScreen() {
 
         try {
           const uris = recordedUrisRef.current;
-          const uploadedPaths: string[] = [];
+          const previous = (await loadPendingMasterUploads()).find((item) => item.clientId === pendingMasterClientIdRef.current);
+          const uploadedPaths: string[] = [...(previous?.uploadedPaths ?? [])];
 
           // Persist video URIs + game data now — before any bytes are sent.
           // If the upload is cancelled or the app is killed, the games tab can
@@ -2769,7 +2851,7 @@ export default function ScorekeeperScreen() {
             stats,
             events,
             clientId,
-            savedAt: new Date().toISOString(),
+            savedAt: new Date().toISOString(), capturing: false, uploadedPaths,
           });
           pendingMasterClientIdRef.current = clientId;
 
@@ -2796,7 +2878,7 @@ export default function ScorekeeperScreen() {
             handleCancelUpload,
           });
 
-          for (let i = 0; i < uris.length; i++) {
+          for (let i = uploadedPaths.length; i < uris.length; i++) {
             // Scale overall progress: each clip gets an equal slice of 0–90 %
             const segStart = Math.round((i / uris.length) * 90);
             const segEnd   = Math.round(((i + 1) / uris.length) * 90);
@@ -2966,10 +3048,7 @@ export default function ScorekeeperScreen() {
       routerReplace: async (path) => {
         // Only remove this game's marker after the attached video is confirmed.
         // A stats-only save leaves its local movie queued for later attachment.
-        if (videoObjectPath && pendingMasterClientIdRef.current) {
-          await removePendingMasterUpload(pendingMasterClientIdRef.current);
-          pendingMasterClientIdRef.current = null;
-        }
+        // onVideoAttached owns cleanup after BOTH reel requests are accepted.
         await clearDraft();
         router.replace(path as any);
       },
@@ -2982,27 +3061,26 @@ export default function ScorekeeperScreen() {
         // One continuous local file can play immediately while the uploaded
         // copy is still being optimized; multi-segment games use the merged
         // server copy so Film Room never presents only part of the game.
-        if (recordedUrisRef.current.length === 1) {
-          await rememberLocalGameVideo(gameId, recordedUrisRef.current[0]).catch(() => {});
-        }
         // Durable foreground transition: a crash after server linkage but
         // before navigation leaves the worker with the exact game/path.
         if (pendingMasterClientIdRef.current) {
           await updatePendingMasterUpload(pendingMasterClientIdRef.current, { gameId, videoObjectPath });
         }
-        const token = await getToken();
-        const headers = {
-          'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        };
-        const responses = await Promise.all([
-          fetch(`${API_BASE}/api/games/${gameId}/highlight`, { method: 'POST', headers, body: '{}' }),
-          fetch(`${API_BASE}/api/games/${gameId}/lowlight`, { method: 'POST', headers, body: '{}' }),
-        ]);
-        // A video attachment is the durability boundary. Generation can be
-        // requested independently by Film Room if a non-network server error
-        // prevents a particular reel from starting.
-        void responses;
+        const pending = (await loadPendingMasterUploads()).find((item) => item.clientId === saveClientId);
+        if (pending) {
+          try {
+            // Use the very same state machine as relaunch recovery. It
+            // explicitly confirms PATCH attachment before deleting any file.
+            await syncPendingMasterUpload(pending, {
+              apiBase: API_BASE, getToken,
+              requestUploadUrl: (body) => requestUploadUrlMutation.mutateAsync({ data: body }),
+            });
+            pendingMasterClientIdRef.current = null;
+          } catch (error) {
+            Alert.alert('Game saved; video finishing', 'Video attachment and reel requests remain queued on this device and will retry automatically when connected.');
+            console.warn('[ReelStart] Deferred:', error);
+          }
+        }
       },
       onSaveSuccess: async () => {
         dailyRecordingRef.current = null;

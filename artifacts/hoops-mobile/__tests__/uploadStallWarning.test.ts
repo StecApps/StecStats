@@ -20,6 +20,27 @@
 jest.mock('react-native', () => ({
   Alert: { alert: jest.fn() },
   Platform: { OS: 'ios' },
+  AppState: { currentState: 'active', addEventListener: jest.fn(() => ({ remove: jest.fn() })) },
+}));
+jest.mock('expo-file-system/legacy', () => ({
+  getInfoAsync: jest.fn().mockResolvedValue({ exists: true, size: 500_000_000 }),
+  createUploadTask: jest.fn((_url, _uri, _options, callback) => {
+    // Preserve the existing alert/merge test scenarios, but drive the actual
+    // native file-task boundary rather than browser XHR.
+    const xhr = new (global as any).XMLHttpRequest();
+    return {
+      uploadAsync: () => new Promise((resolve, reject) => {
+        xhr.onload = () => resolve({ status: xhr.status });
+        xhr.onabort = () => reject(new Error('Upload cancelled'));
+        xhr.upload.onprogress = (event: any) => callback({
+          totalBytesSent: event.loaded, totalBytesExpectedToSend: event.total,
+        });
+      }),
+      cancelAsync: async () => { xhr.abort(); },
+    };
+  }),
+  FileSystemUploadType: { BINARY_CONTENT: 0 },
+  FileSystemSessionType: { BACKGROUND: 0 },
 }));
 
 import { Alert } from 'react-native';

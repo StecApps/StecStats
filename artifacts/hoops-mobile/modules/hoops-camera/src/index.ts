@@ -15,7 +15,7 @@ export type HoopsCameraPermissionStatus = {
 };
 
 export type HoopsCameraRecording = {
-  /** A file:// URI in the app's caches directory. */
+  /** A file:// URI in durable, backup-excluded Application Support storage. */
   uri: string;
 };
 

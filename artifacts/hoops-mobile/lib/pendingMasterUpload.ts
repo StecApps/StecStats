@@ -2,12 +2,19 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { concatSegmentsWithTimeout } from './concatSegmentsWithTimeout';
 import { uploadVideoFile } from './uploadVideoFile';
 import { type GameEvent, type StatLine } from './saveGame';
+import { deleteAttachedRecordings, readRecordingJournals } from './durableRecordings';
+import { startGameReels } from './reelStart';
 
 /** Durable marker for a recorded full-game master. Never remove before attach. */
 export const PENDING_UPLOAD_KEY = 'stec:pending-mobile-upload';
 // Foreground saving and recovery of the SAME game must not overlap. Different
 // games can be saved while an earlier master is uploading.
 const pendingMasterLeases = new Set<string>();
+const activeRecordings = new Set<string>();
+export function setPendingRecordingActive(clientId: string, active: boolean): void {
+  if (active) activeRecordings.add(clientId);
+  else activeRecordings.delete(clientId);
+}
 let storageWrite: Promise<void> = Promise.resolve();
 
 export function tryAcquirePendingMasterLease(clientId: string): boolean {
@@ -38,6 +45,11 @@ export interface PendingUpload {
   uploadedPaths?: string[];
   videoObjectPath?: string;
   savedAt: string;
+  /** Active clips are durable but must not upload until End Game or relaunch. */
+  capturing?: boolean;
+  attached?: boolean;
+  highlightAccepted?: boolean;
+  lowlightAccepted?: boolean;
 }
 
 export interface PendingMasterUploadDeps {
@@ -89,6 +101,42 @@ export async function enqueuePendingMasterUpload(pending: PendingUpload): Promis
   });
 }
 
+/** Native sidecars cover finalization while the JS runtime is suspended. */
+export async function recoverRecordingJournals(): Promise<void> {
+  const records = await readRecordingJournals(activeRecordings);
+  await mutatePending((items) => {
+    const merged = [...items];
+    for (const record of records) {
+      const index = merged.findIndex((item) => item.clientId === record.clientId);
+      if (index < 0) merged.push({ ...record, capturing: false });
+      else {
+        const current = merged[index];
+        const newest = record.savedAt > current.savedAt ? record : current;
+        merged[index] = {
+          ...newest, ...current,
+          // Preserve newer stats but never lose durable server acknowledgements.
+          stats: newest.stats, events: newest.events,
+          teamScore: newest.teamScore, opponentScore: newest.opponentScore,
+          uris: [...new Set([...current.uris, ...record.uris])],
+          capturing: false,
+        };
+      }
+    }
+    return merged.map((item) => ({ ...item, capturing: false }));
+  });
+}
+
+export async function appendPendingClip(pending: PendingUpload, uri: string): Promise<void> {
+  await mutatePending((items) => {
+    const current = items.find((item) => item.clientId === pending.clientId);
+    const updated = {
+      ...current, ...pending,
+      uris: [...new Set([...(current?.uris ?? []), uri])],
+    };
+    return [...items.filter((item) => item.clientId !== pending.clientId), updated];
+  });
+}
+
 export async function removePendingMasterUpload(clientId: string): Promise<void> {
   await mutatePending((items) => items.filter((item) => item.clientId !== clientId));
 }
@@ -96,7 +144,7 @@ export async function removePendingMasterUpload(clientId: string): Promise<void>
 /** Persist a foreground transition without changing any other game's marker. */
 export async function updatePendingMasterUpload(
   clientId: string,
-  update: Partial<Pick<PendingUpload, 'gameId' | 'uploadedPaths' | 'videoObjectPath'>>,
+  update: Partial<Pick<PendingUpload, 'gameId' | 'uploadedPaths' | 'videoObjectPath' | 'attached' | 'highlightAccepted' | 'lowlightAccepted' | 'capturing'>>,
 ): Promise<void> {
   await mutatePending((items) => items.map((item) =>
     item.clientId === clientId ? { ...item, ...update } : item,
@@ -143,6 +191,7 @@ export async function syncPendingMasterUpload(
   deps: PendingMasterUploadDeps,
 ): Promise<{ gameId: number }> {
   let pending = initial;
+  if (pending.capturing) throw new Error('Recording is still active.');
 
   // Creating metadata first makes the game visible in Filming and gives retries
   // a stable server row. POST is safely deduplicated by clientId.
@@ -158,7 +207,7 @@ export async function syncPendingMasterUpload(
   }
 
   let uploadedPaths = pending.uploadedPaths ?? [];
-  for (let index = uploadedPaths.length; index < pending.uris.length; index++) {
+  for (let index = uploadedPaths.length; !pending.attached && index < pending.uris.length; index++) {
     const path = await uploadVideoFile(
       pending.uris[index],
       deps.requestUploadUrl,
@@ -192,30 +241,37 @@ export async function syncPendingMasterUpload(
 
   // This owner-scoped endpoint changes only the master attachment. Do not use
   // the full game PUT here: a relaunch must never rewrite completed stats.
-  const attachResponse = await authenticatedFetch(deps, `/api/games/${pending.gameId}/video`, {
+  if (!pending.attached) {
+    const attachResponse = await authenticatedFetch(deps, `/api/games/${pending.gameId}/video`, {
     method: 'PATCH',
     body: JSON.stringify({ videoObjectPath }),
   });
-  if (attachResponse.status !== 200) {
-    throw new Error(`Video attachment was not confirmed (HTTP ${attachResponse.status}).`);
+    if (attachResponse.status !== 200) {
+      throw new Error(`Video attachment was not confirmed (HTTP ${attachResponse.status}).`);
+    }
+    pending = { ...pending, attached: true };
+    await updatePendingMasterUpload(pending.clientId, { attached: true });
   }
 
   // The server endpoints coalesce already-processing jobs, so retries are safe.
   // Do this after attach; failure here never causes the local master to vanish.
-  const generation = await Promise.allSettled([
-    authenticatedFetch(deps, `/api/games/${pending.gameId}/highlight`, { method: 'POST', body: '{}' }),
-    authenticatedFetch(deps, `/api/games/${pending.gameId}/lowlight`, { method: 'POST', body: '{}' }),
-  ]);
-  // A 400 is a valid terminal result for a reel with no eligible moments
-  // (especially lowlights). Network/5xx failures retain the marker so both
-  // idempotent generation requests are retried on the next recovery cycle.
-  const retryableGenerationError = generation.find((result) =>
-    result.status === 'rejected' && !String(result.reason?.message ?? result.reason).includes('Server error (400)'),
-  );
-  if (retryableGenerationError?.status === 'rejected') throw retryableGenerationError.reason;
-
+  await requestPendingReels(pending, deps);
+  await deleteAttachedRecordings(pending);
   await removePendingMasterUpload(pending.clientId);
   return { gameId: pending.gameId! };
+}
+
+export async function requestPendingReels(pending: PendingUpload, deps: PendingMasterUploadDeps): Promise<void> {
+  if (!pending.gameId) throw new Error('Game ID is required before generating reels.');
+  await startGameReels(pending.gameId, async (kind) => {
+    const token = await deps.getToken();
+    if (!token) throw new Error('Sign in to start reels.');
+    return fetch(`${deps.apiBase}/api/games/${pending.gameId}/${kind}`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: '{}',
+    });
+  }, { highlight: pending.highlightAccepted, lowlight: pending.lowlightAccepted }, async (kind) => {
+    await updatePendingMasterUpload(pending.clientId, kind === 'highlight' ? { highlightAccepted: true } : { lowlightAccepted: true });
+  });
 }
 
 /** Lease-aware entry point used exclusively by automatic recovery. */
@@ -223,6 +279,7 @@ export async function syncPendingMasterUploadIfAvailable(
   pending: PendingUpload,
   deps: PendingMasterUploadDeps,
 ): Promise<{ gameId: number } | null> {
+  if (activeRecordings.has(pending.clientId)) return null;
   if (!tryAcquirePendingMasterLease(pending.clientId)) return null;
   try {
     // A foreground save may have progressed or removed this game since the

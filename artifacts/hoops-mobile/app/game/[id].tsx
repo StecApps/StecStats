@@ -26,6 +26,7 @@ import {
   useGenerateGameHighlight,
   useGetGameLowlight,
   useGenerateGameLowlight,
+  requestUploadUrl,
 } from '@workspace/api-client-react';
 import { useLayoutEffect } from 'react';
 import { Ionicons, Feather } from '@expo/vector-icons';
@@ -33,6 +34,8 @@ import { tekoStyle } from '@/lib/tekoStyle';
 import { saveReviewVideo } from '@/lib/saveReviewVideo';
 import { FullFilmActions } from '@/components/FullFilmActions';
 import { YoutubeUpload } from '@/components/YoutubeUpload';
+import { usePendingReel } from '@/lib/usePendingReel';
+import { syncPendingMasterUploadIfAvailable, type PendingUpload } from '@/lib/pendingMasterUpload';
 import { queueGameYoutubeUpload, getGetGameYoutubeUploadsQueryKey } from '@workspace/api-client-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useParentOffer } from '@/lib/useParentOffer';
@@ -1241,7 +1244,34 @@ function VideoReelActions({ game, colors }: { game: any; colors: any }) {
   );
 }
 
+function ReelStartWaiting({ pending, colors, label, onRetried }: {
+  pending: PendingUpload; colors: any; label: string; onRetried: () => void;
+}) {
+  const { getToken } = useAuth();
+  const [retrying, setRetrying] = useState(false);
+  return (
+    <View style={videoStyle.empty}>
+      <Text style={[videoStyle.emptyText, { color: colors.foreground }]}>{label} waiting to start</Text>
+      <Text style={[videoStyle.emptyText, { color: colors.mutedForeground }]}>Video saved. The reel request will retry automatically when connected.</Text>
+      <TouchableOpacity testID={`retry-pending-${label.toLowerCase()}`} disabled={retrying}
+        onPress={async () => {
+          setRetrying(true);
+          try {
+            await syncPendingMasterUploadIfAvailable(pending, {
+              apiBase: API_BASE, getToken, requestUploadUrl: (body) => requestUploadUrl(body),
+            });
+            onRetried();
+          } catch (error) { Alert.alert('Reel request is still waiting', (error as Error).message); }
+          finally { setRetrying(false); }
+        }}>
+        <Text style={{ color: colors.primary }}>{retrying ? 'Retrying…' : 'Try Again'}</Text>
+      </TouchableOpacity>
+    </View>
+  );
+}
+
 function LowlightSection({ gameId, colors }: { gameId: number; colors: any }) {
+  const pendingVideo = usePendingReel(gameId);
   const { getToken } = useAuth();
   const { downloads, cellularAllowed, downloadManagerReady, setCellularAllowed } = useReelDownloads();
   const getTokenRef = useRef(getToken);
@@ -1492,7 +1522,30 @@ function LowlightSection({ gameId, colors }: { gameId: number; colors: any }) {
     }
   }
 
+  if (pendingVideo && !pendingVideo.attached) return (
+    <View style={videoStyle.empty}>
+      <ActivityIndicator color={colors.primary} />
+      <Text style={[videoStyle.emptyText, { color: colors.foreground }]}>Uploading game video</Text>
+      <Text style={[videoStyle.emptyText, { color: colors.mutedForeground }]}>Lowlights will start after the video is attached. Interrupted files retry automatically when connected.</Text>
+    </View>
+  );
   if (!lowlight) return <ActivityIndicator color={colors.primary} style={{ marginTop: 40 }} />;
+  if (pendingVideo?.attached && !pendingVideo.lowlightAccepted && lowlight.status === 'idle') {
+    return <ReelStartWaiting pending={pendingVideo} colors={colors} label="Lowlights" onRetried={() => { void refetch(); }} />;
+  }
+  if (lowlight.status === 'failed') return (
+    <View style={videoStyle.empty}>
+      <Text style={[videoStyle.emptyText, { color: colors.foreground }]}>Lowlight generation failed</Text>
+      <Text style={[videoStyle.emptyText, { color: colors.mutedForeground }]}>{lowlight.error ?? 'Please try again.'}</Text>
+      <TouchableOpacity testID="retry-lowlights" disabled={generateMutation.isPending}
+        onPress={async () => {
+          try { await generateMutation.mutateAsync({ gameId }); await refetch(); }
+          catch (error) { Alert.alert('Could not start lowlights', (error as Error).message); }
+        }}>
+        <Text style={{ color: colors.primary }}>{generateMutation.isPending ? 'Starting…' : 'Try Again'}</Text>
+      </TouchableOpacity>
+    </View>
+  );
 
   if (lowlight.status === 'ready') {
     return (
@@ -1684,7 +1737,7 @@ function LowlightSection({ gameId, colors }: { gameId: number; colors: any }) {
       <View style={[videoStyle.empty, { gap: 12, paddingHorizontal: 24 }]}>
         <ActivityIndicator color={colors.destructive ?? '#ef4444'} size="large" />
         <Text style={[videoStyle.emptyText, { color: colors.foreground, fontFamily: 'Inter_600SemiBold' }]}>
-          Preparing Lowlight video…
+          {lowlight.status === 'queued' ? 'Lowlight queued' : 'Preparing Lowlight video…'}
         </Text>
         <Text style={[videoStyle.emptyText, { color: colors.mutedForeground, fontSize: 12 }]}>
           {lowlight.status === 'queued' ? 'Waiting for an available video worker' : reelProgressText(lowlight)}
@@ -1739,6 +1792,7 @@ function LowlightSection({ gameId, colors }: { gameId: number; colors: any }) {
 
 type PrivacyStatus = 'public' | 'unlisted' | 'private';
 function HighlightSection({ gameId, colors }: { gameId: number; colors: any }) {
+  const pendingVideo = usePendingReel(gameId);
   const youtubeQueryClient = useQueryClient();
   const { isFree } = useParentOffer();
   const { getToken } = useAuth();
@@ -2298,7 +2352,30 @@ function HighlightSection({ gameId, colors }: { gameId: number; colors: any }) {
     }
   }
 
+  if (pendingVideo && !pendingVideo.attached) return (
+    <View style={videoStyle.empty}>
+      <ActivityIndicator color={colors.primary} />
+      <Text style={[videoStyle.emptyText, { color: colors.foreground }]}>Uploading game video</Text>
+      <Text style={[videoStyle.emptyText, { color: colors.mutedForeground }]}>Highlights will start after the video is attached. Interrupted files retry automatically when connected.</Text>
+    </View>
+  );
   if (!highlight) return <ActivityIndicator color={colors.primary} style={{ marginTop: 40 }} />;
+  if (pendingVideo?.attached && !pendingVideo.highlightAccepted && highlight.status === 'idle') {
+    return <ReelStartWaiting pending={pendingVideo} colors={colors} label="Highlights" onRetried={() => { void refetch(); }} />;
+  }
+  if (highlight.status === 'failed') return (
+    <View style={videoStyle.empty}>
+      <Text style={[videoStyle.emptyText, { color: colors.foreground }]}>Highlight generation failed</Text>
+      <Text style={[videoStyle.emptyText, { color: colors.mutedForeground }]}>{highlight.error ?? 'Please try again.'}</Text>
+      <TouchableOpacity testID="retry-highlights" disabled={generateMutation.isPending}
+        onPress={async () => {
+          try { await generateMutation.mutateAsync({ gameId }); await refetch(); }
+          catch (error) { Alert.alert('Could not start highlights', (error as Error).message); }
+        }}>
+        <Text style={{ color: colors.primary }}>{generateMutation.isPending ? 'Starting…' : 'Try Again'}</Text>
+      </TouchableOpacity>
+    </View>
+  );
 
   if (highlight.status === 'ready') {
     return (

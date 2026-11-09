@@ -75,7 +75,8 @@ describe('iPad recording safeguards', () => {
     expect(source).toContain("addHoopsCameraListener('onLifecycleResume'");
     expect(source).toContain('recordingTerminalIntentRef.current');
     expect(source).toContain('settleRecordingForSave');
-    expect(source).toContain('recordedUrisRef.current.includes(uri)');
+    expect(source).toContain('seenClipUrisRef.current.has(uri)');
+    expect(source).toContain('await appendPendingClip(');
     expect(source).toContain('setUploadRetryGeneration((generation) => generation + 1)');
     expect(source).toContain('handledUploadRetryGenerationRef.current = uploadRetryGeneration');
     expect(source).toContain('void retryFinalizedSave()');

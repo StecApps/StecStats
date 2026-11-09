@@ -35,7 +35,7 @@ import { useOfflineQueueSync } from '@/lib/useOfflineQueueSync';
 import { ReelDownloadProvider } from '@/lib/reelDownloadManager';
 
 SplashScreen.preventAutoHideAsync();
-import { Platform } from 'react-native';
+import { Platform, AppState } from 'react-native';
 import * as Notifications from 'expo-notifications';
 import Constants from 'expo-constants';
 
@@ -286,7 +286,7 @@ function NativePushNotificationSetup() {
   // Deep-link when the coach taps a notification.
   const lastResponse = Notifications.useLastNotificationResponse();
   useEffect(() => {
-    if (!lastResponse) return;
+    if (!lastResponse || !isSignedIn) return;
     const data = lastResponse.notification.request.content.data as
       | Record<string, unknown>
       | null
@@ -299,7 +299,7 @@ function NativePushNotificationSetup() {
       // Season reel or unknown notification — fall back to the Games tab.
       router.replace('/(tabs)/games');
     }
-  }, [lastResponse, router]);
+  }, [lastResponse, router, isSignedIn]);
 
   // Register for push notifications once signed in. Re-runs on sign-in so a
   // fresh token is always registered (tokens can rotate across app installs).
@@ -357,7 +357,7 @@ function NativePushNotificationSetup() {
         const baseUrl = process.env.EXPO_PUBLIC_DOMAIN
           ? `https://${process.env.EXPO_PUBLIC_DOMAIN}`
           : '';
-        await fetch(`${baseUrl}/api/users/me/push-token`, {
+        const registered = await fetch(`${baseUrl}/api/users/me/push-token`, {
           method: 'PUT',
           headers: {
             'Content-Type': 'application/json',
@@ -365,6 +365,7 @@ function NativePushNotificationSetup() {
           },
           body: JSON.stringify({ token: pushToken }),
         });
+        if (!registered.ok) throw new Error(`Push registration failed (HTTP ${registered.status})`);
       } catch (err) {
         // Non-fatal — coach continues without push notifications.
         console.warn('[PushNotifications] Registration failed:', err);
@@ -372,8 +373,12 @@ function NativePushNotificationSetup() {
     }
 
     registerPushToken();
+    const foreground = AppState.addEventListener('change', (state) => {
+      if (state === 'active') void registerPushToken();
+    });
     return () => {
       cancelled = true;
+      foreground.remove();
     };
   }, [isSignedIn, getToken]);
 
