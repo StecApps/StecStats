@@ -48,6 +48,7 @@ export async function uploadVideoFile(
   let lastProgress = Date.now();
   let warned = false;
   let aborted = false;
+  let cancellation: Promise<void> | null = null;
   let inactive = false;
   let rejectAbort!: (error: Error) => void;
   const abortPromise = new Promise<never>((_, reject) => { rejectAbort = reject; });
@@ -57,6 +58,7 @@ export async function uploadVideoFile(
     sessionType: FileSystem.FileSystemSessionType.BACKGROUND,
     headers: { 'Content-Type': contentType },
   }, ({ totalBytesSent, totalBytesExpectedToSend }) => {
+    if (aborted || cancelToken?.cancelled) return;
     if (totalBytesSent > lastBytes) {
       lastBytes = totalBytesSent;
       lastProgress = Date.now();
@@ -67,10 +69,13 @@ export async function uploadVideoFile(
   const abort = () => {
     if (aborted) return;
     aborted = true;
-    void task.cancelAsync().catch(() => {});
+    // Wait for the native task to acknowledge cancellation before releasing
+    // the save lease or letting a retry reuse the source file.
+    cancellation = task.cancelAsync().catch(() => {});
     rejectAbort(new Error(inactive ? 'Video upload stalled: no bytes sent for 3 minutes. Retry when connected.' : UPLOAD_CANCELLED_MSG));
   };
-  if (abortRef) abortRef.current = { abort };
+  const handle = { abort };
+  if (abortRef) abortRef.current = handle;
   // JS timers are not the background transfer engine. Do not cancel a native
   // background task just because JS progress delivery was suspended.
   const foreground = AppState.addEventListener('change', (state) => {
@@ -105,6 +110,8 @@ export async function uploadVideoFile(
   } finally {
     clearInterval(timer);
     foreground.remove();
-    if (abortRef) abortRef.current = null;
+    if (cancellation) await cancellation;
+    // A stale completion must never clear a newer attempt's cancel handle.
+    if (abortRef?.current === handle) abortRef.current = null;
   }
 }

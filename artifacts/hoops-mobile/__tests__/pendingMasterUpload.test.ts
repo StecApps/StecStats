@@ -15,6 +15,7 @@ jest.mock('@/lib/durableRecordings', () => ({
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { uploadVideoFile } from '@/lib/uploadVideoFile';
+import { concatSegmentsWithTimeout } from '@/lib/concatSegmentsWithTimeout';
 import {
   PENDING_UPLOAD_KEY,
   enqueuePendingMasterUpload,
@@ -28,6 +29,7 @@ import {
   appendPendingClip,
   recoverRecordingJournals,
   setPendingRecordingActive,
+  setPendingUploadRetryHeld,
   type PendingUpload,
 } from '@/lib/pendingMasterUpload';
 import { readRecordingJournals, deleteAttachedRecordings } from '@/lib/durableRecordings';
@@ -124,6 +126,38 @@ test('automatic recovery cannot upload an actively recorded game', async () => {
     expect(await syncPendingMasterUploadIfAvailable(pending, deps())).toBeNull();
     expect(upload).not.toHaveBeenCalled();
   } finally { setPendingRecordingActive(pending.clientId, false); }
+});
+
+test('cancelled game stays pending until retry; completed segments are not uploaded again', async () => {
+  const saved = { ...pending, gameId: 77, uris: ['file:///part-1.mov', 'file:///part-2.mov'], uploadedPaths: ['objects/part-1'] };
+  await enqueuePendingMasterUpload(saved);
+  let rejectUpload!: (error: Error) => void;
+  upload.mockImplementationOnce(() => new Promise<string>((_resolve, reject) => { rejectUpload = reject; }));
+  const first = syncPendingMasterUploadIfAvailable(saved, deps());
+  const rejected = expect(first).rejects.toThrow('Upload cancelled');
+  for (let i = 0; i < 20 && !rejectUpload; i++) await Promise.resolve();
+  expect(rejectUpload).toBeDefined();
+  // The screen takes a retry hold before cancelling its transfer.
+  setPendingUploadRetryHeld(saved.clientId, true);
+  try {
+    rejectUpload(new Error('Upload cancelled'));
+    await rejected;
+    expect(await loadPendingMasterUploads()).toEqual([saved]);
+    expect(deleteAttachedRecordings).not.toHaveBeenCalled();
+    expect(await syncPendingMasterUploadIfAvailable(saved, deps())).toBeNull();
+    expect(upload).toHaveBeenCalledTimes(1);
+  } finally {
+    setPendingUploadRetryHeld(saved.clientId, false);
+  }
+  (global as any).fetch = jest.fn()
+    .mockResolvedValueOnce({ ok: true, status: 200 })
+    .mockResolvedValue({ ok: true, status: 202, json: async () => ({ status: 'processing' }) });
+  (concatSegmentsWithTimeout as jest.Mock).mockResolvedValueOnce({ timedOut: false, videoObjectPath: 'objects/merged' });
+  await expect(syncPendingMasterUploadIfAvailable(saved, deps())).resolves.toEqual({ gameId: 77 });
+  expect(upload).toHaveBeenCalledTimes(2);
+  expect(upload.mock.calls.map(call => call[0])).toEqual(['file:///part-2.mov', 'file:///part-2.mov']);
+  expect(deleteAttachedRecordings).toHaveBeenCalledTimes(1);
+  expect(await loadPendingMasterUploads()).toEqual([]);
 });
 test('accepted attachment and both reel jobs precede local cleanup', async () => {
   await enqueuePendingMasterUpload({ ...pending, gameId: 77, uploadedPaths: ['objects/master.mp4'] });

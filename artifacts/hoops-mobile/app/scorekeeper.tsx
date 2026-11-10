@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { linkShareContent } from '@/lib/linkShareContent';
-import { leaveScorekeeperUpload, runScorekeeperSave } from '@/lib/scorekeeperSaveActions';
+import { cancelScorekeeperUpload, leaveScorekeeperUpload, runScorekeeperSave } from '@/lib/scorekeeperSaveActions';
 import { serializeGameEvents } from '@/lib/serializeGameEvents';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import NetInfo from '@react-native-community/netinfo';
@@ -24,6 +24,7 @@ import {
   loadPendingMasterUploads,
   syncPendingMasterUpload,
   setPendingRecordingActive,
+  setPendingUploadRetryHeld,
 } from '@/lib/pendingMasterUpload';
 import { preserveFinishedClip, recordingDirectory, setNativeRecordingContext, finishFallbackRecording } from '@/lib/durableRecordings';
 import { createCourtsideSession, nativeCourtsideDependencies } from '@/lib/courtsideSession';
@@ -344,6 +345,15 @@ export default function ScorekeeperScreen() {
   const [seconds, setSeconds] = useState(0);
   const [running, setRunning] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [cancellingUpload, setCancellingUpload] = useState(false);
+  const foregroundSaveRef = useRef<Promise<void> | null>(null);
+  const cancelInProgressRef = useRef(false);
+  const heldUploadRetryRef = useRef<string | null>(null);
+  useEffect(() => () => {
+    // Leaving returns ownership to app-level recovery. Relaunch also resets
+    // this in-memory hold; the durable pending marker was never removed.
+    if (heldUploadRetryRef.current) setPendingUploadRetryHeld(heldUploadRetryRef.current, false);
+  }, []);
   // The transfer promise and its lease outlive this screen. Never cancel it
   // merely because the user returns to the tabs, or navigate back on completion.
   const uploadScreenDetachedRef = useRef(false);
@@ -2751,18 +2761,26 @@ export default function ScorekeeperScreen() {
   }
 
   async function handleSave() {
+    if (foregroundSaveRef.current) {
+      Alert.alert('Game save in progress', 'Please wait for the current transfer to stop, or use Exit.');
+      return;
+    }
+    const work = runScorekeeperSave({
+      saving,
+      finalized: recordingTerminalIntentRef.current,
+      save: beginGameSave,
+      retry: retryFinalizedSave,
+      busy: () => Alert.alert('Game save in progress', 'You can use Exit to return to your games while the recording uploads.'),
+    });
+    foregroundSaveRef.current = work;
     try {
-      await runScorekeeperSave({
-        saving,
-        finalized: recordingTerminalIntentRef.current,
-        save: beginGameSave,
-        retry: retryFinalizedSave,
-        busy: () => Alert.alert('Game save in progress', 'You can use Exit to return to your games while the recording uploads.'),
-      });
+      await work;
     } catch (error) {
       setSaving(false);
       setUploadProgress(null);
       Alert.alert('Game could not be saved yet', `${(error as Error).message}\nYour local recording has not been deleted. Tap Save Game to retry.`);
+    } finally {
+      if (foregroundSaveRef.current === work) foregroundSaveRef.current = null;
     }
   }
 
@@ -2794,6 +2812,9 @@ export default function ScorekeeperScreen() {
       return;
     }
     if (recordVideo) pendingMasterClientIdRef.current = pendingClientId;
+    // Clear the recovery hold only AFTER acquiring this game's lease.
+    setPendingUploadRetryHeld(pendingClientId, false);
+    heldUploadRetryRef.current = null;
     try {
       await saveWithPendingMasterLease();
     } finally {
@@ -3232,16 +3253,33 @@ export default function ScorekeeperScreen() {
     });
   }
 
-  function handleCancelUpload() {
+  async function handleCancelUpload() {
+    if (cancelInProgressRef.current) return;
+    cancelInProgressRef.current = true;
+    setCancellingUpload(true);
     // Mark the current attempt's token first so every in-flight async stage sees
     // it — even if the XHR doesn't exist yet (fetch/presign phase). Because each
     // handleSave() captures its own token object by closure, a subsequent save
     // attempt's fresh token is unaffected by this mutation.
-    if (uploadAttemptRef.current) uploadAttemptRef.current.cancelled = true;
-    uploadXhrRef.current?.abort();
-    uploadXhrRef.current = null;
+    await cancelScorekeeperUpload({
+      holdRecovery: () => {
+        const clientId = pendingMasterClientIdRef.current;
+        if (clientId) {
+          heldUploadRetryRef.current = clientId;
+          setPendingUploadRetryHeld(clientId, true);
+        }
+      },
+      cancel: () => {
+        if (uploadAttemptRef.current) uploadAttemptRef.current.cancelled = true;
+        uploadXhrRef.current?.abort();
+      },
+      settled: foregroundSaveRef.current,
+    });
     setUploadProgress(null);
     setSaving(false);
+    setCancellingUpload(false);
+    cancelInProgressRef.current = false;
+    if (uploadScreenDetachedRef.current) return;
     Alert.alert(
       'Upload cancelled',
       'Your recording is still on this device. Retry the upload, or save your stats now without video.',
@@ -3839,7 +3877,7 @@ export default function ScorekeeperScreen() {
           <View style={{ gap: 8 }}>
             <View style={[styles.saveBtn, { backgroundColor: colors.primary, flexDirection: 'column', gap: 6 }]}>
               <Text style={[styles.saveBtnText, { fontSize: 14 }]}>
-                Uploading video… {uploadProgress}%
+                {cancellingUpload ? 'Stopping upload — recording kept…' : `Uploading video… ${uploadProgress}%`}
               </Text>
               <View style={styles.uploadTrack}>
                 <View style={[styles.uploadFill, { width: `${uploadProgress}%` as any }]} />
@@ -3847,6 +3885,7 @@ export default function ScorekeeperScreen() {
             </View>
             <TouchableOpacity
               onPress={handleCancelUpload}
+              disabled={cancellingUpload}
               activeOpacity={0.8}
               style={[styles.cancelUploadBtn, { borderColor: colors.border }]}
             >

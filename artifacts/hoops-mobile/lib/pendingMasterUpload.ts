@@ -12,6 +12,13 @@ export const PENDING_UPLOAD_KEY = 'stec:pending-mobile-upload';
 // games can be saved while an earlier master is uploading.
 const pendingMasterLeases = new Set<string>();
 const activeRecordings = new Set<string>();
+// A cancelled foreground transfer waits for the user's retry/exit decision.
+// Automatic recovery must not finish and delete its source underneath that UI.
+const foregroundRetryHolds = new Set<string>();
+export function setPendingUploadRetryHeld(clientId: string, held: boolean): void {
+  if (held) foregroundRetryHolds.add(clientId);
+  else foregroundRetryHolds.delete(clientId);
+}
 export function setPendingRecordingActive(clientId: string, active: boolean): void {
   if (active) activeRecordings.add(clientId);
   else activeRecordings.delete(clientId);
@@ -280,13 +287,14 @@ export async function syncPendingMasterUploadIfAvailable(
   pending: PendingUpload,
   deps: PendingMasterUploadDeps,
 ): Promise<{ gameId: number } | null> {
-  if (activeRecordings.has(pending.clientId)) return null;
+  if (activeRecordings.has(pending.clientId) || foregroundRetryHolds.has(pending.clientId)) return null;
   if (!tryAcquirePendingMasterLease(pending.clientId)) return null;
   try {
     // A foreground save may have progressed or removed this game since the
     // worker took its snapshot. Never replay that stale snapshot.
     const current = (await loadPendingMasterUploads())
       .find((item) => item.clientId === pending.clientId);
+    if (foregroundRetryHolds.has(pending.clientId)) return null;
     return current ? await syncPendingMasterUpload(current, deps) : null;
   } finally {
     releasePendingMasterLease(pending.clientId);

@@ -18,3 +18,15 @@ export async function leaveScorekeeperUpload(actions: {
   await actions.persist();
   actions.leave();
 }
+
+/** Hold recovery before cancelling; drain the old save before offering retry. */
+export async function cancelScorekeeperUpload(actions: {
+  holdRecovery: () => void;
+  cancel: () => void;
+  settled: Promise<unknown> | null;
+}): Promise<void> {
+  actions.holdRecovery();
+  actions.cancel();
+  // The save handler owns its error feedback; cancellation only waits for it.
+  await actions.settled?.catch(() => {});
+}

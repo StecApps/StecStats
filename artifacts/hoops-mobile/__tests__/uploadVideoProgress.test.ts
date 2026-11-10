@@ -4,6 +4,7 @@ jest.mock('react-native', () => ({
 jest.mock('expo-file-system/legacy', () => ({
   getInfoAsync: jest.fn().mockResolvedValue({ exists: true, size: 3_000_000_000, isDirectory: false }),
   createUploadTask: jest.fn(),
+  deleteAsync: jest.fn(),
   FileSystemUploadType: { BINARY_CONTENT: 0 },
   FileSystemSessionType: { BACKGROUND: 0 },
 }));
@@ -125,4 +126,50 @@ test('a TestFlight container change does not make an existing durable movie fail
   );
   finish({ status: 200 });
   await expect(work).resolves.toBe('/objects/master');
+});
+
+test('cancel then retry waits for native cancellation, retains the file, and gets a fresh URL', async () => {
+  let acknowledgeCancel!: () => void;
+  cancel.mockImplementationOnce(() => new Promise<void>(resolve => { acknowledgeCancel = resolve; }));
+  request
+    .mockResolvedValueOnce({ uploadURL: 'https://storage.test/first', objectPath: '/objects/first' })
+    .mockResolvedValueOnce({ uploadURL: 'https://storage.test/retry', objectPath: '/objects/retry' });
+  const ref: { current: { abort(): void } | null } = { current: null };
+  const firstToken = { cancelled: false };
+  const firstProgress = jest.fn();
+  const first = uploadVideoFile('file:///game.mov', request, firstProgress, ref, firstToken);
+  const rejected = expect(first).rejects.toThrow('Upload cancelled');
+  await jest.advanceTimersByTimeAsync(0);
+  const oldProgress = progress;
+  const oldFinish = finish;
+  let settled = false;
+  void first.catch(() => {}).finally(() => { settled = true; });
+  firstToken.cancelled = true;
+  ref.current!.abort();
+  await jest.advanceTimersByTimeAsync(0);
+  expect(settled).toBe(false);
+  expect(ref.current).not.toBeNull();
+  acknowledgeCancel();
+  await rejected;
+  expect(ref.current).toBeNull();
+
+  const retryProgress = jest.fn();
+  const retry = uploadVideoFile('file:///game.mov', request, retryProgress, ref, { cancelled: false });
+  await jest.advanceTimersByTimeAsync(0);
+  const retryHandle = ref.current;
+  oldProgress({ totalBytesSent: 3000, totalBytesExpectedToSend: 3000 });
+  oldFinish({ status: 200 });
+  await jest.advanceTimersByTimeAsync(0);
+  expect(ref.current).toBe(retryHandle);
+  expect(firstProgress.mock.calls).toEqual([[0]]);
+  expect(retryProgress.mock.calls).toEqual([[0]]);
+  expect(request).toHaveBeenCalledTimes(2);
+  expect(FS.createUploadTask).toHaveBeenNthCalledWith(
+    2, 'https://storage.test/retry', 'file:///game.mov', expect.anything(), expect.any(Function),
+  );
+  expect(FS.getInfoAsync).toHaveBeenNthCalledWith(1, 'file:///game.mov');
+  expect(FS.getInfoAsync).toHaveBeenNthCalledWith(2, 'file:///game.mov');
+  finish({ status: 200 });
+  await expect(retry).resolves.toBe('/objects/retry');
+  expect(FS.deleteAsync).not.toHaveBeenCalled();
 });

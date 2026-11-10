@@ -1,4 +1,4 @@
-import { leaveScorekeeperUpload, runScorekeeperSave } from '../lib/scorekeeperSaveActions';
+import { cancelScorekeeperUpload, leaveScorekeeperUpload, runScorekeeperSave } from '../lib/scorekeeperSaveActions';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -59,7 +59,7 @@ test('actual buttons call the tested save and exit handlers; leaving does not ab
   expect(screen).toContain('testID="save-game"');
   expect(screen).toContain('onPress={confirmSave}');
   expect(screen).toContain("onPress: handleSave");
-  expect(screen).toContain('await runScorekeeperSave(');
+  expect(screen).toContain('const work = runScorekeeperSave(');
   expect(screen).toContain('retry: retryFinalizedSave');
   expect(screen).toContain('testID="exit-during-upload"');
   const exit = screen.slice(screen.indexOf('async function exitWhileUploading()'), screen.indexOf('async function doMergeAndSave('));
@@ -72,4 +72,21 @@ test('actual buttons call the tested save and exit handlers; leaving does not ab
   expect(screen).toContain("text: 'Save Game', style: 'default', onPress: () => void doSaveGame(null)");
   expect(screen).toContain('flexShrink: 0, minHeight: primaryTarget + 14');
   expect(screen).toContain("{!saving && cameraToolbar}");
+});
+
+test('Cancel holds automatic recovery before abort and waits before exposing Retry', async () => {
+  const order: string[] = [];
+  let settle!: () => void;
+  const work = cancelScorekeeperUpload({
+    holdRecovery: () => { order.push('hold'); },
+    cancel: () => { order.push('cancel'); },
+    settled: new Promise<void>(resolve => { settle = resolve; }),
+  }).then(() => { order.push('retry-ready'); });
+  expect(order).toEqual(['hold', 'cancel']);
+  settle();
+  await work;
+  expect(order).toEqual(['hold', 'cancel', 'retry-ready']);
+  expect(screen).toContain('await cancelScorekeeperUpload(');
+  const retry = screen.slice(screen.indexOf('async function retryFinalizedSave()'), screen.indexOf('async function saveWithPendingMasterLease()'));
+  expect(retry.indexOf('tryAcquirePendingMasterLease(')).toBeLessThan(retry.indexOf('setPendingUploadRetryHeld(pendingClientId, false)'));
 });
