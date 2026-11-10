@@ -63,7 +63,7 @@ export function selectRevenueCatPackage<T extends PackageLike>(packages: T[], ch
 
 export function getPurchaseDisclosure(choice: PurchaseChoice, price: string) {
   return choice === 'seasonPass'
-    ? `${price} — one payment for this season, no renewal. Charged when you confirm your purchase.`
+    ? `6 months of Pro — one payment of ${price}, no renewal and no free trial. Starts on purchase; if your Season Pass is active, adds 6 months to its end date.`
     : `14-day free trial, then ${price} per ${choice === 'annual' ? 'year' : 'month'}. Automatically renews unless canceled at least 24 hours before the end of the current period. Payment will be charged to your store account. Manage or cancel in your account settings.`;
 }
 

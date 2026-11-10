@@ -28,7 +28,8 @@ describe('optional Season Pass selection', () => {
     const copy = getPurchaseDisclosure('seasonPass', season.product.priceString);
     expect(copy).toContain('€28,49');
     expect(copy).toContain('no renewal');
-    expect(copy).not.toMatch(/auto|trial/i);
+    expect(copy).toContain('no free trial');
+    expect(copy).not.toMatch(/Automatically renews|14-day free trial/i);
     expect(getPurchaseDisclosure('annual', annual.product.priceString)).toContain('14-day free trial');
     expect(getPurchaseDisclosure('monthly', monthly.product.priceString)).toContain('Automatically renews');
   });

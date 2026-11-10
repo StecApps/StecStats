@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { useLocation, useSearch } from "wouter";
 import { useUser } from "@clerk/react";
-import { useCreateCheckoutSession } from "@workspace/api-client-react";
+import { useCreateCheckoutSession, useGetBillingPrices } from "@workspace/api-client-react";
+import { priceLabel, annualSavings } from "@/lib/billing-prices";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -14,7 +15,7 @@ import { clearPendingCheckoutIntent, PENDING_CHECKOUT_KEY } from "@/lib/checkout
 export { PENDING_CHECKOUT_KEY };
 export const FAILED_CHECKOUT_KEY = "stec-failed-checkout";
 
-export type CheckoutIntent = { interval: "month" | "year"; tier: "pro" | "premium" };
+export type CheckoutIntent = { interval: "month" | "year" | "season_pass"; tier: "pro" | "premium" };
 
 export function encodeCheckoutIntent(intent: CheckoutIntent): string {
   return JSON.stringify(intent);
@@ -25,7 +26,7 @@ export function decodeCheckoutIntent(raw: string | null): CheckoutIntent | null 
   try {
     const parsed = JSON.parse(raw);
     if (
-      (parsed.interval === "month" || parsed.interval === "year") &&
+      (parsed.interval === "month" || parsed.interval === "year" || parsed.interval === "season_pass") &&
       (parsed.tier === "pro" || parsed.tier === "premium")
     ) {
       return parsed as CheckoutIntent;
@@ -46,7 +47,12 @@ export default function Pricing() {
   const [, setLocation] = useLocation();
   const { toast } = useToast();
   const { isSignedIn, isLoaded } = useUser();
-  const [interval, setInterval] = useState<"month" | "year">("month");
+  const [interval, setInterval] = useState<"month" | "year" | "season_pass">("month");
+  const { data: prices, isLoading: pricesLoading } = useGetBillingPrices();
+  const isPass = interval === "season_pass";
+  const selectedPrice = isPass ? prices?.seasonPass : interval === "year" ? prices?.annual : prices?.monthly;
+  const selectedLabel = pricesLoading ? "Loading price…" : priceLabel(selectedPrice);
+  const savings = annualSavings(prices);
   const checkout = useCreateCheckoutSession();
 
   const handleStartFree = () => {
@@ -57,6 +63,10 @@ export default function Pricing() {
   };
 
   const handleStartTrial = async (tier: "pro" | "premium" = "pro") => {
+    if (!selectedPrice?.available) {
+      toast({ title: "Not available yet", description: "This plan is not available yet. Please try again later or choose another option." });
+      return;
+    }
     if (!isLoaded) return;
 
     trackEvent("subscription_trial_selected", {
@@ -79,8 +89,8 @@ export default function Pricing() {
         location: "pricing",
       });
       window.location.href = res.url;
-    } catch {
-      toast({ title: "Error", description: "Failed to start checkout. Please try again.", variant: "destructive" });
+    } catch (error) {
+      toast({ title: "Checkout unavailable", description: (error as { data?: { error?: string } }).data?.error ?? "Failed to start checkout. Please try again.", variant: "destructive" });
     }
   };
 
@@ -99,10 +109,11 @@ export default function Pricing() {
           </p>
         </div>
 
-        <Tabs value={interval} onValueChange={(v) => setInterval(v as "month" | "year")}>
+        <Tabs value={interval} onValueChange={(v) => setInterval(v as typeof interval)}>
           <TabsList>
             <TabsTrigger value="month" data-testid="tab-monthly">Monthly</TabsTrigger>
-            <TabsTrigger value="year" data-testid="tab-annual">Annual — save ~30%</TabsTrigger>
+            <TabsTrigger value="year" data-testid="tab-annual">Annual{savings ? ` — save ${savings}%` : ""}</TabsTrigger>
+            <TabsTrigger value="season_pass" data-testid="tab-season-pass">Season Pass</TabsTrigger>
           </TabsList>
         </Tabs>
 
@@ -135,7 +146,7 @@ export default function Pricing() {
 
           <Card id="pro-trial" className="border-primary/50 shadow-md relative overflow-hidden">
             <div className="absolute top-0 right-0 bg-primary text-primary-foreground text-[10px] font-bold uppercase tracking-widest px-3 py-1 rounded-bl-lg">
-              14-day free trial
+              {isPass ? "6 months · no renewal" : "14-day free trial"}
             </div>
             <CardHeader>
               <div className="flex items-center gap-2">
@@ -143,11 +154,10 @@ export default function Pricing() {
                 <CardTitle className="font-display text-2xl uppercase tracking-wide">Pro</CardTitle>
               </div>
               <CardDescription className="text-3xl font-display font-bold text-foreground pt-2">
-                {interval === "month" ? (
-                  <>$9.99<span className="text-sm font-sans font-normal text-muted-foreground"> / month</span></>
-                ) : (
-                  <>$79<span className="text-sm font-sans font-normal text-muted-foreground"> / year</span></>
-                )}
+                {selectedLabel}
+                {selectedPrice?.available && <span className="text-sm font-sans font-normal text-muted-foreground">
+                  {isPass ? " / 6 months" : interval === "year" ? " / year" : " / month"}
+                </span>}
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
@@ -164,17 +174,17 @@ export default function Pricing() {
               <Button
                 className="w-full font-display uppercase tracking-wide"
                 onClick={() => handleStartTrial("pro")}
-                disabled={checkout.isPending || !isLoaded}
+                disabled={checkout.isPending || !isLoaded || pricesLoading}
                 data-testid="button-start-trial"
               >
                 {checkout.isPending ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : null}
-                Try Pro Free for 14 Days
+                {isPass ? "Get 6 months of Pro" : "Try Pro Free for 14 Days"}
               </Button>
               <p className="text-xs leading-relaxed text-muted-foreground" data-testid="trial-terms">
-                Optional trial with all Pro features. Card required; no subscription charge for 14 days.
-                Then {interval === "month" ? "$9.99/month" : "$79/year"}, billed automatically unless you cancel
-                before your trial ends. Stripe shows your exact first charge date before you confirm.
-                Cancel through Billing → Manage subscription.
+                {isPass
+                  ? `6 months of Pro. One payment${selectedPrice?.available ? ` of ${selectedLabel}` : ""}, no renewal and no free trial. Starts on payment; if your Season Pass is active, adds 6 months to its end date.`
+                  : `Optional trial with all Pro features. Card required; no subscription charge for 14 days. Then ${selectedLabel}/${interval === "month" ? "month" : "year"}, billed automatically unless you cancel before your trial ends. Stripe shows your exact first charge date. Cancel through Billing → Manage subscription.`}
+                {!selectedPrice?.available && !pricesLoading && " This option is not available yet. Please try again later."}
               </p>
             </CardContent>
           </Card>

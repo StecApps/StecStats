@@ -1,0 +1,121 @@
+/** @jest-environment node */
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+const guard = require('../scripts/production-update-guard.cjs');
+const { main } = require('../scripts/publish-production-update.cjs');
+const KEY = 'EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY';
+const live = `pk_live_${Buffer.from('clerk.stecstats.stecco.org$').toString('base64')}`;
+const app = { expo: { runtimeVersion: guard.EXPECTED_RUNTIME } };
+const eas = { build: { production: { environment: 'production', channel: 'production', env: { ...guard.REQUIRED } } } };
+const rows = () => [{ name: KEY, value: live, visibility: 'SENSITIVE', type: 'STRING', scope: 'PROJECT' }];
+const resolve = (overrides = {}) => guard.resolveProductionEnvironment({ shell: {}, eas, app, variables: rows(), ...overrides });
+
+describe('production update environment guard', () => {
+  test('production settings win over dev shell values; EAS provides the key', () => {
+    const result = resolve({ shell: { APP_ENV: 'development', EXPO_PUBLIC_DOMAIN: 'dev.example.test', EXPO_PUBLIC_CLERK_PROXY_URL: 'https://dev.example.test', [KEY]: 'pk_test_fixture', NODE_OPTIONS: '--not-a-real-flag' } });
+    expect(result.env.APP_ENV).toBe('production');
+    expect(result.env.EXPO_PUBLIC_DOMAIN).toBe('stecstats.com');
+    expect(result.env.EXPO_PUBLIC_CLERK_PROXY_URL).toBe('https://stecstats.com/api/__clerk');
+    expect(result.env[KEY] === live).toBe(true);
+    expect(result.sources[KEY]).toContain('EAS production');
+    expect(result.env.EXPO_NO_DOTENV).toBe('1');
+    expect(result.env.NODE_OPTIONS).not.toContain('--not-a-real-flag');
+  });
+  test.each(Object.entries(guard.REQUIRED))('checks the actual EAS override for %s, not only eas.json', (name) => {
+    expect(() => resolve({ variables: [...rows(), { name, value: 'development-value' }] })).toThrow(`invalid ${name}`);
+  });
+  test.each(['pk_test_fixture', `pk_live_${Buffer.from('other.example.test$').toString('base64')}`, 'malformed'])('rejects a nonproduction or wrong-host key without logging it', value => {
+    let message = '';
+    try { resolve({ variables: [{ ...rows()[0], value }] }); } catch (error) { message = (error as Error).message; }
+    expect(message).toContain(KEY);
+    expect(message.includes(value)).toBe(false);
+  });
+  test('never substitutes even a live shell key when EAS production is missing it', () => {
+    expect(() => resolve({ shell: { [KEY]: live }, variables: [] })).toThrow('never a fallback');
+  });
+  test.each(['SECRET', 'FILE'])('rejects unavailable secret or file key %s', kind => {
+    expect(() => resolve({ variables: [{ ...rows()[0], visibility: kind === 'SECRET' ? kind : 'SENSITIVE', type: kind === 'FILE' ? kind : 'STRING' }] })).toThrow('readable');
+  });
+  test('rejects another runtime and nonproduction channel/environment', () => {
+    expect(() => resolve({ app: { expo: { runtimeVersion: 'old-runtime' } } })).toThrow('runtimeVersion');
+    expect(() => resolve({ eas: { build: { production: { ...eas.build.production, channel: 'preview' } } } })).toThrow('production environment and channel');
+  });
+  test('rejects remote NODE_OPTIONS that could replace the validation preload', () => {
+    expect(() => resolve({ variables: [...rows(), { name: 'NODE_OPTIONS', value: '--require unsafe.cjs' }] })).toThrow('NODE_OPTIONS');
+  });
+  test('finds Expo production dotenv files without loading their contents', () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'production-guard-'));
+    try {
+      fs.writeFileSync(path.join(directory, '.env.production.local'), `${KEY}=pk_test_fixture`);
+      expect(guard.findDotenvFiles(directory)).toContain(path.join(directory, '.env.production.local'));
+      expect(resolve().env.EXPO_NO_DOTENV).toBe('1');
+    } finally { fs.rmSync(directory, { recursive: true, force: true }); }
+  });
+  test('reads the correct project/production with a read-only GraphQL query', async () => {
+    const fetchMock = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ data: { app: { byId: { environmentVariablesIncludingSensitive: rows() } } } }) });
+    await guard.readProductionVariables('project-fixture', 'token-fixture', fetchMock);
+    const request = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(request.variables).toEqual({ appId: 'project-fixture', environment: 'PRODUCTION' });
+    expect(request.query.trim().startsWith('query')).toBe(true);
+    expect(request.query).not.toContain('mutation');
+  });
+  test('fails closed on credentials, remote/network errors and malformed JSON', async () => {
+    await expect(guard.readProductionVariables('p', '', jest.fn())).rejects.toThrow('EXPO_TOKEN');
+    await expect(guard.readProductionVariables('p', 't', jest.fn().mockRejectedValue(new Error('private response')))).rejects.not.toThrow('private response');
+    await expect(guard.readProductionVariables('p', 't', jest.fn().mockResolvedValue({ ok: false, status: 403 }))).rejects.toThrow('HTTP 403');
+    await expect(guard.readProductionVariables('p', 't', jest.fn().mockResolvedValue({ ok: true, json: async () => { throw new Error('private body'); } }))).rejects.toThrow('invalid settings document');
+    await expect(guard.readProductionVariables('p', 't', jest.fn().mockResolvedValue({ ok: true, json: async () => ({ errors: [{}] }) }))).rejects.toThrow('EAS rejected');
+  });
+  test('requires an HTTP-successful Clerk environment document', async () => {
+    await expect(guard.verifyProductionProxy(guard.REQUIRED, jest.fn().mockResolvedValue({ ok: true, json: async () => ({ auth_config: {} }) }))).resolves.toBeUndefined();
+    await expect(guard.verifyProductionProxy(guard.REQUIRED, jest.fn().mockResolvedValue({ ok: false, status: 502 }))).rejects.toThrow('HTTP 502');
+    await expect(guard.verifyProductionProxy(guard.REQUIRED, jest.fn().mockResolvedValue({ ok: true, json: async () => ({}) }))).rejects.toThrow('environment document');
+  });
+  test('guard-only preparation probes production and only logs key type/source', async () => {
+    const log = jest.fn(); const probe = jest.fn();
+    await guard.prepareProductionUpdate({ shell: {}, readVariables: async () => rows(), probe, log });
+    expect(probe).toHaveBeenCalledTimes(1);
+    const output = log.mock.calls.flat().join('\n');
+    expect(output.includes(live)).toBe(false);
+    expect(output).toContain('valid pk_live');
+    expect(output).toContain('EAS production');
+  });
+  test('dry run and guard rejection can never invoke the release subprocess', async () => {
+    const spawn = jest.fn();
+    const log = jest.spyOn(console, 'log').mockImplementation(() => {});
+    const error = jest.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      expect(await main({ prepare: async () => resolve(), spawn, dryRun: true })).toBe(0);
+      expect(await main({ prepare: async () => { throw new Error('blocked'); }, spawn })).toBe(1);
+      expect(spawn).not.toHaveBeenCalled();
+    } finally { log.mockRestore(); error.mockRestore(); }
+  });
+  test('the existing release subprocess receives precisely the guarded env and mobile cwd', async () => {
+    const result = resolve(); const spawn = jest.fn().mockReturnValue({ status: 0 });
+    expect(await main({ prepare: async () => result, spawn })).toBe(0);
+    // Mock only: no release command is executed by this test.
+    expect(spawn.mock.calls[0][2].env === result.env).toBe(true);
+    expect(spawn.mock.calls[0][2].cwd).toBe(guard.MOBILE_ROOT);
+  });
+  test('actual Node export subprocess rejects late overrides and dotenv re-enabling', () => {
+    const env = resolve().env;
+    const safe = spawnSync(process.execPath, ['-e', "process.stdout.write('safe')"], { env, encoding: 'utf8' });
+    expect(safe.status).toBe(0);
+    expect(safe.stdout).toBe('safe');
+    for (const code of [
+      "process.env.EXPO_PUBLIC_DOMAIN='dev.example.test'",
+      "delete process.env.EXPO_PUBLIC_CLERK_PROXY_URL",
+      "require('node:child_process').spawnSync(process.execPath,['-e','0'],{env:{...process.env,EXPO_PUBLIC_DOMAIN:'wrong'}})",
+      "require('node:child_process').spawnSync(process.execPath,['-e','0'],{env:{...process.env,NODE_OPTIONS:''}})",
+    ]) {
+      const failed = spawnSync(process.execPath, ['-e', code], { env, encoding: 'utf8' });
+      expect(failed.status).not.toBe(0);
+      expect(failed.stderr.includes(live)).toBe(false);
+      expect(failed.stderr).toContain('Production guard stopped');
+    }
+    const invalid = spawnSync(process.execPath, ['-e', '0'], { env: { ...env, [KEY]: 'pk_test_fixture' }, encoding: 'utf8' });
+    expect(invalid.status).not.toBe(0);
+  });
+});

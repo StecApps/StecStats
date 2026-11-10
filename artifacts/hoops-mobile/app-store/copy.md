@@ -30,7 +30,7 @@ Add your player and organize their teams and games. Coaches can also manage rost
 **Start Free. Grow With Your Player.**
 Free includes one player, current-season stats, and basic box scores. Pro adds unlimited players and seasons, career stats, live streaming, saved video, highlight reels, and a shareable player profile.
 
-Monthly and annual Pro options are available with a 14-day free trial for eligible purchases. Subscriptions renew automatically unless canceled. Where offered, Season Pass is a separate one-time purchase with no renewal; see the app and store purchase sheet for its price and access terms.
+Monthly and annual Pro options are available with a 14-day free trial for eligible purchases. Subscriptions renew automatically unless canceled. Where offered, Season Pass gives 6 months of Pro from purchase, with one payment, no renewal and no free trial. An additional purchase while the pass is active adds 6 months to its end date. See the store purchase sheet for your localized price.
 
 ---
 

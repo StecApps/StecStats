@@ -530,6 +530,19 @@ export interface ErrorEnvelope {
   error: string;
 }
 
+export interface BillingPlanPrice {
+  available: boolean;
+  amount: number | null;
+  currency: string | null;
+  priceId: string | null;
+}
+
+export interface BillingPriceCatalog {
+  monthly: BillingPlanPrice;
+  annual: BillingPlanPrice;
+  seasonPass: BillingPlanPrice;
+}
+
 /**
  * Effective plan derived from Stripe subscription status.
  */
@@ -545,12 +558,14 @@ export const BillingStatusPlan = {
 export interface BillingStatus {
   /** Effective plan derived from Stripe subscription status. */
   plan: BillingStatusPlan;
-  /** Raw Stripe subscription status (e.g. trialing, active, past_due, canceled), or null if never subscribed. */
+  /** Stripe subscription status, season_pass for pass-only access, or null when unpaid. */
   status: string | null;
   currentPeriodEnd?: string | null;
   trialEnd?: string | null;
   cancelAtPeriodEnd: boolean;
   hasSoccer?: boolean;
+  /** Six-month Season Pass expiry; independent of a recurring subscription. */
+  seasonPassEnd?: string | null;
 }
 
 /**
@@ -562,6 +577,7 @@ export type CreateCheckoutSessionInputInterval = typeof CreateCheckoutSessionInp
 export const CreateCheckoutSessionInputInterval = {
   month: 'month',
   year: 'year',
+  season_pass: 'season_pass',
 } as const;
 
 /**

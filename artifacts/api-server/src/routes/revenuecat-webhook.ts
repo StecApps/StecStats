@@ -2,6 +2,7 @@ import type { Request, Response } from "express";
 import { eq } from "drizzle-orm";
 import { db, usersTable } from "@workspace/db";
 import { logger } from "../lib/logger";
+import { handleSeasonPassRevenueCatEvent } from "../lib/seasonPassWebhooks";
 
 /**
  * POST /api/revenuecat/webhook
@@ -88,6 +89,10 @@ export async function handleRevenueCatWebhook(req: Request, res: Response): Prom
   ]);
 
   try {
+    if (await handleSeasonPassRevenueCatEvent(event)) {
+      res.status(200).json({ received: true });
+      return;
+    }
     if (GRANT_EVENTS.has(eventType)) {
       // Determine tier from entitlement IDs
       const entitlementIds = (event["entitlement_ids"] as string[] | undefined) ?? [];

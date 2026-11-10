@@ -2704,6 +2704,7 @@ router.get("/games/:gameId/stream/:type", async (req, res) => {
         owner?.stripeCustomerId ?? null,
         owner?.email,
         owner?.revenueCatEntitlement,
+        entry.ownerId,
       );
       if (!isPro(ents)) {
         streamTokens.delete(token);
@@ -2854,6 +2855,7 @@ async function revalidateHlsEntitlement(entry: StreamTokenEntry, token: string):
       owner?.stripeCustomerId ?? null,
       owner?.email,
       owner?.revenueCatEntitlement,
+      entry.ownerId,
     );
     if (!isPro(ents)) { streamTokens.delete(token); return false; }
     entry.entitlementOkUntil = Date.now() + STREAM_ENTITLEMENT_RECHECK_MS;

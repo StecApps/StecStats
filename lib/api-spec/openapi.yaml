@@ -781,6 +781,32 @@ paths:
               schema:
                 $ref: "#/components/schemas/ImportResult"
 
+  /billing/prices:
+    get:
+      operationId: getBillingPrices
+      tags: [billing]
+      summary: Current Stripe checkout prices
+      responses:
+        "200":
+          description: Available plans and current prices
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BillingPriceCatalog"
+
+  /billing/season-pass/restore:
+    post:
+      operationId: restoreSeasonPass
+      tags: [billing]
+      summary: Restore verified Apple Season Pass purchases without extending them again
+      responses:
+        "200":
+          description: Reconciled access
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BillingStatus"
+
   /billing/status:
     get:
       operationId: getBillingStatus
@@ -1484,6 +1510,33 @@ components:
         error:
           type: string
 
+    BillingPlanPrice:
+      type: object
+      required: [available, amount, currency, priceId]
+      properties:
+        available:
+          type: boolean
+        amount:
+          type: integer
+          nullable: true
+        currency:
+          type: string
+          nullable: true
+        priceId:
+          type: string
+          nullable: true
+
+    BillingPriceCatalog:
+      type: object
+      required: [monthly, annual, seasonPass]
+      properties:
+        monthly:
+          $ref: "#/components/schemas/BillingPlanPrice"
+        annual:
+          $ref: "#/components/schemas/BillingPlanPrice"
+        seasonPass:
+          $ref: "#/components/schemas/BillingPlanPrice"
+
     BillingStatus:
       type: object
       required: [plan, status, cancelAtPeriodEnd]
@@ -1495,7 +1548,7 @@ components:
         status:
           type: string
           nullable: true
-          description: Raw Stripe subscription status (e.g. trialing, active, past_due, canceled), or null if never subscribed.
+          description: Stripe subscription status, season_pass for pass-only access, or null when unpaid.
         currentPeriodEnd:
           type: string
           format: date-time
@@ -1509,6 +1562,11 @@ components:
         hasSoccer:
           type: boolean
           default: false
+        seasonPassEnd:
+          type: string
+          format: date-time
+          nullable: true
+          description: Six-month Season Pass expiry; independent of a recurring subscription.
 
     CreateCheckoutSessionInput:
       type: object
@@ -1516,7 +1574,7 @@ components:
       properties:
         interval:
           type: string
-          enum: [month, year]
+          enum: [month, year, season_pass]
           description: Billing interval.
         tier:
           type: string

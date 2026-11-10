@@ -1,5 +1,6 @@
 import { useEffect, useState, useCallback } from "react";
-import { useGetBillingStatus, getGetBillingStatusQueryKey, useCreateCheckoutSession, useCreateBillingPortalSession } from "@workspace/api-client-react";
+import { useGetBillingStatus, getGetBillingStatusQueryKey, useCreateCheckoutSession, useCreateBillingPortalSession, useGetBillingPrices } from "@workspace/api-client-react";
+import { priceLabel } from "@/lib/billing-prices";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -88,6 +89,10 @@ export default function Billing() {
     },
   });
   const checkout = useCreateCheckoutSession();
+  const { data: prices } = useGetBillingPrices();
+  const monthlyPrice = priceLabel(prices?.monthly);
+  const annualPrice = priceLabel(prices?.annual);
+  const seasonPassPrice = priceLabel(prices?.seasonPass);
   const portal = useCreateBillingPortalSession();
   const youtube = useYoutubeStatus();
 
@@ -156,7 +161,7 @@ export default function Billing() {
     }
   }, [checkoutResult, toast]);
 
-  const handleUpgrade = async (interval: "month" | "year", tier: "pro" | "premium" | "soccer" = "pro") => {
+  const handleUpgrade = async (interval: "month" | "year" | "season_pass", tier: "pro" | "premium" | "soccer" = "pro") => {
     try {
       const res = await checkout.mutateAsync({ data: { interval, tier } });
       try { localStorage.removeItem(FAILED_CHECKOUT_KEY); } catch {}
@@ -166,8 +171,8 @@ export default function Billing() {
         location: "billing",
       });
       window.location.href = res.url;
-    } catch {
-      toast({ title: "Error", description: "Failed to start checkout. Please try again.", variant: "destructive" });
+    } catch (error) {
+      toast({ title: "Checkout unavailable", description: (error as { data?: { error?: string } }).data?.error ?? "Failed to start checkout. Please try again.", variant: "destructive" });
     }
   };
 
@@ -331,7 +336,9 @@ export default function Billing() {
   const hasSoccer = status?.hasSoccer ?? false;
   const periodEnd = formatDate(status?.currentPeriodEnd);
   const planLabel = isPremium ? "Premium Plan" : isPro ? "Pro Plan" : "Free Plan";
-  const planDescription = isPremium && isTrialing && trialEnd
+  const planDescription = status?.status === "season_pass"
+    ? `Your Season Pass gives Pro access until ${formatDate(String(status.seasonPassEnd))}. No automatic renewal.`
+    : isPremium && isTrialing && trialEnd
     ? `You're in your free trial. It ends on ${trialEnd}.`
     : isPremium && status?.cancelAtPeriodEnd && periodEnd
       ? `Your Premium subscription will end on ${periodEnd}.`
@@ -472,6 +479,25 @@ export default function Billing() {
         </CardContent>
       </Card>
 
+      <Card data-testid="season-pass-plan">
+        <CardHeader>
+          <CardTitle>Season Pass — 6 months of Pro</CardTitle>
+          <CardDescription>{seasonPassPrice} · one payment, no renewal, no free trial</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <p className="text-sm text-muted-foreground">
+            Starts on payment. If your Season Pass is still active, this adds 6 months to its end date.
+            A Season Pass does not cancel a separate Monthly or Annual subscription.
+          </p>
+          {status?.seasonPassEnd && <p data-testid="season-pass-end">
+            Season Pass access ends {formatDate(String(status.seasonPassEnd))}.
+          </p>}
+          {!prices?.seasonPass.available && <p className="text-sm">Season Pass is not available yet. Please check back later.</p>}
+          <Button onClick={() => handleUpgrade("season_pass")} disabled={checkout.isPending || !prices?.seasonPass.available}
+            data-testid="button-buy-season-pass">Get 6 months of Pro</Button>
+        </CardContent>
+      </Card>
+
       {/* Soccer add-on — shown to Pro/Premium users who don't have it yet */}
       {(isPro || isPremium) && !hasSoccer && (
         <Card className="border-green-700/40 bg-green-950/20">
@@ -553,7 +579,7 @@ export default function Billing() {
                 <CardTitle className="font-display text-xl uppercase tracking-wide">Pro</CardTitle>
                 {isPro && <Badge variant="default">Current</Badge>}
               </div>
-              <CardDescription>14-day free trial, then $9.99/mo or $79/yr</CardDescription>
+              <CardDescription>14-day free trial, then {monthlyPrice}/mo or {annualPrice}/yr</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
               <ul className="space-y-2">
@@ -592,7 +618,7 @@ export default function Billing() {
               {!isPro && (
                 <p className="text-xs leading-relaxed text-muted-foreground">
                   Optional 14-day trial with all Pro features. Card required. No subscription charge for 14 days,
-                  then $9.99/month or $79/year for the plan you select, automatically billed unless you cancel
+                  then {monthlyPrice}/month or {annualPrice}/year for the plan you select, automatically billed unless you cancel
                   before the trial ends. Review the exact first charge date in Stripe Checkout.
                   Prefer not to add a card? Keep using Free.
                 </p>

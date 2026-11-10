@@ -12,3 +12,4 @@ export * from "./purchase-events";
 export * from "./retained-game-films";
 export * from "./paid-subscriptions";
 export * from "./branded-film-exports";
+export * from "./season-passes";

@@ -9,8 +9,11 @@ import {
 } from "@workspace/api-zod";
 import { requireAuth } from "../middlewares/requireAuth";
 import { getUncachableStripeClient, getStripeSync } from "../lib/stripeClient";
-import { getEntitlements } from "../lib/entitlements";
+import { getEntitlementsForUser } from "../lib/entitlements";
 import { stecStatsPortalConfiguration, trialCheckoutOptions } from "../lib/stripeTrial";
+import { findBillingPrice, publicBillingPrice } from "../lib/billingPrices";
+import { getAppleSeasonPassReceipts } from "../lib/revenueCatSeasonPass";
+import { recordSeasonPass, synchronizeSeasonPass } from "../lib/seasonPasses";
 
 const router: IRouter = Router();
 
@@ -21,11 +24,7 @@ function getAppBaseUrl(req: { protocol: string; get: (name: string) => string | 
 }
 
 router.get("/billing/status", requireAuth, async (req, res) => {
-  const entitlements = await getEntitlements(
-    req.appUser!.stripeCustomerId,
-    req.appUser!.email,
-    req.appUser!.revenueCatEntitlement,
-  );
+  const entitlements = await getEntitlementsForUser(req.appUser!);
   res.json(
     GetBillingStatusResponse.parse({
       plan: entitlements.plan,
@@ -34,8 +33,30 @@ router.get("/billing/status", requireAuth, async (req, res) => {
       trialEnd: entitlements.trialEnd,
       cancelAtPeriodEnd: entitlements.cancelAtPeriodEnd,
       hasSoccer: entitlements.hasSoccer,
+      seasonPassEnd: entitlements.seasonPassEnd ?? null,
     }),
   );
+});
+
+router.get("/billing/prices", async (_req, res) => {
+  const stripe = await getUncachableStripeClient();
+  const [monthly, annual, seasonPass] = await Promise.all([
+    findBillingPrice(stripe, "pro", "month"),
+    findBillingPrice(stripe, "pro", "year"),
+    findBillingPrice(stripe, "pro", "season_pass"),
+  ]);
+  res.set("Cache-Control", "public, max-age=60");
+  res.json({ monthly: publicBillingPrice(monthly), annual: publicBillingPrice(annual), seasonPass: publicBillingPrice(seasonPass) });
+});
+
+router.post("/billing/season-pass/restore", requireAuth, async (req, res) => {
+  // Store receipts are fetched server-to-server. The client cannot supply a
+  // purchase timestamp, transaction ID or claimed duration.
+  const receipts = await getAppleSeasonPassReceipts(req.appUser!.clerkUserId);
+  for (const receipt of receipts) await recordSeasonPass(req.appUser!.id, "app_store", receipt);
+  await synchronizeSeasonPass(req.appUser!.id);
+  const entitlements = await getEntitlementsForUser(req.appUser!);
+  res.json(GetBillingStatusResponse.parse({ ...entitlements, seasonPassEnd: entitlements.seasonPassEnd ?? null }));
 });
 
 router.post("/billing/checkout", requireAuth, async (req, res) => {
@@ -48,31 +69,12 @@ router.post("/billing/checkout", requireAuth, async (req, res) => {
   // ids, so re-seeding (e.g. in a new environment) doesn't require a code
   // change. Product names in the live StecStats Stripe account (no space):
   // "STECSTATS Pro", "STECSTATS Premium", "STECSTATS Soccer".
-  const productName =
-    tier === "premium" ? "STECSTATS Premium" :
-    tier === "soccer"  ? "STECSTATS Soccer"  :
-    "STECSTATS Pro";
-  const products = await stripe.products.search({ query: `name:'${productName}' AND active:'true'` });
-  const product = products.data[0];
-  if (!product) {
-    // Log all active products so we can diagnose name mismatches in production
-    const allProducts = await stripe.products.list({ active: true, limit: 20 });
-    req.log.error(
-      { searchedName: productName, activeProducts: allProducts.data.map((p) => p.name) },
-      "Stripe product not found — name mismatch?",
-    );
-    res.status(400).json({ error: `${tier === "premium" ? "Premium" : "Pro"} plan is not configured yet. Please try again later.` });
-    return;
-  }
-
-  const prices = await stripe.prices.list({ product: product.id, active: true, limit: 10 });
-  const price = prices.data.find((p) => p.recurring?.interval === interval);
+  const isSeasonPass = interval === "season_pass";
+  const price = await findBillingPrice(stripe, tier, interval);
   if (!price) {
-    req.log.error(
-      { productId: product.id, productName: product.name, interval, prices: prices.data.map((p) => ({ id: p.id, interval: p.recurring?.interval })) },
-      "Stripe price not found for interval",
-    );
-    res.status(400).json({ error: `No active ${interval}ly price found for the ${tier === "premium" ? "Premium" : "Pro"} plan.` });
+    res.status(400).json({ error: isSeasonPass
+      ? "Season Pass is not available yet. Please try again later or choose Monthly or Annual."
+      : "This plan is not available yet. Please try again later." });
     return;
   }
 
@@ -87,13 +89,18 @@ router.post("/billing/checkout", requireAuth, async (req, res) => {
   }
 
   const baseUrl = getAppBaseUrl(req);
+  const paymentOptions = isSeasonPass ? {
+    mode: "payment" as const,
+    metadata: { purchaseKind: "season_pass", userId: String(appUser.id) },
+    payment_intent_data: { metadata: { purchaseKind: "season_pass", userId: String(appUser.id) } },
+    custom_text: { submit: { message: "6 months of Pro. One payment of $29.99, no renewal and no free trial. If your Season Pass is active, this adds 6 months to its end date." } },
+  } : { mode: "subscription" as const, ...trialCheckoutOptions() };
   let session;
   try {
     session = await stripe.checkout.sessions.create({
       customer: customerId,
-      mode: "subscription",
+      ...paymentOptions,
       line_items: [{ price: price.id, quantity: 1 }],
-      ...trialCheckoutOptions(),
       success_url: `${baseUrl}/billing?checkout=success`,
       cancel_url: `${baseUrl}/billing?checkout=cancel`,
     });
@@ -111,9 +118,8 @@ router.post("/billing/checkout", requireAuth, async (req, res) => {
       await db.update(usersTable).set({ stripeCustomerId: customerId }).where(eq(usersTable.id, appUser.id));
       session = await stripe.checkout.sessions.create({
         customer: customerId,
-        mode: "subscription",
+        ...paymentOptions,
         line_items: [{ price: price.id, quantity: 1 }],
-        ...trialCheckoutOptions(),
         success_url: `${baseUrl}/billing?checkout=success`,
         cancel_url: `${baseUrl}/billing?checkout=cancel`,
       });

@@ -3,6 +3,8 @@ import { Platform } from 'react-native';
 import Purchases from 'react-native-purchases';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import Constants from 'expo-constants';
+import { useAuth } from '@clerk/expo';
+import { useGetBillingStatus, restoreSeasonPass, getGetBillingStatusQueryKey } from '@workspace/api-client-react';
 import {
   getRevenueCatOfferingIssue,
   IOS_PRODUCT_IDS,
@@ -108,6 +110,11 @@ export async function logoutRevenueCat(): Promise<void> {
 function useSubscriptionContext() {
   const configured = !!getRevenueCatApiKey();
   const queryClient = useQueryClient();
+  const { isSignedIn } = useAuth();
+  const serverBilling = useGetBillingStatus({ query: {
+    queryKey: getGetBillingStatusQueryKey(),
+    enabled: !!isSignedIn, refetchInterval: 30_000, staleTime: 15_000,
+  } });
 
   const customerInfoQuery = useQuery({
     queryKey: ['revenuecat', 'customer-info'],
@@ -116,6 +123,8 @@ function useSubscriptionContext() {
       return Purchases.getCustomerInfo();
     },
     staleTime: 60 * 1000,
+    refetchInterval: 30_000,
+    enabled: configured && !!isSignedIn,
   });
 
   const offeringsQuery = useQuery({
@@ -138,6 +147,14 @@ function useSubscriptionContext() {
   const purchaseMutation = useMutation({
     mutationFn: async (packageToPurchase: any) => {
       const { customerInfo } = await Purchases.purchasePackage(packageToPurchase);
+      if (packageToPurchase.identifier === REVENUECAT_PACKAGE_IDS.seasonPass) {
+        // A successful store payment must never be presented as a failed
+        // payment merely because fulfillment is temporarily delayed.
+        try { await restoreSeasonPass(); }
+        catch (error) { console.warn('[RevenueCat] Season Pass paid; fulfillment pending:', (error as Error).message); }
+        await queryClient.invalidateQueries({ queryKey: getGetBillingStatusQueryKey() });
+        return customerInfo;
+      }
       return customerInfo;
     },
     onSuccess: (customerInfo) => {
@@ -150,13 +167,30 @@ function useSubscriptionContext() {
   });
 
   const restoreMutation = useMutation({
-    mutationFn: async () => Purchases.restorePurchases(),
-    onSuccess: () => customerInfoQuery.refetch(),
+    mutationFn: async () => {
+      const info = await Purchases.restorePurchases();
+      // Reconcile actual store history; never start a new six-month term on restore.
+      if (Platform.OS === 'ios' && info.nonSubscriptionTransactions.some(
+        transaction => transaction.productIdentifier === 'StecStatsSeasonPass',
+      )) {
+        await restoreSeasonPass();
+        await Purchases.invalidateCustomerInfoCache();
+        return Purchases.getCustomerInfo();
+      }
+      return info;
+    },
+    onSuccess: () => {
+      customerInfoQuery.refetch();
+      queryClient.invalidateQueries({ queryKey: getGetBillingStatusQueryKey() });
+    },
   });
 
-  const entitlements = customerInfoQuery.data?.entitlements.active ?? {};
-  const isPro = PRO_ENTITLEMENT in entitlements || PREMIUM_ENTITLEMENT in entitlements;
-  const isPremium = PREMIUM_ENTITLEMENT in entitlements;
+  const entitlements = Object.fromEntries(Object.entries(customerInfoQuery.data?.entitlements.active ?? {})
+    .filter(([, entitlement]) => !entitlement.expirationDate || new Date(entitlement.expirationDate).getTime() > Date.now()));
+  const serverPlan = serverBilling.data?.plan;
+  const isPro = PRO_ENTITLEMENT in entitlements || PREMIUM_ENTITLEMENT in entitlements ||
+    serverPlan === 'pro' || serverPlan === 'premium';
+  const isPremium = PREMIUM_ENTITLEMENT in entitlements || serverPlan === 'premium';
   const enforceProductionIosConfig =
     !__DEV__ &&
     Platform.OS === 'ios' &&
@@ -177,6 +211,7 @@ function useSubscriptionContext() {
 
   return {
     customerInfo: customerInfoQuery.data,
+    seasonPassEnd: serverBilling.data?.seasonPassEnd ?? null,
     offerings: offeringsQuery.data,
     offeringsRefetch: offeringsQuery.refetch,
     offeringsIssue,

@@ -10,10 +10,12 @@ import type { BillingStatusPlan } from './billingStatusPlan';
 export interface BillingStatus {
   /** Effective plan derived from Stripe subscription status. */
   plan: BillingStatusPlan;
-  /** Raw Stripe subscription status (e.g. trialing, active, past_due, canceled), or null if never subscribed. */
+  /** Stripe subscription status, season_pass for pass-only access, or null when unpaid. */
   status: string | null;
   currentPeriodEnd?: Date | null;
   trialEnd?: Date | null;
   cancelAtPeriodEnd: boolean;
   hasSoccer?: boolean;
+  /** Six-month Season Pass expiry; independent of a recurring subscription. */
+  seasonPassEnd?: Date | null;
 }

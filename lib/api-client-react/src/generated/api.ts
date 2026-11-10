@@ -22,6 +22,7 @@ import type {
 import type {
   AccountDeletionPending,
   AttachLiveRecordingToGame202,
+  BillingPriceCatalog,
   BillingStatus,
   BrandedFilmStatus,
   CheckoutSessionResponse,
@@ -3072,6 +3073,154 @@ export const useImportData = <TError = ErrorType<unknown>,
         TContext
       > => {
       return useMutation(getImportDataMutationOptions(options));
+    }
+
+export const getGetBillingPricesUrl = () => {
+
+
+
+
+  return `/api/billing/prices`
+}
+
+/**
+ * @summary Current Stripe checkout prices
+ */
+export const getBillingPrices = async ( options?: RequestInit): Promise<BillingPriceCatalog> => {
+
+  return customFetch<BillingPriceCatalog>(getGetBillingPricesUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetBillingPricesQueryKey = () => {
+    return [
+    `/api/billing/prices`
+    ] as const;
+    }
+
+
+export const getGetBillingPricesQueryOptions = <TData = Awaited<ReturnType<typeof getBillingPrices>>, TError = ErrorType<unknown>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getBillingPrices>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetBillingPricesQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getBillingPrices>>> = ({ signal }) => getBillingPrices({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getBillingPrices>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetBillingPricesQueryResult = NonNullable<Awaited<ReturnType<typeof getBillingPrices>>>
+export type GetBillingPricesQueryError = ErrorType<unknown>
+
+
+/**
+ * @summary Current Stripe checkout prices
+ */
+
+export function useGetBillingPrices<TData = Awaited<ReturnType<typeof getBillingPrices>>, TError = ErrorType<unknown>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getBillingPrices>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetBillingPricesQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getRestoreSeasonPassUrl = () => {
+
+
+
+
+  return `/api/billing/season-pass/restore`
+}
+
+/**
+ * @summary Restore verified Apple Season Pass purchases without extending them again
+ */
+export const restoreSeasonPass = async ( options?: RequestInit): Promise<BillingStatus> => {
+
+  return customFetch<BillingStatus>(getRestoreSeasonPassUrl(),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getRestoreSeasonPassMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof restoreSeasonPass>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof restoreSeasonPass>>, TError,void, TContext> => {
+
+const mutationKey = ['restoreSeasonPass'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof restoreSeasonPass>>, void> = () => {
+
+
+          return  restoreSeasonPass(requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RestoreSeasonPassMutationResult = NonNullable<Awaited<ReturnType<typeof restoreSeasonPass>>>
+
+    export type RestoreSeasonPassMutationError = ErrorType<unknown>
+
+    /**
+ * @summary Restore verified Apple Season Pass purchases without extending them again
+ */
+export const useRestoreSeasonPass = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof restoreSeasonPass>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof restoreSeasonPass>>,
+        TError,
+        void,
+        TContext
+      > => {
+      return useMutation(getRestoreSeasonPassMutationOptions(options));
     }
 
 export const getGetBillingStatusUrl = () => {

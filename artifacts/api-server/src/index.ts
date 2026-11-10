@@ -22,6 +22,7 @@ import { PROXY_VERSION, buildGameProxyNow } from "./lib/highlightGenerator";
 import { startDailyRecordingImportWorker } from "./lib/dailyRecordingImport";
 import { startLivePublicEventWorker } from "./lib/livePublicEvents";
 import { startLiveFinalizerWorker } from "./lib/liveFinalizer";
+import { startSeasonPassFulfillmentWorker } from "./lib/seasonPasses";
 import { startPaidAdsUploadRetries } from "./lib/paidAdsConversions";
 import { applyApprovedFilmReplacement } from "./lib/approvedFilmReplacement";
 import { applyBrandedFilmSchema, startBrandedFilmWorker } from "./lib/brandedFilmExports";
@@ -637,6 +638,7 @@ async function boot() {
   if (process.env.NODE_ENV !== "test") startDailyRecordingImportWorker();
   if (process.env.NODE_ENV !== "test") startLivePublicEventWorker();
   if (process.env.NODE_ENV !== "test") startLiveFinalizerWorker();
+  if (process.env.NODE_ENV !== "test") startSeasonPassFulfillmentWorker();
 
   // Check TURN relay availability once at startup and log the result so
   // operators know immediately if streams will fall back to STUN-only on

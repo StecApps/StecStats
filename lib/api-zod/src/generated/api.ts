@@ -1369,17 +1369,59 @@ export const ImportDataResponse = zod.object({
 
 
 /**
+ * @summary Current Stripe checkout prices
+ */
+export const GetBillingPricesResponse = zod.object({
+  "monthly": zod.object({
+  "available": zod.boolean(),
+  "amount": zod.number().nullable(),
+  "currency": zod.string().nullable(),
+  "priceId": zod.string().nullable()
+}),
+  "annual": zod.object({
+  "available": zod.boolean(),
+  "amount": zod.number().nullable(),
+  "currency": zod.string().nullable(),
+  "priceId": zod.string().nullable()
+}),
+  "seasonPass": zod.object({
+  "available": zod.boolean(),
+  "amount": zod.number().nullable(),
+  "currency": zod.string().nullable(),
+  "priceId": zod.string().nullable()
+})
+})
+
+
+/**
+ * @summary Restore verified Apple Season Pass purchases without extending them again
+ */
+export const restoreSeasonPassResponseHasSoccerDefault = false;
+
+export const RestoreSeasonPassResponse = zod.object({
+  "plan": zod.enum(['free', 'pro', 'premium']).describe('Effective plan derived from Stripe subscription status.'),
+  "status": zod.string().nullable().describe('Stripe subscription status, season_pass for pass-only access, or null when unpaid.'),
+  "currentPeriodEnd": zod.coerce.date().nullish(),
+  "trialEnd": zod.coerce.date().nullish(),
+  "cancelAtPeriodEnd": zod.boolean(),
+  "hasSoccer": zod.boolean().default(restoreSeasonPassResponseHasSoccerDefault),
+  "seasonPassEnd": zod.coerce.date().nullish().describe('Six-month Season Pass expiry; independent of a recurring subscription.')
+})
+
+
+/**
  * @summary Get the caller's current plan and subscription status
  */
 export const getBillingStatusResponseHasSoccerDefault = false;
 
 export const GetBillingStatusResponse = zod.object({
   "plan": zod.enum(['free', 'pro', 'premium']).describe('Effective plan derived from Stripe subscription status.'),
-  "status": zod.string().nullable().describe('Raw Stripe subscription status (e.g. trialing, active, past_due, canceled), or null if never subscribed.'),
+  "status": zod.string().nullable().describe('Stripe subscription status, season_pass for pass-only access, or null when unpaid.'),
   "currentPeriodEnd": zod.coerce.date().nullish(),
   "trialEnd": zod.coerce.date().nullish(),
   "cancelAtPeriodEnd": zod.boolean(),
-  "hasSoccer": zod.boolean().default(getBillingStatusResponseHasSoccerDefault)
+  "hasSoccer": zod.boolean().default(getBillingStatusResponseHasSoccerDefault),
+  "seasonPassEnd": zod.coerce.date().nullish().describe('Six-month Season Pass expiry; independent of a recurring subscription.')
 })
 
 
@@ -1387,7 +1429,7 @@ export const GetBillingStatusResponse = zod.object({
  * @summary Create a Stripe Checkout session to start/upgrade a Pro subscription
  */
 export const CreateCheckoutSessionBody = zod.object({
-  "interval": zod.enum(['month', 'year']).describe('Billing interval.'),
+  "interval": zod.enum(['month', 'year', 'season_pass']).describe('Billing interval.'),
   "tier": zod.enum(['pro', 'premium', 'soccer']).optional().describe('Which plan tier to check out with. Defaults to pro.')
 })
 

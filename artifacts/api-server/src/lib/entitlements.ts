@@ -1,5 +1,7 @@
 import { sql } from "drizzle-orm";
 import { db } from "@workspace/db";
+import { getSeasonPassEnd } from "./seasonPasses";
+import { activeSeasonPass } from "./seasonPassPolicy";
 
 export type Plan = "free" | "pro" | "premium";
 
@@ -10,6 +12,7 @@ export interface Entitlements {
   trialEnd: Date | null;
   cancelAtPeriodEnd: boolean;
   hasSoccer: boolean;
+  seasonPassEnd?: Date | null;
 }
 
 // Any subscription in one of these Stripe statuses grants paid access.
@@ -88,11 +91,21 @@ export async function getEntitlements(
   stripeCustomerId: string | null,
   email?: string | null,
   revenueCatEntitlement?: string | null,
+  userId?: number,
 ): Promise<Entitlements> {
-  if (isOwner(email)) return OWNER_PREMIUM;
+  const seasonPassEnd = await getSeasonPassEnd(userId);
+  if (isOwner(email)) return seasonPassEnd ? { ...OWNER_PREMIUM, seasonPassEnd } : OWNER_PREMIUM;
+  const withPass = (entitlements: Entitlements): Entitlements => ({
+    ...entitlements,
+    ...(entitlements.plan === "free" && activeSeasonPass(seasonPassEnd) ? {
+      plan: "pro" as const, status: "season_pass",
+      currentPeriodEnd: seasonPassEnd, trialEnd: null, cancelAtPeriodEnd: false,
+    } : {}),
+    seasonPassEnd,
+  });
 
   if (!stripeCustomerId) {
-    return rcFallback(revenueCatEntitlement);
+    return withPass(rcFallback(revenueCatEntitlement));
   }
 
   // Fetch ALL active subscriptions so we can check both base plan and add-ons
@@ -125,7 +138,7 @@ export async function getEntitlements(
   const rows = result.rows as Row[];
 
   if (rows.length === 0) {
-    return rcFallback(revenueCatEntitlement);
+    return withPass(rcFallback(revenueCatEntitlement));
   }
 
   const toDate = (value: number | string | null): Date | null => {
@@ -160,18 +173,18 @@ export async function getEntitlements(
   if (plan === "free") {
     const rc = rcFallback(revenueCatEntitlement);
     if (rc.plan !== "free") {
-      return rc;
+      return withPass(rc);
     }
   }
 
-  return {
+  return withPass({
     plan,
     hasSoccer,
     status: primary.status,
     currentPeriodEnd: toDate(primary.current_period_end),
     trialEnd: toDate(primary.trial_end),
     cancelAtPeriodEnd: primary.cancel_at_period_end ?? false,
-  };
+  });
 }
 
 export function isPro(entitlements: Entitlements): boolean {
@@ -216,6 +229,7 @@ export async function requirePremium(appUser: {
  * Use this everywhere a `req.appUser` is available.
  */
 export async function getEntitlementsForUser(appUser: {
+  id?: number;
   stripeCustomerId?: string | null;
   email?: string | null;
   revenueCatEntitlement?: string | null;
@@ -224,5 +238,6 @@ export async function getEntitlementsForUser(appUser: {
     appUser.stripeCustomerId ?? null,
     appUser.email ?? null,
     appUser.revenueCatEntitlement ?? null,
+    appUser.id,
   );
 }

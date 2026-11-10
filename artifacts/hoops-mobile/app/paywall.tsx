@@ -44,6 +44,7 @@ export default function PaywallScreen() {
     isRestoring,
     isPro,
     isPremium,
+    seasonPassEnd,
     configured,
     isLoading,
   } =
@@ -114,7 +115,13 @@ export default function PaywallScreen() {
         tick();
       });
 
-      router.back();
+      if (isSeasonPass && !isProRef.current) {
+        Alert.alert('Purchase received', 'Your purchase was received. Your 6 months of Pro are being activated. Please allow a moment; you can use Restore Purchases if access has not appeared.', [
+          { text: 'OK', onPress: () => router.back() },
+        ]);
+      } else {
+        router.back();
+      }
     } catch (err: any) {
       console.log('[Paywall] purchase error:', JSON.stringify(err));
       const code = err?.code ?? err?.readableErrorCode ?? '';
@@ -306,7 +313,10 @@ export default function PaywallScreen() {
               <Text style={[styles.featureText, { color: colors.foreground }]}>{f}</Text>
             </View>
           ); })}
-          {isSeasonPass && <Text style={[styles.legal, { color: colors.mutedForeground }]}>one payment for this season, no renewal</Text>}
+          {isSeasonPass && <Text style={[styles.legal, { color: colors.mutedForeground }]}>6 months of Pro · one payment · no renewal · no free trial</Text>}
+          {isSeasonPass && seasonPassEnd && <Text style={[styles.legal, { color: colors.mutedForeground }]}>
+            Current Season Pass ends {new Date(seasonPassEnd).toLocaleDateString()}. Another purchase adds 6 months.
+          </Text>}
 
           {configured ? (
             isLoading ? (

@@ -10,6 +10,8 @@ export * from './accountDeletionPending';
 export * from './accountDeletionPendingStatus';
 export * from './attachLiveRecordingToGame202';
 export * from './attachLiveRecordingToGame202Status';
+export * from './billingPlanPrice';
+export * from './billingPriceCatalog';
 export * from './billingStatus';
 export * from './billingStatusPlan';
 export * from './brandedFilmStatus';

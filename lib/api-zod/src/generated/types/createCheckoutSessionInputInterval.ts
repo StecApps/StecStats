@@ -15,4 +15,5 @@ export type CreateCheckoutSessionInputInterval = typeof CreateCheckoutSessionInp
 export const CreateCheckoutSessionInputInterval = {
   month: 'month',
   year: 'year',
+  season_pass: 'season_pass',
 } as const;

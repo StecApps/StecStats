@@ -1,6 +1,7 @@
 import Stripe from "stripe";
 import { getStripeCredentials, getStripeSync } from "./stripeClient";
 import { recordFirstPaidSubscriptionInvoice } from "./paidSubscriptionTracking";
+import { handleSeasonPassStripeEvent } from "./seasonPassWebhooks";
 
 /**
  * Keep StripeSync's managed mirror current for every verified webhook, and
@@ -37,6 +38,7 @@ export class WebhookHandlers {
     // every signed event. Paid-event tracking is additive and invoice-only.
     const sync = await getStripeSync();
     await sync.processWebhook(payload, signature);
+    await handleSeasonPassStripeEvent(event, stripe);
     if (event.type === "invoice.payment_succeeded") {
       await recordFirstPaidSubscriptionInvoice(
         event.data.object as unknown as Parameters<

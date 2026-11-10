@@ -33,7 +33,10 @@ vi.mock("../../lib/stripeClient", () => ({
   getUncachableStripeClient: async () => stripe,
   getStripeSync: vi.fn(),
 }));
-vi.mock("../../lib/entitlements", () => ({ getEntitlements: vi.fn() }));
+vi.mock("../../lib/entitlements", () => {
+  const entitlement = vi.fn();
+  return { getEntitlements: entitlement, getEntitlementsForUser: entitlement };
+});
 
 import billingRouter from "../billing";
 import { getEntitlements } from "../../lib/entitlements";
@@ -75,6 +78,28 @@ const post = (path: string, body = {}) => fetch(`${base}${path}`, {
 });
 
 describe("optional card-backed Pro trial", () => {
+  it("creates a Season Pass payment without subscription or trial options", async () => {
+    stripe.prices.list.mockResolvedValue({ data: [{
+      id: "price_pass", unit_amount: 2999, currency: "usd", type: "one_time", recurring: null,
+    }] });
+    const result = await post("/billing/checkout", { interval: "season_pass" });
+    expect(result.status).toBe(200);
+    const options = stripe.checkout.sessions.create.mock.calls[0][0];
+    expect(options).toMatchObject({
+      mode: "payment", line_items: [{ price: "price_pass", quantity: 1 }],
+      metadata: { purchaseKind: "season_pass", userId: String(user.id) },
+      payment_intent_data: { metadata: { purchaseKind: "season_pass", userId: String(user.id) } },
+    });
+    expect(options).not.toHaveProperty("subscription_data");
+    expect(JSON.stringify(options.custom_text)).toContain("no renewal and no free trial");
+  });
+  it("shows friendly unavailability and does not create a payment when the pass is absent", async () => {
+    stripe.products.search.mockResolvedValue({ data: [] });
+    const result = await post("/billing/checkout", { interval: "season_pass" });
+    expect(result.status).toBe(400);
+    expect((await result.json() as { error: string }).error).toContain("Season Pass is not available yet");
+    expect(stripe.checkout.sessions.create).not.toHaveBeenCalled();
+  });
   for (const interval of ["month", "year"]) {
     it(`collects a card and delays ${interval} billing for 14 days`, async () => {
       const result = await post("/billing/checkout", { interval, tier: "pro" });
