@@ -293,6 +293,34 @@ beforeEach(() => {
 });
 
 describe("POST /api/games — clientId offline-sync deduplication", () => {
+  it("persists a legacy queued native game's fractional timestamps as integers", async () => {
+    playersFindManyMock.mockResolvedValue([{ id: 5, ownerId: COACH.id }]);
+    const tx = makeTx("fresh");
+    const insertGame = tx.insert.getMockImplementation()!;
+    const eventValues = vi.fn().mockImplementation(async (events: { videoTimestampMs: number }[]) => {
+      // Model the integer constraint that rejected the actual failed saves.
+      if (events.some(event => !Number.isInteger(event.videoTimestampMs))) {
+        throw new Error("invalid input syntax for type integer");
+      }
+    });
+    tx.insert
+      .mockImplementationOnce(insertGame)
+      .mockImplementationOnce(() => ({ values: eventValues }));
+    transactionMock.mockImplementation(async (cb: any) => cb(tx));
+    const response = await postGame({
+      ...VALID_BODY, clientId: "legacy-native-clock",
+      events: [
+        { playerId: 5, statField: "threeMade", delta: 1, videoTimestampMs: 1195889.814453125 },
+        { playerId: 5, statField: "ftMade", delta: 1, videoTimestampMs: 1197956.814453125 },
+      ],
+    });
+    expect(response.status).toBe(201);
+    expect(eventValues).toHaveBeenCalledWith([
+      expect.objectContaining({ videoTimestampMs: 1195890 }),
+      expect.objectContaining({ videoTimestampMs: 1197957 }),
+    ]);
+  });
+
   it("happy path: creates a game and returns 201 with the game id", async () => {
     transactionMock.mockImplementation(async (cb: any) => cb(makeTx("fresh")));
 

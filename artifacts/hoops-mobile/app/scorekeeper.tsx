@@ -1,5 +1,7 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { linkShareContent } from '@/lib/linkShareContent';
+import { leaveScorekeeperUpload, runScorekeeperSave } from '@/lib/scorekeeperSaveActions';
+import { serializeGameEvents } from '@/lib/serializeGameEvents';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import NetInfo from '@react-native-community/netinfo';
 import {
@@ -342,6 +344,9 @@ export default function ScorekeeperScreen() {
   const [seconds, setSeconds] = useState(0);
   const [running, setRunning] = useState(false);
   const [saving, setSaving] = useState(false);
+  // The transfer promise and its lease outlive this screen. Never cancel it
+  // merely because the user returns to the tabs, or navigate back on completion.
+  const uploadScreenDetachedRef = useRef(false);
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const uploadXhrRef = useRef<{ abort(): void } | null>(null);
   // Per-attempt cancel token. Each handleSave() creates a fresh object; async stages
@@ -2295,11 +2300,11 @@ export default function ScorekeeperScreen() {
     // Stats-only games retain the game-clock timestamp for compatibility even
     // though no reel will consume it. Recorded games use only finalized/in-
     // progress movie time so every tagged play maps onto the uploaded video.
-    return dailyLiveRef.current
+    return Math.round(dailyLiveRef.current
       ? dailyRecordingElapsedMs()
       : recordVideo
       ? readVideoTimelineMs(videoTimelineClockRef.current)
-      : running ? Date.now() - startRef.current : seconds * 1000;
+      : running ? Date.now() - startRef.current : seconds * 1000);
   }
 
   // ─── Shooting stat handlers ────────────────────────────────────────────────
@@ -2589,7 +2594,7 @@ export default function ScorekeeperScreen() {
       uploadRetryGeneration === handledUploadRetryGenerationRef.current
     ) return;
     handledUploadRetryGenerationRef.current = uploadRetryGeneration;
-    void retryFinalizedSave();
+    void handleSave();
   }, [saving, uploadRetryGeneration]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const API_BASE = process.env.EXPO_PUBLIC_DOMAIN
@@ -2630,10 +2635,8 @@ export default function ScorekeeperScreen() {
   });
 
   // ─── Guarded back navigation ──────────────────────────────────────────────
-  // Intercepts the close/back button when a save is in progress so the coach
-  // can't accidentally lose all stats by navigating away mid-upload.
-  // The stats + video URIs are written to AsyncStorage BEFORE any upload bytes
-  // are sent, so "Leave anyway" is safe — the Games tab will offer recovery.
+  // Leaving a save is not cancellation. The native upload and its lease stay
+  // alive; the app-wide worker recovers the durable marker after any failure.
   async function discardGameAndExit() {
     setRunning(false);
     pendingClockStartRef.current = false;
@@ -2677,38 +2680,33 @@ export default function ScorekeeperScreen() {
       );
       return;
     }
-    const isUploading = uploadProgress !== null;
-    Alert.alert(
-      isUploading ? 'Upload still running' : 'Save in progress',
-      isUploading
-        ? 'Your stats are saved on this device. Leaving will cancel the video — you can save stats-only now, or retry the upload from the Games screen.'
-        : 'Finishing up — hang on a moment. If you must leave, your stats are saved on this device and can be recovered from the Games screen.',
-      [
-        { text: 'Stay', style: 'cancel' },
-        ...(isUploading ? [{
-          text: 'Save stats only',
-          style: 'default' as const,
-          onPress: () => {
-            if (uploadAttemptRef.current) uploadAttemptRef.current.cancelled = true;
-            uploadXhrRef.current?.abort();
-            uploadXhrRef.current = null;
-            setUploadProgress(null);
-            setSaving(false);
-            doSaveGame(null);
-          },
-        }] : []),
-        {
-          text: 'Leave anyway',
-          style: 'destructive',
-          onPress: () => {
-            if (uploadAttemptRef.current) uploadAttemptRef.current.cancelled = true;
-            uploadXhrRef.current?.abort();
-            uploadXhrRef.current = null;
-            router.back();
-          },
+    void exitWhileUploading();
+  }
+
+  async function exitWhileUploading() {
+    try {
+      await leaveScorekeeperUpload({
+        persist: async () => {
+          const pending = (await loadPendingMasterUploads()).find(
+            item => item.clientId === pendingMasterClientIdRef.current,
+          );
+          if (recordVideo && !dailyRecordingCodeRef.current && (!pending || pending.capturing)) {
+            throw new Error('The recording is still being finalized. Please wait a moment and tap Exit again.');
+          }
+          // Stats are recoverable even if the process dies before the upload
+          // response. The same clientId deduplicates both recovery paths.
+          const clientId = pending?.clientId ?? pendingMasterClientIdRef.current ?? generateClientId();
+          pendingMasterClientIdRef.current = clientId;
+          await queueCurrentGame(clientId);
         },
-      ],
-    );
+        leave: () => {
+          uploadScreenDetachedRef.current = true;
+          router.replace('/(tabs)/games' as any);
+        },
+      });
+    } catch (error) {
+      Alert.alert('Not ready to leave yet', (error as Error).message);
+    }
   }
 
   // Retry only the concat + save step when the coach taps "Retry merge" after a
@@ -2753,7 +2751,22 @@ export default function ScorekeeperScreen() {
   }
 
   async function handleSave() {
-    if (saving || recordingTerminalIntentRef.current) return;
+    try {
+      await runScorekeeperSave({
+        saving,
+        finalized: recordingTerminalIntentRef.current,
+        save: beginGameSave,
+        retry: retryFinalizedSave,
+        busy: () => Alert.alert('Game save in progress', 'You can use Exit to return to your games while the recording uploads.'),
+      });
+    } catch (error) {
+      setSaving(false);
+      setUploadProgress(null);
+      Alert.alert('Game could not be saved yet', `${(error as Error).message}\nYour local recording has not been deleted. Tap Save Game to retry.`);
+    }
+  }
+
+  async function beginGameSave() {
     if (!players || (players as any[]).length === 0) {
       Alert.alert('No players', 'Add players to your team before saving a game.');
       return;
@@ -2789,6 +2802,7 @@ export default function ScorekeeperScreen() {
   }
 
   async function saveWithPendingMasterLease() {
+    setSaving(true);
     // Latch terminal intent before any asynchronous stop/finalization work.
     // A didBecomeActive callback already queued by native recovery must never
     // create another segment after End Game begins.
@@ -2894,6 +2908,7 @@ export default function ScorekeeperScreen() {
           });
           pendingMasterClientIdRef.current = clientId;
           await clearDraft();
+          setSaving(false);
           Alert.alert('Game saved for upload', 'Your full-game recording is queued on this device. Reopen the app on cellular or Wi-Fi to resume the upload.', [
             { text: 'OK', onPress: () => router.replace('/(tabs)/games' as any) },
           ]);
@@ -2961,7 +2976,7 @@ export default function ScorekeeperScreen() {
           //   • stallFiredOnceRef prevents a second alert after 'Keep waiting' —
           //     the coach has already been warned; re-alerting every 45 s only
           //     increases anxiety without providing new information.
-          const onUploadStall = makeUploadStallHandler({
+          const warnUploadStall = makeUploadStallHandler({
             stallAlertActiveRef,
             stallFiredOnceRef,
             attemptToken,
@@ -2971,6 +2986,9 @@ export default function ScorekeeperScreen() {
             doSaveGame,
             handleCancelUpload,
           });
+          const onUploadStall = () => {
+            if (!uploadScreenDetachedRef.current) warnUploadStall();
+          };
 
           for (let i = uploadedPaths.length; i < uris.length; i++) {
             // Scale overall progress: each clip gets an equal slice of 0–90 %
@@ -3037,12 +3055,19 @@ export default function ScorekeeperScreen() {
           // already reset state and showed the "save without video" prompt.
           if (attemptToken.cancelled) return;
           setUploadProgress(null);
+          setSaving(false);
+          if (uploadScreenDetachedRef.current) {
+            // The app-wide recovery worker retries after this lease releases.
+            // Do not display a stale screen's alert over the tabs.
+            console.warn('[RecordingUpload] Kept for retry:', uploadErr);
+            return;
+          }
           Alert.alert(
-            'Video upload failed',
-            uploadErr?.message ?? 'Could not upload video. Save game without video?',
+            'Recording upload needs retry',
+            `${uploadErr?.message ?? 'The recording could not be uploaded.'}\nThe local recording is kept. Save your stats now and the video will retry automatically.`,
             [
-              { text: 'Cancel', style: 'cancel', onPress: () => setSaving(false) },
-              { text: 'Save without video', style: 'default', onPress: () => doSaveGame(null) },
+              { text: 'Retry later', style: 'cancel' },
+              { text: 'Save Game', style: 'default', onPress: () => void doSaveGame(null) },
             ],
           );
           return;
@@ -3051,7 +3076,7 @@ export default function ScorekeeperScreen() {
       await doSaveGame(videoObjectPath, pendingClientId);
     } catch (err: any) {
       setUploadProgress(null);
-      Alert.alert('Save failed', err?.message ?? 'Could not save game');
+      if (!uploadScreenDetachedRef.current) Alert.alert('Save failed', err?.message ?? 'Could not save game');
       setSaving(false);
     }
   }
@@ -3079,7 +3104,7 @@ export default function ScorekeeperScreen() {
       teamScore,
       opponentScore,
       stats: statLines,
-      events,
+      events: serializeGameEvents(events),
       liveSessionCode: dailyRecordingCodeRef.current ?? undefined,
       queuedAt: new Date().toISOString(),
     });
@@ -3089,6 +3114,7 @@ export default function ScorekeeperScreen() {
   }
 
   async function doSaveGame(videoObjectPath: string | null, existingClientId?: string) {
+    setSaving(true);
     // Generate ONE stable ID for this entire save attempt.  The same ID is:
     //   • sent in the online POST body so the server stores it as client_game_id
     //   • used by onNetworkFailure when queuing locally after a dropped response
@@ -3099,6 +3125,7 @@ export default function ScorekeeperScreen() {
     // the marker's same idempotency key. The recovery worker's POST then finds
     // this exact game and PATCH attaches the master rather than making a twin.
     const saveClientId = existingClientId ?? pendingMasterClientIdRef.current ?? generateClientId();
+    pendingMasterClientIdRef.current = saveClientId;
     const liveSessionCode = dailyRecordingCodeRef.current ?? undefined;
 
     // ── Offline path: queue locally and navigate back ─────────────────────
@@ -3144,7 +3171,7 @@ export default function ScorekeeperScreen() {
         // A stats-only save leaves its local movie queued for later attachment.
         // onVideoAttached owns cleanup after BOTH reel requests are accepted.
         await clearDraft();
-        router.replace(path as any);
+        if (!uploadScreenDetachedRef.current) router.replace(path as any);
       },
       // Both server endpoints are idempotent: a retry sees an existing
       // processing job instead of creating a duplicate.  This runs only after
@@ -3171,7 +3198,7 @@ export default function ScorekeeperScreen() {
             });
             pendingMasterClientIdRef.current = null;
           } catch (error) {
-            Alert.alert('Game saved; video finishing', 'Video attachment and reel requests remain queued on this device and will retry automatically when connected.');
+            if (!uploadScreenDetachedRef.current) Alert.alert('Game saved; video finishing', 'Video attachment and reel requests remain queued on this device and will retry automatically when connected.');
             console.warn('[ReelStart] Deferred:', error);
           }
         }
@@ -3628,10 +3655,10 @@ export default function ScorekeeperScreen() {
         </View>
       )}
 
-      {cameraToolbar}
+      {!saving && cameraToolbar}
 
       <ScrollView
-        style={styles.statScroll}
+        style={[styles.statScroll, saving && { display: 'none' }]}
         contentContainerStyle={[styles.statContent, cameraCompact && styles.statContentCompact]}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
@@ -3652,6 +3679,7 @@ export default function ScorekeeperScreen() {
         <View style={[styles.playerBar, { backgroundColor: colors.card, borderColor: colors.border }]}>
           <FlatList
             horizontal
+            style={{ flexGrow: 0, flexShrink: 0 }}
             data={players as any[]}
             keyExtractor={(p) => String(p.id)}
             showsHorizontalScrollIndicator={false}
@@ -3795,6 +3823,18 @@ export default function ScorekeeperScreen() {
 
       {/* Save button */}
       <View style={[styles.footer, { borderTopColor: colors.border, paddingBottom: insets.bottom + (cameraCompact ? 8 : 14) }]}>
+        {saving && (
+          <TouchableOpacity
+            testID="exit-during-upload"
+            accessibilityRole="button"
+            accessibilityLabel="Exit to games; keep upload running"
+            onPress={() => void exitWhileUploading()}
+            style={[styles.cancelUploadBtn, { borderColor: colors.border, marginBottom: 6 }]}
+          >
+            <Ionicons name="exit-outline" size={18} color={colors.foreground} />
+            <Text style={[styles.cancelUploadText, { color: colors.foreground }]}>Exit — upload continues</Text>
+          </TouchableOpacity>
+        )}
         {uploadProgress !== null ? (
           <View style={{ gap: 8 }}>
             <View style={[styles.saveBtn, { backgroundColor: colors.primary, flexDirection: 'column', gap: 6 }]}>
@@ -3827,6 +3867,7 @@ export default function ScorekeeperScreen() {
         ) : (
           <TouchableOpacity
             onPress={confirmSave}
+            testID="save-game"
             disabled={saving}
             activeOpacity={0.8}
             style={[styles.saveBtn, { backgroundColor: colors.primary }]}
@@ -4498,11 +4539,11 @@ function makeStyles(colors: any, insets: any, layout: CourtsideLayout) {
       paddingRight: insets.right,
     },
     statsSectionLand: { flex: 1, paddingTop: insets.top },
-    statScroll: { flex: 1 },
+    statScroll: { flex: 1, minHeight: 0 },
     statContent: { padding: contentPadding, gap: T ? 14 : 10, paddingBottom: 16 },
     statContentCompact: { gap: T ? 10 : 8 },
 
-    playerBar: { borderRadius: 14, borderWidth: 1, paddingVertical: 6 },
+    playerBar: { flexShrink: 0, minHeight: primaryTarget + 14, borderRadius: 14, borderWidth: 1, paddingVertical: 6 },
     playerBarContent: { paddingHorizontal: 6, gap: gap, alignItems: 'center' },
     playerChip: {
       flexDirection: 'row',

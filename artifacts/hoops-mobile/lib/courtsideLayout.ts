@@ -64,7 +64,7 @@ export function computeCourtsideLayout(input: CourtsideLayoutInput): CourtsideLa
   const minTarget = isTablet ? 52 : MIN_COURTSIDE_TARGET;
   const primaryTarget = isTablet ? 72 : PRIMARY_COURTSIDE_TARGET;
 
-  const cameraFraction = isTablet ? 0.58 : 0.5;
+  const cameraFraction = 0.6;
   const splitLandscape = recordVideo && previewVisible && isLandscape;
   const isSmallPhone = !isTablet && height <= 667;
   const portraitRatio = isTablet ? 0.42 : isSmallPhone ? 0.3 : 0.36;

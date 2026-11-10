@@ -1,5 +1,6 @@
 import { Alert } from 'react-native';
 import * as Haptics from 'expo-haptics';
+import { serializeGameEvents } from './serializeGameEvents';
 
 export interface StatLine {
   ftMade: number; ftAttempted: number;
@@ -117,7 +118,7 @@ export async function saveGame(
         teamScore,
         opponentScore,
         stats: statLines,
-        events,
+        events: serializeGameEvents(events),
         ...(liveSessionCode ? { liveSessionCode } : {}),
         ...(videoObjectPath ? { videoObjectPath } : {}),
       },

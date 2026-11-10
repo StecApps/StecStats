@@ -1,5 +1,6 @@
 import { Platform } from 'react-native';
 import type { PendingUpload } from './pendingMasterUpload';
+import { currentRecordingUri } from './recordingFileLocation';
 
 type RecordingStorageModule = {
   getRecordingDirectoryAsync(): Promise<string>;
@@ -129,8 +130,10 @@ export async function readRecordingJournals(activeIds: ReadonlySet<string> = new
   for (const name of names) {
     try {
       const record = JSON.parse(await FileSystem.readAsStringAsync(`${directory}${name}`)) as PendingUpload & { sourceUri?: string };
-      const target = record.uris?.[0];
+      const savedTarget = record.uris?.[0];
+      const target = savedTarget && (currentRecordingUri(savedTarget, directory) ?? savedTarget);
       if (!record.clientId || !target || !target.startsWith(directory)) throw new Error('Invalid saved recording recovery record.');
+      record.uris = [target];
       if (!(await FileSystem.getInfoAsync(target)).exists) {
         if (record.sourceUri && (await FileSystem.getInfoAsync(record.sourceUri)).exists) {
           await FileSystem.moveAsync({ from: record.sourceUri, to: target });
@@ -154,10 +157,11 @@ export async function deleteAttachedRecordings(pending: PendingUpload): Promise<
   const FileSystem = fileSystem();
   const directory = await recordingDirectory();
   for (const uri of pending.uris) {
+    const currentUri = currentRecordingUri(uri, directory) ?? uri;
     // Never delete library selections, server media, or files outside our folder.
-    if (!uri.startsWith(directory)) continue;
-    await FileSystem.deleteAsync(uri, { idempotent: true });
-    await FileSystem.deleteAsync(`${uri}.recovery.json`, { idempotent: true });
+    if (!currentUri.startsWith(directory)) continue;
+    await FileSystem.deleteAsync(currentUri, { idempotent: true });
+    await FileSystem.deleteAsync(`${currentUri}.recovery.json`, { idempotent: true });
   }
   await FileSystem.deleteAsync(`${directory}${pending.clientId}.capture.json`, { idempotent: true });
 }

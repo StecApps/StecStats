@@ -4,6 +4,7 @@ import { uploadVideoFile } from './uploadVideoFile';
 import { type GameEvent, type StatLine } from './saveGame';
 import { deleteAttachedRecordings, readRecordingJournals } from './durableRecordings';
 import { startGameReels } from './reelStart';
+import { serializeGameEvents } from './serializeGameEvents';
 
 /** Durable marker for a recorded full-game master. Never remove before attach. */
 export const PENDING_UPLOAD_KEY = 'stec:pending-mobile-upload';
@@ -165,7 +166,7 @@ function gamePayload(pending: PendingUpload, videoObjectPath?: string) {
     teamScore: pending.teamScore,
     opponentScore: pending.opponentScore,
     stats,
-    events: pending.events,
+    events: serializeGameEvents(pending.events),
     ...(videoObjectPath ? { videoObjectPath } : {}),
   };
 }

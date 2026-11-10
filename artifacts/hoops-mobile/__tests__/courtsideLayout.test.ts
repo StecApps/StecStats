@@ -59,6 +59,8 @@ describe('courtsideLayout', () => {
   });
 
   it('only splits landscape when the preview is visible', () => {
+    expect(computeCourtsideLayout({ width: 844, height: 390 }).cameraFraction).toBe(0.6);
+    expect(computeCourtsideLayout({ width: 1180, height: 820 }).cameraFraction).toBe(0.6);
     expect(computeCourtsideLayout({ width: 844, height: 390, previewVisible: true }).splitLandscape).toBe(true);
     expect(computeCourtsideLayout({ width: 844, height: 390, previewVisible: false }).splitLandscape).toBe(false);
     expect(computeCourtsideLayout({ width: 390, height: 844, previewVisible: true }).splitLandscape).toBe(false);

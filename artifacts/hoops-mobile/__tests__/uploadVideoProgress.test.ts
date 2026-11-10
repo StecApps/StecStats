@@ -7,6 +7,9 @@ jest.mock('expo-file-system/legacy', () => ({
   FileSystemUploadType: { BINARY_CONTENT: 0 },
   FileSystemSessionType: { BACKGROUND: 0 },
 }));
+jest.mock('@/lib/durableRecordings', () => ({
+  recordingDirectory: jest.fn().mockResolvedValue('file:///current/Library/Application%20Support/HoopsRecordings/'),
+}));
 import * as FS from 'expo-file-system/legacy';
 import { AppState } from 'react-native';
 import { uploadVideoFile, UPLOAD_INACTIVITY_MS, UPLOAD_STALL_MS } from '@/lib/uploadVideoFile';
@@ -105,4 +108,21 @@ test('HTTP failure never reports completion; retry uses a fresh capability and t
   expect(request).toHaveBeenCalledTimes(2);
   finish({ status: 200 });
   await retry.promise;
+});
+
+test('a TestFlight container change does not make an existing durable movie fail upload', async () => {
+  (FS.getInfoAsync as jest.Mock)
+    .mockResolvedValueOnce({ exists: false })
+    .mockResolvedValueOnce({ exists: true, size: 3_000_000_000, isDirectory: false });
+  const work = uploadVideoFile(
+    'file:///old/Library/Application%20Support/HoopsRecordings/game.mov', request,
+  );
+  await jest.advanceTimersByTimeAsync(0);
+  expect(FS.createUploadTask).toHaveBeenLastCalledWith(
+    'https://storage.test/put',
+    'file:///current/Library/Application%20Support/HoopsRecordings/game.mov',
+    expect.anything(), expect.any(Function),
+  );
+  finish({ status: 200 });
+  await expect(work).resolves.toBe('/objects/master');
 });

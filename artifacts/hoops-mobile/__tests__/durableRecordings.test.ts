@@ -104,3 +104,18 @@ test('cleanup deletes only our durable copies and sidecars, not arbitrary files'
   expect(files[`${uri}.recovery.json`]).toBeUndefined();
   expect(FS.deleteAsync).not.toHaveBeenCalledWith('file:///photos/original.mov', expect.anything());
 });
+
+test('recovery finds a native clip after TestFlight changes the app container path', async () => {
+  Object.assign(Platform, { OS: 'ios' });
+  const target = 'file:///support/HoopsRecordings/game.mov';
+  files[target] = 'finished-movie';
+  files[`${target}.recovery.json`] = JSON.stringify({
+    ...pending,
+    uris: ['file:///var/mobile/Containers/Data/Application/OLD/Library/Application%20Support/HoopsRecordings/game.mov'],
+  });
+  expect(await readRecordingJournals()).toEqual([
+    expect.objectContaining({ clientId: pending.clientId, uris: [target] }),
+  ]);
+  expect(files[target]).toBe('finished-movie');
+  expect(FS.deleteAsync).not.toHaveBeenCalled();
+});

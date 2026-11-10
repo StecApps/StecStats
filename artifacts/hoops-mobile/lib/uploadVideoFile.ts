@@ -1,4 +1,5 @@
 import { AppState } from 'react-native';
+import { currentRecordingUri } from './recordingFileLocation';
 
 export const UPLOAD_CANCELLED_MSG = 'Upload cancelled';
 export const UPLOAD_STALL_MS = 45_000;
@@ -20,7 +21,15 @@ export async function uploadVideoFile(
 ): Promise<string> {
   // Resolve only when uploading, not during auth/navigation cold start.
   const FileSystem = require('expo-file-system/legacy') as typeof import('expo-file-system/legacy');
-  const info = await FileSystem.getInfoAsync(uri);
+  let info = await FileSystem.getInfoAsync(uri);
+  if (!info.exists && currentRecordingUri(uri, 'file:///probe/')) {
+    const { recordingDirectory } = require('./durableRecordings') as typeof import('./durableRecordings');
+    const relocated = currentRecordingUri(uri, await recordingDirectory());
+    if (relocated) {
+      const candidate = await FileSystem.getInfoAsync(relocated);
+      if (candidate.exists) { uri = relocated; info = candidate; }
+    }
+  }
   if (!info.exists || info.isDirectory || !info.size) {
     throw new Error('The saved recording is missing or empty. No local footage was deleted.');
   }
@@ -88,6 +97,11 @@ export async function uploadVideoFile(
     }
     onProgress?.(100);
     return objectPath;
+  } catch (error) {
+    if (aborted || cancelToken?.cancelled) throw error;
+    // Distinguish upload/file access from playback and preserve the OS error;
+    // an unreadable movie is not permission to delete or discard the game.
+    throw new Error(`Recording upload could not finish: ${(error as Error).message}. The recording is kept on this device for retry.`);
   } finally {
     clearInterval(timer);
     foreground.remove();

@@ -36,6 +36,7 @@ import { computePoints } from "../lib/stats";
 import { ObjectStorageService, ObjectNotFoundError } from "../lib/objectStorage";
 import { getObjectAclPolicy, setObjectAclPolicy, ObjectPermission } from "../lib/objectAcl";
 import { requireAuth } from "../middlewares/requireAuth";
+import { normalizeGameEventTimestamps } from "../middlewares/normalizeGameEventTimestamps";
 import { getEntitlementsForUser, getEntitlements, isPro } from "../lib/entitlements";
 import { registerFilmRoutes } from "./film";
 import { scheduleVideoDurationProbe } from "../lib/videoDuration";
@@ -684,7 +685,7 @@ router.get("/games/public/:shareToken/lowlight", publicGameRateLimit, async (req
   });
 });
 
-router.post("/games", requireAuth, async (req, res) => {
+router.post("/games", requireAuth, normalizeGameEventTimestamps, async (req, res) => {
   // Extract optional clientId before Zod strips it (Zod drops unknown fields by default).
   // Used to deduplicate offline-queued game syncs — same clientId returns the existing game.
   const rawClientId = typeof req.body?.clientId === "string" && req.body.clientId.length > 0
@@ -884,7 +885,7 @@ router.get("/games/:gameId", requireAuth, async (req, res) => {
   res.json(GetGameResponse.parse(serialized));
 });
 
-router.patch("/games/:gameId", requireAuth, async (req, res) => {
+router.patch("/games/:gameId", requireAuth, normalizeGameEventTimestamps, async (req, res) => {
   const { gameId } = UpdateGameParams.parse(req.params);
   const body = UpdateGameBody.parse(req.body);
   const ownerId = req.appUser!.id;

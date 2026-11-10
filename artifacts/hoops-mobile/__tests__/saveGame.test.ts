@@ -64,6 +64,19 @@ function makeDeps(overrides: Partial<SaveGameDeps> = {}): SaveGameDeps {
   };
 }
 
+test('Save Game sends whole-millisecond play timestamps instead of causing a server integer error', async () => {
+  const deps = makeDeps({
+    events: [{ playerId: 5, statField: 'ftMade', delta: 1, videoTimestampMs: 1197956.814453125 }],
+  });
+  await saveGame(null, deps);
+  expect(deps.createGameMutateAsync).toHaveBeenCalledWith({
+    data: expect.objectContaining({
+      events: [{ playerId: 5, statField: 'ftMade', delta: 1, videoTimestampMs: 1197957 }],
+    }),
+  });
+  expect(deps.routerReplace).toHaveBeenCalledWith('/game/42');
+});
+
 beforeEach(() => {
   jest.clearAllMocks();
 });

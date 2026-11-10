@@ -34,6 +34,7 @@ import {
   recoverRecordingJournals,
 } from './pendingMasterUpload';
 import { requestUploadUrl } from '@workspace/api-client-react';
+import { serializeGameEvents } from './serializeGameEvents';
 
 // ── Exported for testing ──────────────────────────────────────────────────────
 
@@ -89,7 +90,8 @@ export async function syncQueuedGames(
           'Content-Type': 'application/json',
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify(game), // includes clientId for server-side dedup
+        // Normalize old on-device queued games too, not just new recordings.
+        body: JSON.stringify({ ...game, events: serializeGameEvents(game.events) }),
       });
       if (res.ok) {
         await removeQueuedGame(game.clientId);

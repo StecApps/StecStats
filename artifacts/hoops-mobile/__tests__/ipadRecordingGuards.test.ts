@@ -82,7 +82,8 @@ describe('iPad recording safeguards', () => {
     expect(source).toContain('await appendPendingClip(');
     expect(source).toContain('setUploadRetryGeneration((generation) => generation + 1)');
     expect(source).toContain('handledUploadRetryGenerationRef.current = uploadRetryGeneration');
-    expect(source).toContain('void retryFinalizedSave()');
+    expect(source).toContain('void handleSave()');
+    expect(source).toContain('retry: retryFinalizedSave');
     expect(source).toContain('await saveWithPendingMasterLease()');
     expect(source).toContain('Recording is still finishing');
     expect(source).not.toContain('recordingCompletionRef.current?.resolve({ uri: event.uri })');
@@ -114,7 +115,7 @@ describe('iPad recording safeguards', () => {
     expect(source).toContain('liveMediaGenerationRef');
     expect(source).toContain('liveSessionGenerationRef');
     expect(source).toContain('if (!isCurrentSession()) return;');
-    expect(layoutSource).toContain('const cameraFraction = isTablet ? 0.58 : 0.5');
+    expect(layoutSource).toContain('const cameraFraction = 0.6');
     expect(layoutSource).toContain('const portraitRatio = isTablet ? 0.42');
     expect(source).toContain('setLiveMediaRecoveryGeneration((generation) => generation + 1)');
     expect(source).toContain("videoMode: 'webrtc' | 'mjpeg' | 'none'");
@@ -310,7 +311,7 @@ describe('iPad recording safeguards', () => {
     expect(source).toContain('flexDirection: undoStacked');
     expect(layoutSource).toContain('const primaryTarget = isTablet ? 72 : PRIMARY_COURTSIDE_TARGET');
     expect(layoutSource).toContain('primaryTarget * 2 + gap + countCardPadding * 2 + 2');
-    expect(source).toContain('style={styles.statScroll}');
+    expect(source).toContain("style={[styles.statScroll, saving && { display: 'none' }]}");
   });
 
   test('shares an absolute encoded public watch URL', () => {

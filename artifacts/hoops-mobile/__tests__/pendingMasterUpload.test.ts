@@ -31,6 +31,7 @@ import {
   type PendingUpload,
 } from '@/lib/pendingMasterUpload';
 import { readRecordingJournals, deleteAttachedRecordings } from '@/lib/durableRecordings';
+import { leaveScorekeeperUpload } from '@/lib/scorekeeperSaveActions';
 
 const store = AsyncStorage as jest.Mocked<typeof AsyncStorage>;
 const upload = uploadVideoFile as jest.Mock;
@@ -42,6 +43,32 @@ const pending: PendingUpload = {
   teamScore: 10, opponentScore: 8, stats: {}, events: [],
   clientId: 'stable-game-id', savedAt: '2026-10-01T00:00:00.000Z',
 };
+
+test('leaving during transfer does not cancel it; attachment and reels finish after navigation', async () => {
+  await enqueuePendingMasterUpload(pending);
+  let finish!: (path: string) => void;
+  upload.mockImplementationOnce(() => new Promise<string>(resolve => { finish = resolve; }));
+  global.fetch = jest.fn()
+    .mockResolvedValueOnce({ ok: true, json: async () => ({ id: 91 }) })
+    .mockResolvedValueOnce({ ok: true, status: 200 })
+    .mockResolvedValue({ ok: true, json: async () => ({ status: 'processing' }) });
+  const work = syncPendingMasterUploadIfAvailable(pending, deps());
+  // Wait until metadata is durable and the file transfer is in progress.
+  for (let i = 0; i < 20 && !finish; i++) await Promise.resolve();
+  expect(finish).toBeDefined();
+  const leave = jest.fn();
+  await leaveScorekeeperUpload({
+    persist: async () => { expect((await loadPendingMasterUploads())[0].gameId).toBe(91); },
+    leave,
+  });
+  expect(leave).toHaveBeenCalledTimes(1);
+  expect(deleteAttachedRecordings).not.toHaveBeenCalled();
+  expect(await loadPendingMasterUploads()).toHaveLength(1);
+  finish('objects/full-game.mov');
+  await expect(work).resolves.toEqual({ gameId: 91 });
+  expect(deleteAttachedRecordings).toHaveBeenCalledTimes(1);
+  expect(await loadPendingMasterUploads()).toEqual([]);
+});
 
 function deps() {
   return {
