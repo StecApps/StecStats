@@ -30,9 +30,13 @@ function verifyCloudNativeInputs(root, { cloud = false } = {}) {
   assert(read('modules/hoops-camera/ios/HoopsCamera.podspec').includes('source_files'), 'HoopsCamera podspec is missing.');
   assert(read('modules/hoops-camera/ios/HoopsCameraModule.swift').includes('setRecordingOrientationAsync'),
     'New HoopsCamera orientation bridge is missing.');
-  const ignore = read('.easignore').split(/\r?\n/);
-  assert(ignore.includes('/ios/') && ignore.includes('/android/'), 'Generated projects must be excluded from cloud upload.');
-  assert(!ignore.includes('ios/') && !ignore.includes('android/'), 'Do not exclude nested native module sources.');
+  const ignore = read('.easignore').split(/\r?\n/).map(line => line.trim());
+  // The uploader checks directories without a trailing slash. Anchored,
+  // slashless patterns exclude the directory itself, not only its contents.
+  assert(ignore.includes('/ios') && ignore.includes('/android'),
+    'Generated projects must be excluded with /ios and /android (no trailing slash).');
+  assert(!ignore.some(line => ['ios', 'ios/', 'android', 'android/'].includes(line)),
+    'Do not exclude nested native module sources.');
   if (cloud) {
     for (const platform of ['ios', 'android']) {
       assert(!fs.existsSync(path.join(root, platform)),

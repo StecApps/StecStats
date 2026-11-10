@@ -49,5 +49,5 @@ Thumbs.db
 .local/
 /generated-artifacts/
 
-artifacts/hoops-mobile/ios/
-artifacts/hoops-mobile/android/
+artifacts/hoops-mobile/ios
+artifacts/hoops-mobile/android

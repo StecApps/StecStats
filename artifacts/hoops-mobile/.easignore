@@ -4,8 +4,8 @@ node_modules/
 dist/
 web-build/
 expo-env.d.ts
-/ios/
-/android/
+/ios
+/android
 *.orig.*
 *.jks
 *.p8
