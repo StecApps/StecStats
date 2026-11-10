@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
+import { linkShareContent } from '@/lib/linkShareContent';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import NetInfo from '@react-native-community/netinfo';
 import {
@@ -797,10 +798,7 @@ export default function ScorekeeperScreen() {
           'The iPad camera did not stop safely before sharing.',
         );
       }
-      const result = await Share.share({
-        title: `${teamName} live game`,
-        message: `Watch ${teamName} live: ${url}`,
-      }, Platform.OS === 'ios' && anchor ? {
+      const result = await Share.share(linkShareContent(url, `Watch ${teamName} live:`, `${teamName} live game`), Platform.OS === 'ios' && anchor ? {
         anchor,
       } : undefined);
       if (result.action === Share.sharedAction) {

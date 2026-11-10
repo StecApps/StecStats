@@ -316,7 +316,7 @@ describe('iPad recording safeguards', () => {
   test('shares an absolute encoded public watch URL', () => {
     expect(source).toContain('const publicOrigin = API_BASE');
     expect(source).toContain('/watch/${encodeURIComponent(code)}');
-    expect(source).toContain('Watch ${teamName} live: ${url}');
+    expect(source).toContain('linkShareContent(url, `Watch ${teamName} live:`');
   });
 
   test('shows a prominent Start Game action after sharing before gameplay begins', () => {

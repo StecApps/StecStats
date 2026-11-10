@@ -4,6 +4,7 @@ import { Feather } from '@expo/vector-icons';
 import { getFullFilmDownload, shareFullFilm, disableFullFilmSharing } from '@workspace/api-client-react';
 import { reelDownloadManager, useReelDownloads } from '@/lib/reelDownloadManager';
 import { saveReviewVideo } from '@/lib/saveReviewVideo';
+import { linkShareContent } from '@/lib/linkShareContent';
 
 const base = process.env.EXPO_PUBLIC_DOMAIN ? `https://${process.env.EXPO_PUBLIC_DOMAIN}` : '';
 
@@ -39,7 +40,7 @@ export function FullFilmActions({ gameId, objectPath, opponent, colors }: {
     try {
       const result = await shareFullFilm(gameId);
       const url = `${base}/film/${result.shareToken}`;
-      await Share.share({ title, message: url, url });
+      await Share.share(linkShareContent(url, undefined, title));
     } catch (error: any) {
       if (error?.message !== 'User did not share') Alert.alert('Share Failed', error?.message ?? 'Please try again.');
     } finally { setBusy(null); }

@@ -1,4 +1,5 @@
 import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react';
+import { linkShareContent } from '@/lib/linkShareContent';
 import {
   View,
   Text,
@@ -2912,7 +2913,7 @@ export default function GameDetailScreen() {
       if (!res.ok) throw new Error('Could not generate share link');
       const { shareToken } = await res.json();
       const url = `${WEB_BASE}/game/${shareToken}`;
-      await Share.share({ message: url, url });
+      await Share.share(linkShareContent(url));
     } catch {
       Alert.alert('Share Failed', 'Could not generate a share link. Please try again.');
     } finally {

@@ -7,6 +7,7 @@ Pod::Spec.new do |s|
   s.version = package['version']
   s.summary = 'Single-session AVCapture foundation for Hoops Stats'
   s.description = 'An Expo module that owns one AVCaptureSession for local preview and recording.'
+  s.homepage = 'https://stecstats.com'
   s.license = { :type => 'MIT' }
   s.author = { 'Hoops Stats' => 'support@hoopsstats.co' }
   s.platform = :ios, '15.1'

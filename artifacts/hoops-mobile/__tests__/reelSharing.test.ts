@@ -1,6 +1,6 @@
-import { Share } from 'react-native';
+import { Platform, Share } from 'react-native';
 import { getPublicReelUrl, sharePublicReel } from '../lib/reelSharing';
-jest.mock('react-native', () => ({ Share: { share: jest.fn().mockResolvedValue({}) } }));
+jest.mock('react-native', () => ({ Platform: { OS: 'ios' }, Share: { share: jest.fn().mockResolvedValue({}) } }));
 describe('native reel share parity', () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -8,15 +8,21 @@ describe('native reel share parity', () => {
       shareToken: 'public-token', videoUrl: 'https://storage.example/lowlight.mp4',
     }) });
   });
-  it.each(['highlight', 'lowlight'] as const)('shares the public %s link using the native sheet', async kind => {
+  it.each([
+    ['ios', 'highlight'], ['ios', 'lowlight'],
+    ['android', 'highlight'], ['android', 'lowlight'],
+  ] as const)('shares the public %s %s link exactly once', async (platform, kind) => {
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: platform });
     await sharePublicReel(7, kind, async () => 'jwt');
     expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/api/games/7/share-token'), {
       method: 'POST', headers: { Authorization: 'Bearer jwt' },
     });
-    expect(Share.share).toHaveBeenCalledWith(expect.objectContaining({
-      url: expect.stringContaining(`/${kind}/public-token`),
-      message: expect.stringContaining(`/${kind}/public-token`),
-    }));
+    const payload = (Share.share as jest.Mock).mock.calls[0][0];
+    const url = `https://stecstats.com/${kind}/public-token`;
+    expect(payload).toEqual(platform === 'ios'
+      ? { title: `Game ${kind === 'highlight' ? 'Highlights' : 'Lowlights'}`, message: `Watch our game ${kind}s:`, url }
+      : { title: `Game ${kind === 'highlight' ? 'Highlights' : 'Lowlights'}`, message: `Watch our game ${kind}s: ${url}` });
+    expect(JSON.stringify(payload).split(url)).toHaveLength(2);
   });
   it('does not create or share a link without authentication', async () => {
     await expect(getPublicReelUrl(7, 'lowlight', async () => null)).rejects.toThrow('session expired');

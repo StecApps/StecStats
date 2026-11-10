@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 jest.mock('react-native', () => ({
+  Platform: { OS: 'ios' },
   Alert: { alert: jest.fn() },
   Share: { share: jest.fn() },
 }));
@@ -106,7 +107,6 @@ describe('mobile game-video parity', () => {
 
       expect(share).toHaveBeenCalledWith({
         title,
-        message: url,
         url,
       });
     });

@@ -1,4 +1,5 @@
 import { Share } from 'react-native';
+import { linkShareContent } from './linkShareContent';
 import { LOWLIGHT_SHARE_UNAVAILABLE } from './serverFeatureCompatibility';
 
 const base = process.env.EXPO_PUBLIC_DOMAIN ? `https://${process.env.EXPO_PUBLIC_DOMAIN}` : '';
@@ -31,5 +32,5 @@ export async function getPublicReelUrl(gameId: number, type: 'highlight' | 'lowl
 
 export async function sharePublicReel(gameId: number, type: 'highlight' | 'lowlight', getToken: () => Promise<string | null>) {
   const url = await getPublicReelUrl(gameId, type, getToken);
-  await Share.share({ title: type === 'highlight' ? 'Game Highlights' : 'Game Lowlights', message: `Watch our game ${type}s: ${url}`, url });
+  await Share.share(linkShareContent(url, `Watch our game ${type}s:`, type === 'highlight' ? 'Game Highlights' : 'Game Lowlights'));
 }

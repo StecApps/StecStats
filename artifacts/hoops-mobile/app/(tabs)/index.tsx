@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { linkShareContent } from '@/lib/linkShareContent';
 import {
   View,
   Text,
@@ -381,10 +382,7 @@ function PlayerDashboard({ player }: { player: any }) {
         ? `https://${process.env.EXPO_PUBLIC_DOMAIN}`
         : 'https://stecstats.com';
       const url = `${domain}/player/${shareToken}`;
-      await Share.share({
-        message: `Check out ${player.name}'s stats: ${url}`,
-        url,
-      });
+      await Share.share(linkShareContent(url, `Check out ${player.name}'s stats:`));
     } catch (e) {
       const msg = e instanceof Error ? e.message : 'Please try again.';
       Alert.alert('Share failed', msg, [{ text: 'OK' }]);

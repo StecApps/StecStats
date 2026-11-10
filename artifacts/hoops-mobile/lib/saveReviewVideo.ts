@@ -1,5 +1,6 @@
 import { Alert, Share } from 'react-native';
 import * as MediaLibrary from 'expo-media-library';
+import { linkShareContent } from './linkShareContent';
 
 /**
  * Opens the native share sheet for a playable review video.
@@ -20,11 +21,7 @@ export async function saveReviewVideo(url: string, title: string): Promise<void>
       Alert.alert('Video Saved', `${title} was saved to Photos.`);
       return;
     }
-    await Share.share({
-      title,
-      message: url,
-      url,
-    });
+    await Share.share(linkShareContent(url, undefined, title));
   } catch (error: any) {
     if (error?.message !== 'User did not share') {
       Alert.alert(
