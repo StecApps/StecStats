@@ -327,28 +327,11 @@ const FONT_FILE = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf";
 // Watermark PNG: wordmark with boosted orange + ".com" appended.
 const LOGO_FILE = path.resolve(__dirname, "..", "assets", "watermark.png");
 
-// Seconds of footage kept before and after each qualifying moment.
-//
-// Sideline mode stores timestamps 10 s BEFORE the user's tap (via
-// SIDELINE_TIMESTAMP_OFFSET_MS = -10_000), so the stored timestamp already
-// points to roughly when the play was developing.  POST_SECONDS must extend
-// far enough past the stored timestamp to capture the play completion and a
-// bit of celebration/result — ~10-13 s forward from the stored moment.
-// Using POST_SECONDS = 15 means the clip ends ~15 s after the stored ts,
-// safely showing the play + 2-5 s of result for both sideline and regular mode.
-// PRE_SECONDS = 18: nominal lead-in is 18 s.  The proxy segment muxer cuts
-// each chunk at the next keyframe after PROXY_CHUNK_DURATION_SEC, so actual
-// chunk boundaries can lag the nominal by up to one keyframe interval (≤ 2 s
-// with -force_key_frames every 2 s, ≤ ~8 s with the old default 250-frame GOP
-// at 30 fps).  For a game where n chunks are skipped before the first needed
-// chunk, cumulative drift = n × per-chunk-drift.  Game 161 had 3 skipped
-// chunks with the old 4 s keyframe interval → 12 s drift → 0 s lead-in.
-// 18 s gives 6 s buffer over that observed worst case, and with the new
-// -force_key_frames encoding the drift is ≤ 2 s per skipped chunk so
-// lead-in is guaranteed ≥ 18 - 3×2 = 12 s even for a long game.
-const PRE_SECONDS = 18;
-/** Includes the shot/result around the stat tap, without the normal long lead-in. */
-export const FREE_THROW_CLIP_SECONDS = 4;
+// Shared by highlight and lowlight windows, relative to the stored video tag.
+// Timestamp offsets/halftime mapping are applied separately in buildSegments.
+const PRE_SECONDS = 6;
+// Preserve the existing one-second FT tail and two-second normal-play tail.
+export const FREE_THROW_CLIP_SECONDS = PRE_SECONDS + 1;
 const POST_SECONDS = 2;
 
 // Hard cap on a single (merged) segment's length. buildSegments merges
@@ -359,9 +342,10 @@ const POST_SECONDS = 2;
 // time, which is what prevents OOM kills in the production container.
 const MAX_SEGMENT_SEC = 300;
 
-// Version stamp written to the DB alongside every generated reel. Bump this
-// whenever clip-timing logic changes (PRE/POST_SECONDS, offset handling, …)
-// so reels cached under the old logic are invalidated on read and rebuilt.
+// Version stamp written to the DB alongside every generated reel. Keep this
+// unchanged for the six-second-window update: the legacy team reader
+// invalidates older versions, and existing reels must stay available until
+// explicitly regenerated.
 // v2 = POST_SECONDS 2→15 fix (clips used to end before the play happened).
 // v3 = fix chunk-boundary lead-in clipping: seg.start in prev chunk now uses
 //      concat-demuxer path instead of clamping seek to 0 (missing first ~10s).
@@ -2146,7 +2130,7 @@ export function buildSegments(
       ? Math.max(0.001, duration - END_EVENT_INSET_MS / 1000)
       : rawTimeSec;
     const freeThrow = e.statField === "ftMade" || e.statField === "ftAttempted";
-    const start = Math.max(0, t - (freeThrow ? FREE_THROW_CLIP_SECONDS - 1 : PRE_SECONDS));
+    const start = Math.max(0, t - PRE_SECONDS);
     const end = Math.min(duration, t + (freeThrow ? 1 : POST_SECONDS));
     if (end - start < 0.5) continue;
     const label = STAT_LABELS[e.statField] ?? e.statField;
