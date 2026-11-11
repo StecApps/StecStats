@@ -8,11 +8,12 @@ const event = (time: number, statField: string) => ({
 
 describe("six-second reel lead-in", () => {
   it.each([...new Set([...HIGHLIGHT_FIELDS, ...LOWLIGHT_FIELDS])])(
-    "starts %s six seconds before its tag, preserving its tail",
+    "uses the normal or short free-throw window for %s",
     (field) => {
       const [clip] = buildSegments([event(35.339, field)], 40.536, names);
-      const tail = field === "ftMade" || field === "ftAttempted" ? 1 : 2;
-      expect(clip.start).toBeCloseTo(29.339, 6);
+      const freeThrow = field === "ftMade" || field === "ftAttempted";
+      const tail = freeThrow ? 1 : 2;
+      expect(clip.start).toBeCloseTo(freeThrow ? 32.339 : 29.339, 6);
       expect(clip.end).toBeCloseTo(35.339 + tail, 6);
     },
   );

@@ -330,8 +330,8 @@ const LOGO_FILE = path.resolve(__dirname, "..", "assets", "watermark.png");
 // Shared by highlight and lowlight windows, relative to the stored video tag.
 // Timestamp offsets/halftime mapping are applied separately in buildSegments.
 const PRE_SECONDS = 6;
-// Preserve the existing one-second FT tail and two-second normal-play tail.
-export const FREE_THROW_CLIP_SECONDS = PRE_SECONDS + 1;
+// Free throws intentionally stay shorter: three-second lead-in, one-second tail.
+export const FREE_THROW_CLIP_SECONDS = 4;
 const POST_SECONDS = 2;
 
 // Hard cap on a single (merged) segment's length. buildSegments merges
@@ -2130,7 +2130,7 @@ export function buildSegments(
       ? Math.max(0.001, duration - END_EVENT_INSET_MS / 1000)
       : rawTimeSec;
     const freeThrow = e.statField === "ftMade" || e.statField === "ftAttempted";
-    const start = Math.max(0, t - PRE_SECONDS);
+    const start = Math.max(0, t - (freeThrow ? FREE_THROW_CLIP_SECONDS - 1 : PRE_SECONDS));
     const end = Math.min(duration, t + (freeThrow ? 1 : POST_SECONDS));
     if (end - start < 0.5) continue;
     const label = STAT_LABELS[e.statField] ?? e.statField;
