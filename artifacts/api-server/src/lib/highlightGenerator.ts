@@ -34,6 +34,7 @@ import {
 } from "./highlightDerivatives";
 import { logger } from "./logger";
 import { planProxyChunkBuild } from "./reelChunkPlan";
+import { nativeHighlightClipArgs, NATIVE_HIGHLIGHT_PROBE_ENTRIES, validateNativeHighlightClip } from "./nativeHighlightClip";
 
 const objectStorageService = new ObjectStorageService();
 
@@ -3209,64 +3210,20 @@ async function encodeAndValidateNativeClip(
   hasAudio: boolean,
   signal: AbortSignal,
 ): Promise<number> {
-  const args = ["-y", "-i", segmentPath];
-  if (!hasAudio) {
-    args.push("-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=44100");
-  }
-  args.push(
-    "-map", "0:v:0",
-    "-map", hasAudio ? "0:a:0?" : "1:a:0",
-    "-vf", "fps=30,format=yuv420p",
-    "-c:v", "libx264",
-    "-preset", "veryfast",
-    "-profile:v", "main",
-    "-pix_fmt", "yuv420p",
-    "-r", "30",
-    "-vsync", "cfr",
-    "-c:a", "aac",
-    "-ar", "44100",
-    "-ac", "2",
-    "-b:a", "128k",
-    "-shortest",
-    "-movflags", "+faststart",
-    clipPath,
-  );
+  const args = nativeHighlightClipArgs(segmentPath, clipPath, hasAudio);
   await runFfmpegQueued(args, undefined, signal);
 
   const raw = await ffprobe([
     "-v", "error",
-    "-show_entries", "format=duration:stream=codec_type,codec_name,profile,pix_fmt,avg_frame_rate",
+    "-show_entries", NATIVE_HIGHLIGHT_PROBE_ENTRIES,
     "-of", "json",
     clipPath,
   ]);
-  const probe = JSON.parse(raw) as {
-    format?: { duration?: string };
-    streams?: Array<{
-      codec_type?: string;
-      codec_name?: string;
-      profile?: string;
-      pix_fmt?: string;
-      avg_frame_rate?: string;
-    }>;
-  };
-  const video = probe.streams?.find((stream) => stream.codec_type === "video");
-  const audio = probe.streams?.find((stream) => stream.codec_type === "audio");
-  const durationMs = Math.round(Number(probe.format?.duration) * 1000);
-  const [rateNumerator, rateDenominator] = String(video?.avg_frame_rate ?? "").split("/").map(Number);
-  const frameRate = rateDenominator ? rateNumerator / rateDenominator : rateNumerator;
-  if (
-    video?.codec_name !== "h264"
-    || video.pix_fmt !== "yuv420p"
-    || !["Main", "High", "Constrained Baseline", "Baseline"].includes(video.profile ?? "")
-    || !Number.isFinite(frameRate)
-    || Math.abs(frameRate - 30) > 0.01
-    || audio?.codec_name !== "aac"
-    || !Number.isFinite(durationMs)
-    || durationMs <= 0
-  ) {
-    throw new HighlightError("Standalone highlight clip failed Apple playback validation");
+  try {
+    return validateNativeHighlightClip(JSON.parse(raw));
+  } catch (error) {
+    throw new HighlightError(error instanceof Error ? error.message : "Invalid standalone highlight probe");
   }
-  return durationMs;
 }
 
 async function uploadNativeClip(
