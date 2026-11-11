@@ -7,7 +7,7 @@ export type RecordingGame = {
   videoHalf2StartMs?: number | null;
   videoHalftimeGapMs?: number | null;
 };
-export type RecordingEvent = { videoTimestampMs: number; delta: number; statField: string };
+export type RecordingEvent = { playerId?: number | null; videoTimestampMs: number; delta: number; statField: string };
 
 // Frame/cluster finalization is a bounded edge effect, not a percentage of a
 // game's length. Scaling this allowance can hide entire missing minutes.
@@ -23,15 +23,33 @@ export const HIGHLIGHT_FIELDS = new Set(["twoMade", "threeMade", "ftMade", "rebo
 export const LOWLIGHT_FIELDS = new Set(["ftAttempted", "twoAttempted", "threeAttempted", "turnovers"]);
 const MAKE_PAIR: Record<string, string> = { ftAttempted: "ftMade", twoAttempted: "twoMade", threeAttempted: "threeMade" };
 
-/** Shared by reel selection and recording assessment, including made-shot pairing. */
+type LowlightEvent = {
+  playerId?: number | null;
+  statField: string;
+  delta: number;
+  videoTimestampMs: number | null;
+};
+
+/**
+ * Mobile and current web scorers log an attempted event only for an explicit
+ * miss. A nearby make is a separate shot, not evidence that this miss was made.
+ * Older paired records can share the exact player, timestamp and shot count.
+ * Only that strict pair is redundant; missing identity/time is not a match.
+ */
 export function isTrueLowlight(
-  e: { statField: string; delta: number; videoTimestampMs: number | null },
-  allEvents: { statField: string; delta: number; videoTimestampMs: number | null }[],
+  e: LowlightEvent,
+  allEvents: LowlightEvent[],
 ): boolean {
   if (!(e.delta > 0 && LOWLIGHT_FIELDS.has(e.statField))) return false;
   const make = MAKE_PAIR[e.statField];
-  return !make || !allEvents.some(m => m.statField === make && m.delta > 0 &&
-    Math.abs((m.videoTimestampMs ?? 0) - (e.videoTimestampMs ?? 0)) <= 15_000);
+  return !make || !allEvents.some(m =>
+    m.statField === make &&
+    m.delta === e.delta &&
+    e.playerId != null && Number.isFinite(e.playerId) &&
+    m.playerId === e.playerId &&
+    e.videoTimestampMs != null && Number.isFinite(e.videoTimestampMs) &&
+    m.videoTimestampMs === e.videoTimestampMs,
+  );
 }
 
 export function assessRecordingEvents(game: RecordingGame, events: RecordingEvent[]) {
