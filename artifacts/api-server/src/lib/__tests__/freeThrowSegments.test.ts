@@ -21,14 +21,14 @@ describe("short free-throw reel windows", () => {
   });
   it("keeps normal windows, even for a non-free-throw play after an FT", () => {
     const clips = buildSegments([event(30), event(42, "twoMade")], 120, names);
-    expect(clips[1].start).toBe(36);
+    expect(clips[1].start).toBe(33);
     expect(clips[1].end).toBe(44);
     expect(buildSegments([event(42, "twoMade")], 120, names)[0]).toEqual(clips[1]);
   });
   it("keeps normal overlapping-play merging unchanged", () => {
     const clips = buildSegments([event(30, "twoMade"), event(34, "steals")], 120, names);
     expect(clips).toHaveLength(1);
-    expect(clips[0]).toMatchObject({ start: 24, end: 36 });
+    expect(clips[0]).toMatchObject({ start: 21, end: 36 });
   });
   it("preserves halftime timeline corrections", () => {
     const [clip] = buildSegments([event(100)], 120, names, 5000, 80000, 20000);

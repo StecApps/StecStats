@@ -329,7 +329,7 @@ const LOGO_FILE = path.resolve(__dirname, "..", "assets", "watermark.png");
 
 // Shared by highlight and lowlight windows, relative to the stored video tag.
 // Timestamp offsets/halftime mapping are applied separately in buildSegments.
-const PRE_SECONDS = 6;
+const PRE_SECONDS = 9;
 // Free throws intentionally stay shorter: three-second lead-in, one-second tail.
 export const FREE_THROW_CLIP_SECONDS = 4;
 const POST_SECONDS = 2;
@@ -2106,7 +2106,10 @@ export function buildSegments(
   halftimeGapMs?: number,
 ): Segment[] {
   const segments: Segment[] = [];
-  for (const e of eligible) {
+  // Callers usually load events by video timestamp, but keep this pure helper
+  // deterministic for callers that provide events in a different order.
+  const orderedEvents = [...eligible].sort((a, b) => a.videoTimestampMs - b.videoTimestampMs);
+  for (const e of orderedEvents) {
     const ts = e.videoTimestampMs;
     // For two-half recordings, the stitched video has the halftime gap removed
     // by the repair step.  Event timestamps for the second half still contain
@@ -2138,12 +2141,17 @@ export function buildSegments(
     const moment: Moment = { timeSec: t, caption: `${name} \u2014 ${label}` };
     const last = segments[segments.length - 1];
     const lastIsFreeThrow = last?.moments.every(m => /FT Made|FT Miss|Free Throw/i.test(m.caption));
-    // Keep FT windows separate from normal plays; for overlapping consecutive
-    // attempts retain only the new footage, then concatenate without pauses.
+    // Keep FT windows separate from normal plays. A free throw can overlap
+    // the made basket's normal window in an and-one; preserve its own short
+    // clip rather than absorbing it into (or clipping it against) the basket.
+    // Only consecutive FT clips trim overlap so repeated lead-in is removed.
     if (freeThrow || lastIsFreeThrow) {
-      const nextStart = freeThrow && last && start < last.end ? last.end : start;
+      const previousIsFreeThrow = Boolean(lastIsFreeThrow);
+      const nextStart = freeThrow && previousIsFreeThrow && last && start < last.end
+        ? last.end
+        : start;
       if (end - nextStart >= 0.5) segments.push({ start: nextStart, end, moments: [moment] });
-      else if (last) last.moments.push(moment);
+      else if (previousIsFreeThrow && last) last.moments.push(moment);
       continue;
     }
     if (last && start <= last.end) {
