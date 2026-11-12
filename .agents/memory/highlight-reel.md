@@ -5,13 +5,13 @@ description: How the good-plays MP4 is generated, and the robustness rules aroun
 
 # Game highlight reel
 
-## Free throws remain a separate short-window exception
+## Free throws remain separate from normal-play windows
 
-Keep free throws at three seconds before the tap and one second after for both highlights and lowlights, even when normal-play lead-in is changed.
+Keep free throws at three seconds before the tap and one second after for both highlights and lowlights. Never let an overlapping and-one free throw absorb, shorten, or replace the made basket's normal-play clip; preserve a separate free-throw clip.
 
-**Why:** The user explicitly requested short free-throw clips to avoid overlong reels, and corrected the later six-second lead-in change to preserve that exception.
+**Why:** The user explicitly requested short free-throw clips to avoid overlong reels and later reported that an and-one basket was missed. The distinct shot and free throw need their own windows.
 
-**How to apply:** Do not apply normal-play window changes to free throws unless the user explicitly asks to change the free-throw timing too.
+**How to apply:** Keep FT timing independent when changing normal-play windows; overlapping clips may repeat some footage, but must not omit either play.
 
 Turns a recorded game into one shareable MP4 of only good plays (made shots, rebounds, assists, steals, blocks; excludes misses/turnovers), with a burned-in caption per clip ("PlayerName — StatLabel"). Server builds it with ffmpeg (per-event windows, overlapping windows merged into segments, drawtext via textfile, TS segments concat to faststart MP4), uploads to object storage, tracks status in DB.
 

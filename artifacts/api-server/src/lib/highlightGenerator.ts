@@ -343,7 +343,7 @@ const POST_SECONDS = 2;
 const MAX_SEGMENT_SEC = 300;
 
 // Version stamp written to the DB alongside every generated reel. Keep this
-// unchanged for the six-second-window update: the legacy team reader
+// unchanged for lead-in-window updates: the legacy team reader
 // invalidates older versions, and existing reels must stay available until
 // explicitly regenerated.
 // v2 = POST_SECONDS 2→15 fix (clips used to end before the play happened).
@@ -2496,7 +2496,7 @@ export async function renderGameSegments(
   // skipped (never downloaded) during the walk below.  Actual chunk edges may
   // differ from nominal by ≤ the keyframe interval (~1–2 s for the veryfast
   // preset), introducing a small localSeek drift per skipped chunk —
-  // negligible for PRE_SECONDS=12 clips.
+  // negligible for the current PRE_SECONDS window.
   const neededChunks = new Set<number>();
   if (chunked) {
     for (const seg of segments) {
@@ -2771,7 +2771,7 @@ export async function renderGameSegments(
         // an ffprobe just to get the duration.  Proxy chunks are encoded at
         // PROXY_CHUNK_DURATION_SEC intervals; actual edges may differ by
         // ≤ keyframe interval (~1–2 s), introducing a small localSeek drift
-        // that is negligible for PRE_SECONDS=12 clips.
+        // that is negligible for the current PRE_SECONDS window.
         // For the last chunk, derive from stored total (exact — no probe).
         const chunkDur = isLastChunk
           ? Math.max(0, knownDurationMs! / 1000 - chunkStart)
