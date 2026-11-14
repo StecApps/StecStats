@@ -28,6 +28,13 @@ export function createCourtsideSession(deps: SessionDependencies) {
   let waking: Promise<void> | null = null;
   let releasePromise: Promise<void> | null = null;
   let awakeActive = false;
+  let awakeDeactivated = false;
+  const deactivateAwake = async () => {
+    if (awakeDeactivated) return;
+    awakeDeactivated = true;
+    awakeActive = false;
+    await deps.awake(false);
+  };
   return {
     close() { disposed = true; },
     async prepare(isTablet: boolean, landscape: boolean, confirmPortrait?: () => Promise<boolean>) {
@@ -66,8 +73,7 @@ export function createCourtsideSession(deps: SessionDependencies) {
           // A release started while activation was in flight will deactivate
           // after awaiting this promise. Avoid a second native stop here.
           if (disposed && !releasePromise && awakeActive) {
-            awakeActive = false;
-            return deps.awake(false);
+            return deactivateAwake();
           }
         });
         waking = activation.finally(() => { waking = null; });
@@ -87,10 +93,7 @@ export function createCourtsideSession(deps: SessionDependencies) {
         finally {
           try { await deps.unlock(isTablet); }
           finally {
-            if (awakeActive) {
-              awakeActive = false;
-              await deps.awake(false);
-            }
+            await deactivateAwake();
           }
         }
       })();

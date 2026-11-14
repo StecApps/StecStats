@@ -82,6 +82,18 @@ test('repeated release only unlocks orientation and keep-awake once', async () =
   expect(deps.awake.mock.calls.filter(([active]) => active === false)).toHaveLength(1);
   await expect(session.prepare(false, true)).rejects.toThrow('closed');
 });
+test('release balances an in-flight keep-awake activation exactly once', async () => {
+  const { deps, session } = setup();
+  let finishActivation!: () => void;
+  deps.awake.mockImplementation((active: boolean) =>
+    active ? new Promise<void>((resolve) => { finishActivation = resolve; }) : Promise.resolve(),
+  );
+  const waking = session.wake();
+  const releasing = session.release();
+  finishActivation();
+  await Promise.all([waking, releasing]);
+  expect(deps.awake.mock.calls.filter(([active]) => active === false)).toHaveLength(1);
+});
 test('unknown/flat device uses layout fallback; phones avoid unsupported upside-down lock', () => {
   expect(resolveRecordingOrientation(0, false, true)).toBe('landscapeLeft');
   expect(resolveRecordingOrientation(0, false, false)).toBe('portrait');

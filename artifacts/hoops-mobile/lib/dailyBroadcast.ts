@@ -86,8 +86,13 @@ function readLocalVideoTrack(participant?: {
   videoTrack?: unknown | false;
   tracks?: { video?: { persistentTrack?: unknown } };
 }): unknown | null {
-  const track = participant?.tracks?.video?.persistentTrack ?? participant?.videoTrack;
-  return track || null;
+  try {
+    const track = participant?.tracks?.video?.persistentTrack ?? participant?.videoTrack;
+    return track || null;
+  } catch (error) {
+    console.warn('[Daily] Could not read the local video track:', error);
+    return null;
+  }
 }
 
 function localVideoDimensions(track: unknown): { width?: number; height?: number } | undefined {
@@ -190,7 +195,7 @@ export async function setDailyCameraZoom(normalizedZoom: number): Promise<number
     return null;
   }
   const setCameraZoom = NativeModules.WebRTCModule?.setCameraZoom;
-  if (!track?.id || track.readyState === 'ended' || typeof setCameraZoom !== 'function') return null;
+  if (typeof track?.id !== 'string' || !track.id || track.readyState === 'ended' || typeof setCameraZoom !== 'function') return null;
   try {
     const appliedZoom = await setCameraZoom(track.id, Math.min(1, Math.max(0, normalizedZoom)));
     return activeCall === call && !callStopping ? appliedZoom : null;
@@ -226,7 +231,7 @@ export async function startDailyBroadcast(
         event?.recording?.id ??
         recordingId;
     };
-    call.on?.('recording-stopped', recordingStoppedListener);
+    safelyAddDailyListener(call, 'recording-stopped', recordingStoppedListener);
     participantUpdatedListener = (event) => {
       if (activeCall !== call || callStopping) return;
       const participant = event?.participant;
@@ -235,7 +240,7 @@ export async function startDailyBroadcast(
         catch (error) { console.warn('[Daily] Local video listener failed:', error); }
       }
     };
-    call.on?.('participant-updated', participantUpdatedListener);
+    safelyAddDailyListener(call, 'participant-updated', participantUpdatedListener);
     await call.join({
       url: credentials.url,
       token: credentials.token,
@@ -342,4 +347,10 @@ function safelyRemoveDailyListener(call: DailyCall, eventName: string, listener:
   if (activeCall !== call || !call.off) return;
   try { call.off(eventName, listener); }
   catch (error) { console.warn(`[Daily] Removing ${eventName} listener failed:`, error); }
+}
+
+function safelyAddDailyListener(call: DailyCall, eventName: string, listener: (event?: any) => void): void {
+  if (activeCall !== call || callStopping || !call.on) return;
+  try { call.on(eventName, listener); }
+  catch (error) { console.warn(`[Daily] Adding ${eventName} listener failed:`, error); }
 }
