@@ -1559,7 +1559,7 @@ function LowlightSection({ gameId, colors }: { gameId: number; colors: any }) {
               <Feather name="play-circle" size={42} color={colors.primary} />
               <Text style={[videoStyle.webPlaybackTitle, { color: colors.foreground }]}>Play Complete Lowlight</Text>
               <Text style={[videoStyle.webPlaybackText, { color: colors.mutedForeground }]}>
-                Opens the proven browser player instead of the unreliable iOS native video path.
+                Watch every lowlight from this game in one smooth video.
               </Text>
               <TouchableOpacity
                 testID="open-lowlight-web-player"
@@ -1575,7 +1575,7 @@ function LowlightSection({ gameId, colors }: { gameId: number; colors: any }) {
                 onPress={() => setUseNativeDiagnostic(true)}
                 style={[videoStyle.diagnosticButton, { borderColor: colors.border }]}
               >
-                <Text style={[videoStyle.diagnosticButtonText, { color: colors.mutedForeground }]}>Try Native Player</Text>
+                <Text style={[videoStyle.diagnosticButtonText, { color: colors.mutedForeground }]}>Play in App</Text>
               </TouchableOpacity>
             </View>
           ) : playbackError && !playbackLoading ? (
@@ -2394,7 +2394,7 @@ function HighlightSection({ gameId, colors }: { gameId: number; colors: any }) {
               <Feather name="play-circle" size={42} color={colors.primary} />
               <Text style={[videoStyle.webPlaybackTitle, { color: colors.foreground }]}>Play Complete Highlight</Text>
               <Text style={[videoStyle.webPlaybackText, { color: colors.mutedForeground }]}>
-                Opens the proven browser player instead of the unreliable iOS native video path.
+                Watch every highlight from this game in one smooth video.
               </Text>
               <TouchableOpacity
                 testID="open-highlight-web-player"
@@ -2410,7 +2410,7 @@ function HighlightSection({ gameId, colors }: { gameId: number; colors: any }) {
                 onPress={() => setUseNativeDiagnostic(true)}
                 style={[videoStyle.diagnosticButton, { borderColor: colors.border }]}
               >
-                <Text style={[videoStyle.diagnosticButtonText, { color: colors.mutedForeground }]}>Try Native Player</Text>
+                <Text style={[videoStyle.diagnosticButtonText, { color: colors.mutedForeground }]}>Play in App</Text>
               </TouchableOpacity>
             </View>
           ) : <>

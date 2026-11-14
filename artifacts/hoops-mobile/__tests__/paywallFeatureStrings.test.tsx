@@ -1,10 +1,9 @@
 /**
  * Render smoke-test for the paywall screen.
  *
- * Asserts that every feature string from @workspace/plan-copy
- * (FREE_FEATURES, PRO_FEATURES, PREMIUM_FEATURES) appears in the rendered
- * component tree.  The real plan-copy module is intentionally NOT mocked so
- * that any copy change automatically re-verifies all three tiers.
+ * Asserts that Free and Pro feature strings from @workspace/plan-copy appear
+ * in the rendered component tree, while unavailable Premium messaging stays
+ * hidden from customers.
  */
 
 // ── Mocks (hoisted before imports) ───────────────────────────────────────────
@@ -41,8 +40,8 @@ jest.mock('@/lib/revenuecat', () => ({
     offerings: null,
     offeringsRefetch: jest.fn(),
     offeringsIssue: {
-      title: 'Subscriptions unavailable in this build',
-      message: 'RevenueCat is not configured in this test build.',
+      title: 'Plans unavailable',
+      message: "Plans aren't available right now. Please try again later.",
     },
     isOfferingsRefetching: false,
     purchase: jest.fn(),
@@ -108,7 +107,7 @@ jest.mock('react-native', () => {
 import React from 'react';
 import renderer, { act } from 'react-test-renderer';
 
-import { FREE_FEATURES, PRO_FEATURES, PREMIUM_FEATURES } from '@workspace/plan-copy';
+import { FREE_FEATURES, PRO_FEATURES } from '@workspace/plan-copy';
 import PaywallScreen from '../app/paywall';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -166,6 +165,29 @@ describe('PaywallScreen — parent offers', () => {
     expect(JSON.stringify(rendered!.toJSON())).not.toContain('Automatically renews');
     expect(JSON.stringify(rendered!.toJSON())).not.toContain('14-DAY FREE TRIAL');
   });
+  test('silently closes when the customer cancels the store purchase sheet', async () => {
+    withPackages([monthly, annual]);
+    const purchase = jest.fn().mockRejectedValue({ userCancelled: true });
+    subscription.mockReturnValue({ ...baseline, configured: true, offeringsIssue: null,
+      offerings: { current: { identifier: 'default', availablePackages: [monthly, annual] } }, purchase });
+    const alert = require('react-native').Alert.alert;
+    alert.mockClear();
+    await act(async () => { rendered = renderer.create(<PaywallScreen />); });
+    await act(async () => rendered!.root.findByProps({ testID: 'purchase-pro' }).props.onPress());
+    expect(alert).not.toHaveBeenCalled();
+  });
+  test('does not show raw purchase errors to customers', async () => {
+    withPackages([monthly, annual]);
+    const purchase = jest.fn().mockRejectedValue({ code: 'STORE_RAW_CODE', message: 'raw store details' });
+    subscription.mockReturnValue({ ...baseline, configured: true, offeringsIssue: null,
+      offerings: { current: { identifier: 'default', availablePackages: [monthly, annual] } }, purchase });
+    const alert = require('react-native').Alert.alert;
+    alert.mockClear();
+    await act(async () => { rendered = renderer.create(<PaywallScreen />); });
+    await act(async () => rendered!.root.findByProps({ testID: 'purchase-pro' }).props.onPress());
+    expect(alert).toHaveBeenCalledWith('Purchase failed', "The purchase didn't go through. Please try again.");
+    expect(JSON.stringify(rendered!.toJSON())).not.toContain('STORE_RAW_CODE');
+  });
 });
 
 describe('PaywallScreen — plan-copy feature strings', () => {
@@ -193,11 +215,18 @@ describe('PaywallScreen — plan-copy feature strings', () => {
     });
   });
 
-  describe('PREMIUM tier features', () => {
-    PREMIUM_FEATURES.forEach((feature) => {
-      test(`renders "${feature}"`, () => {
-        expect(treeContainsText(tree.toJSON(), feature)).toBe(true);
-      });
-    });
+  test('does not show the unavailable Premium card', () => {
+    const renderedText = JSON.stringify(tree.toJSON());
+    expect(renderedText).not.toContain('PREMIUM');
+    expect(renderedText).not.toContain('COMING SOON');
+    expect(renderedText).not.toContain('TBA');
+    expect(renderedText).not.toContain('Notify Me');
+  });
+
+  test('uses customer-friendly plan loading text and retry action', () => {
+    expect(treeContainsText(tree.toJSON(), 'Plans unavailable')).toBe(true);
+    expect(treeContainsText(tree.toJSON(), 'Try Again')).toBe(true);
+    expect(JSON.stringify(tree.toJSON())).not.toContain('RevenueCat');
+    expect(JSON.stringify(tree.toJSON())).not.toContain('test build');
   });
 });

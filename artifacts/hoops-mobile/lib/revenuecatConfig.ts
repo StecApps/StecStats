@@ -82,60 +82,49 @@ export function getRevenueCatOfferingIssue({
 }): RevenueCatOfferingIssue | null {
   if (!configured) {
     return {
-      title: 'Subscriptions unavailable in this build',
-      message:
-        'This build is missing its RevenueCat iOS API key. Install the production TestFlight/App Store build or rebuild with EXPO_PUBLIC_REVENUECAT_IOS_API_KEY configured.',
+      title: 'Plans unavailable',
+      message: "Plans aren't available right now. Please try again later.",
     };
   }
 
   if (isLoading) return null;
 
   if (error) {
-    const detail = error instanceof Error && error.message ? ` (${error.message})` : '';
     return {
-      title: 'Could not contact the App Store',
-      message:
-        `RevenueCat could not load Apple subscription products${detail}. Check your connection, confirm you are signed in to the App Store, then tap Retry.`,
+      title: "Plans couldn't load",
+      message: 'Check your connection and try again.',
     };
   }
 
   const current = offerings?.current;
   if (!current) {
     return {
-      title: 'RevenueCat offering is not active',
-      message:
-        `RevenueCat connected, but no current offering was returned. In RevenueCat, make “${REVENUECAT_CURRENT_OFFERING}” the current offering and attach ${REVENUECAT_PACKAGE_IDS.monthly} and ${REVENUECAT_PACKAGE_IDS.annual}.`,
+      title: 'Plans unavailable',
+      message: "Plans aren't available right now. Please try again later.",
     };
   }
 
   const packages = current.availablePackages ?? [];
   if (packages.length === 0) {
     return {
-      title: 'Apple products are not available',
-      message:
-        `The current RevenueCat offering loaded, but StoreKit returned no products. Confirm bundle ID com.hoopsstats.coach, product IDs ${IOS_PRODUCT_IDS.monthly} and ${IOS_PRODUCT_IDS.annual}, App Store agreements, pricing, storefront availability, and that both products are submitted with this build.`,
+      title: 'Plans unavailable',
+      message: "Plans aren't available right now. Please try again later.",
     };
   }
 
   const { monthly, annual } = findRevenueCatPackages(packages);
   if (!monthly || !annual) {
-    const missing = [
-      !monthly ? REVENUECAT_PACKAGE_IDS.monthly : null,
-      !annual ? REVENUECAT_PACKAGE_IDS.annual : null,
-    ].filter(Boolean).join(' and ');
     return {
-      title: 'RevenueCat offering is incomplete',
-      message:
-        `The current offering is missing ${missing}. Attach both standard packages to the production iOS products, then tap Retry.`,
+      title: 'Plans unavailable',
+      message: "Plans aren't available right now. Please try again later.",
     };
   }
 
   if (enforceProductionIosConfig) {
     if (current.identifier !== REVENUECAT_CURRENT_OFFERING) {
       return {
-        title: 'Wrong RevenueCat offering',
-        message:
-          `This production build received “${current.identifier ?? 'unknown'}”, but “${REVENUECAT_CURRENT_OFFERING}” must be current in RevenueCat.`,
+        title: 'Plans unavailable',
+        message: "Plans aren't available right now. Please try again later.",
       };
     }
 
@@ -150,8 +139,8 @@ export function getRevenueCatOfferingIssue({
 
     if (mismatches.length > 0) {
       return {
-        title: 'Wrong Apple products in RevenueCat',
-        message: `Update the current offering package assignments: ${mismatches.join('; ')}.`,
+        title: 'Plans unavailable',
+        message: "Plans aren't available right now. Please try again later.",
       };
     }
   }

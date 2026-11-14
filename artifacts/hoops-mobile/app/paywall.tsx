@@ -22,9 +22,8 @@ import { Image } from 'expo-image';
 import { useQueryClient } from '@tanstack/react-query';
 import { getGetBillingStatusQueryKey } from '@workspace/api-client-react';
 import { findRevenueCatPackages, selectRevenueCatPackage, getPurchaseDisclosure, type PurchaseChoice } from '@/lib/revenuecatConfig';
-import { openContactSupport } from '@/lib/supportConfig';
 
-import { FREE_FEATURES, PRO_FEATURES, PREMIUM_FEATURES, getPaywallCopy } from '@workspace/plan-copy';
+import { FREE_FEATURES, PRO_FEATURES, getPaywallCopy } from '@workspace/plan-copy';
 
 export default function PaywallScreen() {
   const colors = useColors();
@@ -43,7 +42,6 @@ export default function PaywallScreen() {
     isPurchasing,
     isRestoring,
     isPro,
-    isPremium,
     seasonPassEnd,
     configured,
     isLoading,
@@ -123,21 +121,10 @@ export default function PaywallScreen() {
         router.back();
       }
     } catch (err: any) {
-      console.log('[Paywall] purchase error:', JSON.stringify(err));
-      const code = err?.code ?? err?.readableErrorCode ?? '';
-      const msg  = err?.message ?? err?.localizedDescription ?? '';
-      if (err?.userCancelled && !code) {
-        // This fires when a real Apple ID tries to purchase in the TestFlight
-        // sandbox — iOS silently rejects without showing the payment sheet.
-        Alert.alert(
-          'Sign in Required',
-          'In-app purchases require a Sandbox Apple ID when testing via TestFlight.\n\n1. Go to Settings → App Store → sign out of your Apple ID\n2. Re-open the app and tap Start Free Trial\n3. When iOS prompts for a store sign-in, use your Sandbox tester account',
-        );
-        return;
-      }
+      if (err?.userCancelled) return;
       Alert.alert(
         'Purchase failed',
-        code ? `${code}\n\n${msg}` : (msg || 'Please try again'),
+        "The purchase didn't go through. Please try again.",
       );
     } finally {
       setIsVerifying(false);
@@ -318,97 +305,47 @@ export default function PaywallScreen() {
             Current Season Pass ends {new Date(seasonPassEnd).toLocaleDateString()}. Another purchase adds 6 months.
           </Text>}
 
-          {configured ? (
-            isLoading ? (
-              <View style={[styles.proCta, { backgroundColor: colors.primary, opacity: 0.7 }]}>
+          {configured && isLoading ? (
+            <View style={[styles.proCta, { backgroundColor: colors.primary, opacity: 0.7 }]}>
+              <ActivityIndicator color="#fff" />
+            </View>
+          ) : configured && activePkg && !offeringsIssue ? (
+            <TouchableOpacity
+              testID="purchase-pro"
+              onPress={handlePurchase}
+              disabled={isPurchasing}
+              activeOpacity={0.8}
+              style={[styles.proCta, { backgroundColor: colors.primary, opacity: isPurchasing ? 0.7 : 1 }]}
+            >
+              {isPurchasing ? (
                 <ActivityIndicator color="#fff" />
-              </View>
-            ) : activePkg && !offeringsIssue ? (
-              <TouchableOpacity
-                onPress={handlePurchase}
-                disabled={isPurchasing}
-                activeOpacity={0.8}
-                style={[styles.proCta, { backgroundColor: colors.primary, opacity: isPurchasing ? 0.7 : 1 }]}
-              >
-                {isPurchasing ? (
-                  <ActivityIndicator color="#fff" />
-                ) : (
-                  <Text style={styles.proCtaText}>{isSeasonPass ? 'Get Season Pass' : 'Start Free Trial'}</Text>
-                )}
-              </TouchableOpacity>
-            ) : (
-              <View style={{ gap: 6 }}>
-                <TouchableOpacity
-                  onPress={() => offeringsRefetch()}
-                  disabled={isOfferingsRefetching}
-                  style={[styles.proCta, { backgroundColor: colors.muted, opacity: 0.9 }]}
-                  activeOpacity={0.7}
-                >
-                  {isOfferingsRefetching ? (
-                    <ActivityIndicator color={colors.mutedForeground} />
-                  ) : (
-                    <Text style={[styles.proCtaText, { color: colors.mutedForeground }]}>
-                      Retry Subscription Setup
-                    </Text>
-                  )}
-                </TouchableOpacity>
-                <Text style={[styles.diagnosticTitle, { color: colors.foreground }]}>
-                  {offeringsIssue?.title ?? 'Subscription packages unavailable'}
-                </Text>
-                <Text style={[styles.unconfiguredNote, { color: colors.mutedForeground }]}>
-                  {offeringsIssue?.message ??
-                    `RevenueCat returned ${packages.length} package${packages.length === 1 ? '' : 's'}, but no supported monthly or annual package is ready to purchase.`}
-                </Text>
-              </View>
-            )
+              ) : (
+                <Text style={styles.proCtaText}>{isSeasonPass ? 'Get Season Pass' : 'Start Free Trial'}</Text>
+              )}
+            </TouchableOpacity>
           ) : (
             <View style={{ gap: 6 }}>
-              <View style={[styles.proCta, { backgroundColor: colors.muted, opacity: 0.8 }]}>
-                <Text style={[styles.proCtaText, { color: colors.mutedForeground }]}>
-                  Subscriptions Unavailable
-                </Text>
-              </View>
+              <TouchableOpacity
+                testID="retry-plan-load"
+                onPress={() => offeringsRefetch()}
+                disabled={isOfferingsRefetching}
+                style={[styles.proCta, { backgroundColor: colors.muted, opacity: 0.9 }]}
+                activeOpacity={0.7}
+              >
+                {isOfferingsRefetching ? (
+                  <ActivityIndicator color={colors.mutedForeground} />
+                ) : (
+                  <Text style={[styles.proCtaText, { color: colors.mutedForeground }]}>Try Again</Text>
+                )}
+              </TouchableOpacity>
+              <Text style={[styles.diagnosticTitle, { color: colors.foreground }]}>
+                {offeringsIssue?.title ?? 'Plans unavailable'}
+              </Text>
               <Text style={[styles.unconfiguredNote, { color: colors.mutedForeground }]}>
-                {offeringsIssue?.message ?? 'RevenueCat is not configured in this build.'}
+                {offeringsIssue?.message ?? "Plans couldn't load. Check your connection and try again."}
               </Text>
             </View>
           )}
-        </View>
-
-        {/* PREMIUM tier — Coming Soon */}
-        <View style={[styles.tierCard, { backgroundColor: colors.card, borderColor: colors.border, opacity: 0.7 }]}>
-          <View style={[styles.comingSoonBadge, { backgroundColor: colors.muted }]}>
-            <Text style={[styles.comingSoonText, { color: colors.mutedForeground }]}>COMING SOON</Text>
-          </View>
-
-          <View style={styles.tierHeader}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-              <Ionicons name="star" size={18} color={colors.mutedForeground} />
-              <Text style={[styles.tierName, { color: colors.mutedForeground }]}>PREMIUM</Text>
-            </View>
-            <Text style={[styles.tierPrice, { color: colors.mutedForeground }]}>
-              TBA
-            </Text>
-          </View>
-
-          {PREMIUM_FEATURES.map((f) => (
-            <View key={f} style={styles.featureRow}>
-              <Ionicons name="checkmark-circle" size={14} color={colors.mutedForeground} />
-              <Text style={[styles.featureText, { color: colors.mutedForeground }]}>{f}</Text>
-            </View>
-          ))}
-
-          <TouchableOpacity
-            onPress={() => {
-              void openContactSupport();
-            }}
-            activeOpacity={0.8}
-            accessibilityRole="button"
-            accessibilityLabel="Notify me about StecStats Premium"
-            style={[styles.proCta, { backgroundColor: colors.muted }]}
-          >
-            <Text style={[styles.proCtaText, { color: colors.mutedForeground }]}>Notify Me</Text>
-          </TouchableOpacity>
         </View>
 
         {/* Required Apple subscription disclosure */}
@@ -566,20 +503,6 @@ function makeStyles(colors: any, insets: any) {
       fontSize: 10,
       fontFamily: 'Inter_700Bold',
       color: '#fff',
-      letterSpacing: 0.5,
-    },
-    comingSoonBadge: {
-      position: 'absolute',
-      top: -1,
-      right: 16,
-      paddingHorizontal: 10,
-      paddingVertical: 4,
-      borderBottomLeftRadius: 8,
-      borderBottomRightRadius: 8,
-    },
-    comingSoonText: {
-      fontSize: 10,
-      fontFamily: 'Inter_700Bold',
       letterSpacing: 0.5,
     },
     footer: {

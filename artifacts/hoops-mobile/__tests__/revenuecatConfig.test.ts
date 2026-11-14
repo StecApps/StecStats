@@ -50,7 +50,7 @@ describe('production RevenueCat configuration', () => {
     })).toBeNull();
   });
 
-  test('distinguishes load failures from an empty StoreKit product response', () => {
+  test('shows plain customer messages for unavailable plans', () => {
     const loadFailure = getRevenueCatOfferingIssue({
       configured: true,
       isLoading: false,
@@ -68,10 +68,11 @@ describe('production RevenueCat configuration', () => {
       enforceProductionIosConfig: true,
     });
 
-    expect(loadFailure?.title).toBe('Could not contact the App Store');
-    expect(emptyProducts?.title).toBe('Apple products are not available');
-    expect(emptyProducts?.message).toContain(IOS_PRODUCT_IDS.monthly);
-    expect(emptyProducts?.message).toContain(IOS_PRODUCT_IDS.annual);
+    expect(loadFailure?.title).toBe("Plans couldn't load");
+    expect(loadFailure?.message).toBe('Check your connection and try again.');
+    expect(emptyProducts?.title).toBe('Plans unavailable');
+    expect(emptyProducts?.message).toBe("Plans aren't available right now. Please try again later.");
+    expect(JSON.stringify([loadFailure, emptyProducts])).not.toMatch(/RevenueCat|StoreKit|StecStatsAnnual|StecStats"/);
   });
 
   test('finds standard monthly and annual packages by identifier', () => {
