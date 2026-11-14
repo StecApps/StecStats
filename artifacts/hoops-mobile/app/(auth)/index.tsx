@@ -208,6 +208,7 @@ export default function AuthScreen() {
           style={styles.logo}
           contentFit="contain"
         />
+        <Text style={styles.brandCredit}>StecStats by Stecco LLC</Text>
 
         <Text style={styles.title}>
           {phase === 'email' ? 'Sign in or create\nan account' : 'Check your email'}
@@ -334,7 +335,14 @@ function makeStyles(colors: ReturnType<typeof import('@/hooks/useColors').useCol
       paddingHorizontal: 28,
       paddingBottom: insets.bottom + 40,
     },
-    logo: { width: 220, height: 52, marginBottom: 40 },
+    logo: { width: 220, height: 52, marginBottom: 0 },
+    brandCredit: {
+      fontSize: 11,
+      lineHeight: 15,
+      fontFamily: 'Inter_400Regular',
+      color: colors.mutedForeground,
+      marginBottom: 25,
+    },
     title: {
       fontSize: 28,
       fontFamily: 'Inter_700Bold',

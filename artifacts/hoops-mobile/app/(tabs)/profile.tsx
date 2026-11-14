@@ -510,6 +510,7 @@ export default function ProfileScreen() {
         value={Constants.expoConfig?.version ?? '1.0.0'}
         colors={colors}
       />
+      <Text style={styles.brandCredit}>StecStats by Stecco LLC</Text>
 
       {/* Account */}
       <Text style={styles.sectionTitle}>Account</Text>
@@ -659,6 +660,14 @@ function makeStyles(colors: any, insets: any) {
       textTransform: 'uppercase',
       marginBottom: 8,
       marginTop: 4,
+    },
+    brandCredit: {
+      color: colors.mutedForeground,
+      fontSize: 11,
+      fontFamily: 'Inter_400Regular',
+      marginTop: 4,
+      marginBottom: 8,
+      paddingLeft: 42,
     },
     upgradeCard: {
       flexDirection: 'row',

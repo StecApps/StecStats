@@ -188,7 +188,7 @@ export default function Home() {
       </main>
 
       <footer className="sf-footer">
-        <span className="sf-footer-brand">StecStats <i /> Basketball, kept close.</span>
+        <span className="sf-footer-brand">StecStats <i /> Basketball, kept close. <i /> © Stecco LLC</span>
         <nav aria-label="Legal">
           <Link href="/privacy">Privacy Policy</Link>
           <Link href="/terms">Terms of Service</Link>
