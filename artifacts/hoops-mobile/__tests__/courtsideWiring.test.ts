@@ -46,6 +46,8 @@ test('screen owns wake/unlock lifecycle, both capture starts await the lock, and
   expect(screen).toContain('session.close()');
   expect(screen).toContain('await session.release(sessionIsTablet)');
   const localStart = screen.slice(screen.indexOf('async function startRecording()'), screen.indexOf('async function startRecording()') + 4500);
+  expect(localStart).toContain('recordingStartPendingRef.current');
+  expect(localStart.indexOf('recordingStartPendingRef.current = true')).toBeLessThan(localStart.indexOf('await ensureRecordingOrientation()'));
   expect(localStart.indexOf('await ensureRecordingOrientation()')).toBeLessThan(localStart.indexOf('recordingStartedRef.current = true'));
   const dailyStart = screen.slice(screen.indexOf('async function activateLiveBroadcast'), screen.indexOf('async function activateLiveBroadcast') + 2500);
   expect(dailyStart.indexOf('await ensureRecordingOrientation()')).toBeLessThan(dailyStart.indexOf('await startDailyBroadcast'));

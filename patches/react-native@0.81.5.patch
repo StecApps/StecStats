@@ -1,0 +1,38 @@
+diff --git a/ReactCommon/react/nativemodule/core/platform/ios/ReactCommon/RCTTurboModule.mm b/ReactCommon/react/nativemodule/core/platform/ios/ReactCommon/RCTTurboModule.mm
+index 2a677974ca8a929849109f294bddcb239bb202d0..c199c9e09e865a185256bb28c32e401e83a7ffdd 100644
+--- a/ReactCommon/react/nativemodule/core/platform/ios/ReactCommon/RCTTurboModule.mm
++++ b/ReactCommon/react/nativemodule/core/platform/ios/ReactCommon/RCTTurboModule.mm
+@@ -10,6 +10,7 @@
+ #import <React/RCTBridgeModule.h>
+ #import <React/RCTConvert.h>
+ #import <React/RCTCxxConvert.h>
++#import <React/RCTLog.h>
+ #import <React/RCTManagedPointer.h>
+ #import <React/RCTModuleMethod.h>
+ #import <React/RCTUtils.h>
+@@ -435,7 +436,24 @@ void ObjCTurboModule::performVoidMethodInvocation(
+     @try {
+       [inv invokeWithTarget:strongModule];
+     } @catch (NSException *exception) {
+-      throw convertNSExceptionToJSError(runtime, exception, std::string{moduleName}, methodNameStr);
++      if (shouldVoidMethodsExecuteSync_) {
++        // Synchronous void methods run on the JS thread, where converting the
++        // exception to a JSError is safe.
++        throw convertNSExceptionToJSError(runtime, exception, std::string{moduleName}, methodNameStr);
++      }
++
++      // Async legacy void methods may run on a module queue. The JSI runtime
++      // belongs to the JS thread, so constructing a JSError here can corrupt
++      // Hermes. There is no Promise to reject for this API shape: report the
++      // native failure and keep the app alive instead.
++      NSString *module = [NSString stringWithUTF8String:moduleName];
++      NSString *method = [NSString stringWithUTF8String:methodName];
++      RCTLogError(
++          @"[TurboModuleException] %@.%@ raised %@: %@",
++          module ?: @"<unknown module>",
++          method ?: @"<unknown method>",
++          exception.name ?: @"NSException",
++          exception.reason ?: @"<no reason>");
+     } @finally {
+       [retainedObjectsForInvocation removeAllObjects];
+     }

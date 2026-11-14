@@ -491,6 +491,7 @@ export default function ScorekeeperScreen() {
   // finally block of an older recording doesn't clobber a newer one's state.
   const recordingGenerationRef = useRef(0);
   const recordingStartedRef = useRef(false);
+  const recordingStartPendingRef = useRef(false);
   const recordingFinishedForSaveRef = useRef<
     ((details: Record<string, unknown>) => void) | null
   >(null);
@@ -1136,7 +1137,7 @@ export default function ScorekeeperScreen() {
     if (!isCurrentSession() || !webrtcStreamRef.current) return;
     const pc = new RTCPeerConnection({ iceServers });
     if (!isCurrentSession()) {
-      try { pc.close(); } catch {}
+      closePeerConnectionIfOpen(pc);
       return;
     }
     webrtcPeersRef.current.set(viewerId, pc);
@@ -1183,7 +1184,7 @@ export default function ScorekeeperScreen() {
         const watchdog = disconnectWatchdogRef.current.get(viewerId);
         if (watchdog) { clearTimeout(watchdog); disconnectWatchdogRef.current.delete(viewerId); }
         iceRestartCountRef.current.delete(viewerId);
-        try { pc.close(); } catch {}
+        closePeerConnectionIfOpen(pc);
         return;
       }
       iceRestartCountRef.current.set(viewerId, attempts);
@@ -1308,14 +1309,14 @@ export default function ScorekeeperScreen() {
     if (!isCurrentSession() || !webrtcStreamRef.current ||
         webrtcPeersRef.current.get(viewerId) !== pc) {
       if (webrtcPeersRef.current.get(viewerId) === pc) teardownPeerForViewer(viewerId);
-      else { try { pc.close(); } catch {} }
+      else closePeerConnectionIfOpen(pc);
       return;
     }
     await pc.setLocalDescription(offer as any);
     if (!isCurrentSession() || !webrtcStreamRef.current ||
         webrtcPeersRef.current.get(viewerId) !== pc) {
       if (webrtcPeersRef.current.get(viewerId) === pc) teardownPeerForViewer(viewerId);
-      else { try { pc.close(); } catch {} }
+      else closePeerConnectionIfOpen(pc);
       return;
     }
     broadcastWsSend({ type: 'offer', code, targetId: viewerId, sdp: (offer as any).sdp });
@@ -1944,6 +1945,7 @@ export default function ScorekeeperScreen() {
   async function startRecording() {
     if (dailyLiveRef.current) return;
     if (
+      recordingStartPendingRef.current ||
       recordingTerminalIntentRef.current ||
       isSharingLiveLinkRef.current ||
       (!sharedCameraMode && !cameraRef.current) ||
@@ -1954,6 +1956,7 @@ export default function ScorekeeperScreen() {
         hoopsCameraPermission?.microphone === 'granted'
       : !!cameraPermission?.granted && !!micPermission?.granted;
     if (!hasRecordingPermission) return;
+    recordingStartPendingRef.current = true;
     try {
       if (!(await ensureRecordingOrientation())) return;
     } catch (error) {
@@ -1961,6 +1964,8 @@ export default function ScorekeeperScreen() {
       setRunning(false);
       Alert.alert('Recording could not start safely', String(error));
       return;
+    } finally {
+      recordingStartPendingRef.current = false;
     }
     // Older camera stacks cannot reliably service expo-camera recording and
     // react-native-webrtc capture at the same time. Trying to keep both
@@ -2467,7 +2472,7 @@ export default function ScorekeeperScreen() {
               try {
                 const audioStream = await mediaDevices.getUserMedia({ audio: true, video: false });
                 if (!isCurrentMedia()) {
-                  audioStream?.getTracks?.().forEach((track: any) => track.stop());
+                  stopLiveMediaTracks(audioStream);
                   return;
                 }
                 webrtcAudioStreamRef.current = audioStream;

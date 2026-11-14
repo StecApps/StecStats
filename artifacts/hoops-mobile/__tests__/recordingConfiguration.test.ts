@@ -5,7 +5,7 @@ test('prebuild plugin preserves enabled updates, isolated runtime, production ch
   const config = JSON.parse(fs.readFileSync(path.join(root, 'app.json'), 'utf8')).expo;
   const plugin = fs.readFileSync(path.join(root, 'plugins/withRecordingSafety.js'), 'utf8');
   expect(config.updates.enabled).toBe(true);
-  expect(config.runtimeVersion).toBe('1.0.0-daily-20260961');
+  expect(config.runtimeVersion).toBe(`1.0.0-daily-${config.ios.buildNumber}`);
   expect(config.plugins).toContain('./plugins/withRecordingSafety');
   expect(plugin).toContain("const channel = 'production'");
   expect(plugin).toContain('EXUpdatesEnabled: true');

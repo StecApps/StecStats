@@ -22,7 +22,7 @@ describe('Daily cloud recording migration guards', () => {
     expect(scorekeeper).toContain('recordVideo && !dailyLive && !cameraReady');
     expect(scorekeeper).toContain('<DailyMediaView');
     expect(scorekeeper).toContain('videoTrack={dailyLocalVideoTrack}');
-    expect(daily).toContain("call.on?.('participant-updated', participantUpdatedListener)");
+    expect(daily).toContain("safelyAddDailyListener(call, 'participant-updated', participantUpdatedListener)");
     expect(scorekeeper).toContain('(cameraReady || dailyLive)');
     expect(scorekeeper).toContain('cycleDailyCamera()');
     expect(scorekeeper).toContain('setDailyMicrophoneMuted(nextMuted)');

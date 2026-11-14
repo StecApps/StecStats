@@ -224,7 +224,7 @@ export async function startDailyBroadcast(
     recordingId = undefined;
     localVideoTrackListener = onLocalVideoTrack;
     recordingStoppedListener = (event) => {
-      if (activeCall !== call || callStopping) return;
+      if (activeCall !== call) return;
       recordingId =
         event?.recordingId ??
         event?.data?.recordingId ??
