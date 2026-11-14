@@ -13,6 +13,15 @@ test('prebuild plugin preserves enabled updates, isolated runtime, production ch
   expect(plugin).toContain("'expo.modules.updates.ENABLED': 'true'");
   expect(plugin).toContain('<exclude domain="file" path="recordings/"/>');
 });
+test('iOS build compiles React Native from source so the native safety patch is included', () => {
+  const config = JSON.parse(fs.readFileSync(path.join(root, 'app.json'), 'utf8')).expo;
+  const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+  const buildProperties = config.plugins.find(
+    (plugin: unknown) => Array.isArray(plugin) && plugin[0] === 'expo-build-properties',
+  );
+  expect(pkg.devDependencies['expo-build-properties'] || pkg.dependencies['expo-build-properties']).toBeTruthy();
+  expect(buildProperties?.[1]?.ios?.buildReactNativeFromSource).toBe(true);
+});
 test('native recording module sources are not excluded by the generated project ignore rules', () => {
   const ignore = fs.readFileSync(path.join(root, '.gitignore'), 'utf8');
   expect(ignore.split('\n')).toContain('/ios/');

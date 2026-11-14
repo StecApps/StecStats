@@ -22,6 +22,13 @@ function verifyCloudNativeInputs(root, { cloud = false } = {}) {
     'Preserve explicit local build numbering.');
   assert(app.plugins.includes('./plugins/withRecordingSafety'), 'Recording-safety plugin is required.');
   assert(app.plugins.includes('expo-screen-orientation'), 'Screen-orientation plugin is required.');
+  const buildProperties = app.plugins.find(
+    plugin => Array.isArray(plugin) && plugin[0] === 'expo-build-properties',
+  );
+  assert(pkg.devDependencies['expo-build-properties'] || pkg.dependencies['expo-build-properties'],
+    'expo-build-properties must be installed for the configured SDK.');
+  assert(buildProperties?.[1]?.ios?.buildReactNativeFromSource === true,
+    'iOS must build React Native from source so the registered native patch is compiled.');
   assert(pkg.dependencies['expo-keep-awake'] && pkg.dependencies['expo-screen-orientation'],
     'Courtside native dependencies are missing.');
   assert(pkg.expo.autolinking.nativeModulesDir === './modules', 'Local module autolinking must be enabled.');
