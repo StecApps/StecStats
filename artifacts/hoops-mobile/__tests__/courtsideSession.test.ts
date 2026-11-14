@@ -72,6 +72,16 @@ test('leaving during an in-flight lock cannot re-lock the screen afterwards', as
   expect(deps.nativeOrientation).not.toHaveBeenCalledWith('landscapeRight');
   expect(deps.awake).toHaveBeenLastCalledWith(false);
 });
+test('repeated release only unlocks orientation and keep-awake once', async () => {
+  const { deps, session } = setup();
+  await session.prepare(false, true);
+  await session.wake();
+  await Promise.all([session.release(), session.release(), session.release()]);
+  expect(deps.nativeOrientation.mock.calls.filter(([value]) => value === null)).toHaveLength(1);
+  expect(deps.unlock).toHaveBeenCalledTimes(1);
+  expect(deps.awake.mock.calls.filter(([active]) => active === false)).toHaveLength(1);
+  await expect(session.prepare(false, true)).rejects.toThrow('closed');
+});
 test('unknown/flat device uses layout fallback; phones avoid unsupported upside-down lock', () => {
   expect(resolveRecordingOrientation(0, false, true)).toBe('landscapeLeft');
   expect(resolveRecordingOrientation(0, false, false)).toBe('portrait');

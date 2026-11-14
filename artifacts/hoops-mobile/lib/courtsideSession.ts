@@ -26,6 +26,8 @@ export function createCourtsideSession(deps: SessionDependencies) {
   let disposed = false;
   let tablet = false;
   let waking: Promise<void> | null = null;
+  let releasePromise: Promise<void> | null = null;
+  let awakeActive = false;
   return {
     close() { disposed = true; },
     async prepare(isTablet: boolean, landscape: boolean, confirmPortrait?: () => Promise<boolean>) {
@@ -39,20 +41,17 @@ export function createCourtsideSession(deps: SessionDependencies) {
         if (disposed) throw new Error('This game screen has closed.');
         await deps.lock(next);
         if (disposed) {
-          await deps.unlock(tablet);
           throw new Error('This game screen has closed.');
         }
         try {
           await deps.nativeOrientation(next);
-          if (disposed) {
-            await deps.nativeOrientation(null);
-            await deps.unlock(tablet);
-            throw new Error('This game screen has closed.');
-          }
+          if (disposed) throw new Error('This game screen has closed.');
           orientation = next;
           return next;
         } catch (error) {
-          await deps.unlock(tablet);
+          // release() owns native cleanup once it has started; otherwise a
+          // failed preparation must restore the screen lock itself.
+          if (!releasePromise) await deps.unlock(tablet);
           throw error;
         }
       })().finally(() => { preparing = null; });
@@ -60,21 +59,42 @@ export function createCourtsideSession(deps: SessionDependencies) {
     },
     async wake() {
       if (disposed) return;
-      waking = deps.awake(true);
+      if (awakeActive) return;
+      if (!waking) {
+        const activation = deps.awake(true).then(() => {
+          awakeActive = true;
+          // A release started while activation was in flight will deactivate
+          // after awaiting this promise. Avoid a second native stop here.
+          if (disposed && !releasePromise && awakeActive) {
+            awakeActive = false;
+            return deps.awake(false);
+          }
+        });
+        waking = activation.finally(() => { waking = null; });
+      }
       await waking;
-      if (disposed) await deps.awake(false);
     },
     async release(isTablet = tablet) {
+      if (releasePromise) return releasePromise;
       disposed = true;
-      // Wait for any in-flight lock to finish, so it cannot re-lock after exit.
-      await preparing?.catch(() => undefined);
-      await waking?.catch(() => undefined);
-      orientation = null;
-      try { await deps.nativeOrientation(null); }
-      finally {
-        try { await deps.unlock(isTablet); }
-        finally { await deps.awake(false); }
-      }
+      releasePromise = (async () => {
+        // Wait for pending native operations before resetting orientation and
+        // wake state. Repeated release/exit signals share this same cleanup.
+        await preparing?.catch(() => undefined);
+        await waking?.catch(() => undefined);
+        orientation = null;
+        try { await deps.nativeOrientation(null); }
+        finally {
+          try { await deps.unlock(isTablet); }
+          finally {
+            if (awakeActive) {
+              awakeActive = false;
+              await deps.awake(false);
+            }
+          }
+        }
+      })();
+      return releasePromise;
     },
   };
 }

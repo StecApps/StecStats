@@ -28,13 +28,13 @@ export type DailyRecordingResult = {
 
 type DailyCall = {
   join: (options: { url: string; token: string; startVideoOff?: boolean; startAudioOff?: boolean }) => Promise<unknown>;
-  updateInputSettings: (settings: ReturnType<typeof dailyLiveVideoOptions>['inputSettings']) => Promise<unknown>;
+  updateInputSettings?: (settings: ReturnType<typeof dailyLiveVideoOptions>['inputSettings']) => Promise<unknown>;
   startRecording: (options?: Record<string, unknown>) => Promise<unknown>;
   stopRecording: () => Promise<unknown>;
   leave: () => Promise<unknown>;
   destroy: () => Promise<unknown>;
-  setLocalAudio: (enabled: boolean) => DailyCall;
-  cycleCamera: () => Promise<{ device: { facingMode: 'user' | 'environment' } | null }>;
+  setLocalAudio?: (enabled: boolean) => DailyCall;
+  cycleCamera?: () => Promise<{ device: { facingMode: 'user' | 'environment' } | null }>;
   participants?: () => {
     local?: {
       local?: boolean;
@@ -72,6 +72,9 @@ export function dailyLiveVideoOptions(cameraFacing: CameraFacing) {
 }
 
 let activeCall: DailyCall | null = null;
+let callStarting = false;
+let callStopping = false;
+let callStopPromise: Promise<DailyRecordingResult | null> | null = null;
 let activeRoomName = '';
 let recordingStartedAt = 0;
 let recordingId: string | undefined;
@@ -111,6 +114,24 @@ export function cloudRecordingQualityForTrack(track: unknown): { width: number; 
   return { width: 1280, height: 720 };
 }
 
+export async function applyDailyInputSettingsIfSupported(
+  call: Pick<DailyCall, 'updateInputSettings'>,
+  settings: ReturnType<typeof dailyLiveVideoOptions>['inputSettings'],
+  isCurrentSession: () => boolean,
+  platform: string = Platform.OS,
+): Promise<boolean> {
+  // Daily's updateInputSettings is not implemented by its React Native
+  // runtime. The constructor options are authoritative on native platforms.
+  if (platform !== 'web' || !call.updateInputSettings || !isCurrentSession()) return false;
+  try {
+    await call.updateInputSettings(settings);
+    return true;
+  } catch (error) {
+    console.warn('[Daily] Input settings update failed; keeping constructor settings:', error);
+    return false;
+  }
+}
+
 function getDailyModule(): DailyModule {
   // Keep Expo Go scorekeeping usable. Daily is a native module and is loaded
   // only when the coach explicitly starts a Daily-backed Live session.
@@ -124,7 +145,7 @@ function getDailyModule(): DailyModule {
 }
 
 export function isDailyBroadcastActive(): boolean {
-  return activeCall !== null;
+  return activeCall !== null && !callStopping;
 }
 
 export function dailyRecordingElapsedMs(): number {
@@ -132,27 +153,51 @@ export function dailyRecordingElapsedMs(): number {
 }
 
 export async function cycleDailyCamera(): Promise<'front' | 'back' | null> {
-  if (!activeCall) return null;
-  const result = await activeCall.cycleCamera();
-  return result.device?.facingMode === 'user'
-    ? 'front'
-    : result.device?.facingMode === 'environment'
-      ? 'back'
-      : null;
+  const call = activeCall;
+  if (!call || callStopping || !call.cycleCamera) return null;
+  try {
+    const result = await call.cycleCamera();
+    if (activeCall !== call || callStopping) return null;
+    return result.device?.facingMode === 'user'
+      ? 'front'
+      : result.device?.facingMode === 'environment'
+        ? 'back'
+        : null;
+  } catch (error) {
+    console.warn('[Daily] Camera switch failed:', error);
+    return null;
+  }
 }
 
 export function setDailyMicrophoneMuted(muted: boolean): void {
-  activeCall?.setLocalAudio(!muted);
+  const call = activeCall;
+  if (!call || callStopping || !call.setLocalAudio) return;
+  try {
+    call.setLocalAudio(!muted);
+  } catch (error) {
+    console.warn('[Daily] Microphone state update failed:', error);
+  }
 }
 
 export async function setDailyCameraZoom(normalizedZoom: number): Promise<number | null> {
-  if (!activeCall || Platform.OS !== 'ios') return null;
-  const track = readLocalVideoTrack(activeCall.participants?.()?.local) as { id?: string } | null;
-  const setCameraZoom = NativeModules.WebRTCModule?.setCameraZoom;
-  if (!track?.id || typeof setCameraZoom !== 'function') {
-    throw new Error('Camera zoom is unavailable in this build.');
+  const call = activeCall;
+  if (!call || callStopping || Platform.OS !== 'ios' || !Number.isFinite(normalizedZoom)) return null;
+  let track: ({ id?: string; readyState?: string } & object) | null;
+  try {
+    track = readLocalVideoTrack(call.participants?.()?.local) as ({ id?: string; readyState?: string } & object) | null;
+  } catch (error) {
+    console.warn('[Daily] Could not read the active camera track:', error);
+    return null;
   }
-  return setCameraZoom(track.id, Math.min(1, Math.max(0, normalizedZoom)));
+  const setCameraZoom = NativeModules.WebRTCModule?.setCameraZoom;
+  if (!track?.id || track.readyState === 'ended' || typeof setCameraZoom !== 'function') return null;
+  try {
+    const appliedZoom = await setCameraZoom(track.id, Math.min(1, Math.max(0, normalizedZoom)));
+    return activeCall === call && !callStopping ? appliedZoom : null;
+  } catch (error) {
+    console.warn('[Daily] Camera zoom update failed:', error);
+    return null;
+  }
 }
 
 export async function startDailyBroadcast(
@@ -160,49 +205,58 @@ export async function startDailyBroadcast(
   onLocalVideoTrack?: (track: unknown | null) => void,
   cameraFacing: CameraFacing = 'back',
 ): Promise<void> {
-  if (activeCall) return;
+  if (activeCall || callStarting || callStopping || callStopPromise) return;
   if (!credentials.url || !credentials.token) {
     throw new Error('The server did not return Daily room credentials.');
   }
 
-  const call = getDailyModule().createCallObject(dailyLiveVideoOptions(cameraFacing));
-  activeCall = call;
-  activeRoomName = credentials.roomName ?? credentials.url.split('/').pop() ?? '';
-  recordingId = undefined;
-  localVideoTrackListener = onLocalVideoTrack;
-  recordingStoppedListener = (event) => {
-    recordingId =
-      event?.recordingId ??
-      event?.data?.recordingId ??
-      event?.recording?.id ??
-      recordingId;
-  };
-  call.on?.('recording-stopped', recordingStoppedListener);
-  participantUpdatedListener = (event) => {
-    const participant = event?.participant;
-    if (participant?.local) {
-      localVideoTrackListener?.(readLocalVideoTrack(participant));
-    }
-  };
-  call.on?.('participant-updated', participantUpdatedListener);
+  callStarting = true;
+  let call: DailyCall | null = null;
   try {
+    call = getDailyModule().createCallObject(dailyLiveVideoOptions(cameraFacing));
+    activeCall = call;
+    activeRoomName = credentials.roomName ?? credentials.url.split('/').pop() ?? '';
+    recordingId = undefined;
+    localVideoTrackListener = onLocalVideoTrack;
+    recordingStoppedListener = (event) => {
+      if (activeCall !== call || callStopping) return;
+      recordingId =
+        event?.recordingId ??
+        event?.data?.recordingId ??
+        event?.recording?.id ??
+        recordingId;
+    };
+    call.on?.('recording-stopped', recordingStoppedListener);
+    participantUpdatedListener = (event) => {
+      if (activeCall !== call || callStopping) return;
+      const participant = event?.participant;
+      if (participant?.local) {
+        try { localVideoTrackListener?.(readLocalVideoTrack(participant)); }
+        catch (error) { console.warn('[Daily] Local video listener failed:', error); }
+      }
+    };
+    call.on?.('participant-updated', participantUpdatedListener);
     await call.join({
       url: credentials.url,
       token: credentials.token,
       startVideoOff: false,
       startAudioOff: false,
     });
-    // Older Daily RN call-object versions may ignore constructor inputSettings.
-    // This method resolves only once the camera constraints have been applied.
-    await call.updateInputSettings(dailyLiveVideoOptions(cameraFacing).inputSettings);
+    if (activeCall !== call || callStopping) throw new Error('Live session ended while the camera was starting.');
+    await applyDailyInputSettingsIfSupported(
+      call,
+      dailyLiveVideoOptions(cameraFacing).inputSettings,
+      () => activeCall === call && !callStopping,
+    );
     // Daily may resolve join before participant-updated publishes the camera.
     // Avoid locking in a 720p cloud recording merely because we inspected an
     // empty local participant on the first bridge tick.
     let localTrack = readLocalVideoTrack(call.participants?.()?.local);
-    for (let attempt = 0; !localTrack && attempt < 20; attempt++) {
+    for (let attempt = 0; !localTrack && attempt < 20 && activeCall === call && !callStopping; attempt++) {
       await new Promise((resolve) => setTimeout(resolve, 200));
       localTrack = readLocalVideoTrack(call.participants?.()?.local);
     }
+    if (activeCall !== call || callStopping) throw new Error('Live session ended while the camera was starting.');
     if (!localTrack) throw new Error('Live camera did not start. Please try again.');
     localVideoTrackListener?.(localTrack);
     const recordingQuality = cloudRecordingQualityForTrack(localTrack);
@@ -228,33 +282,64 @@ export async function startDailyBroadcast(
       const message = error instanceof Error ? error.message : String(error);
       if (!/already\s+record|recording.*active/i.test(message)) throw error;
     }
+    if (activeCall !== call || callStopping) throw new Error('Live session ended while recording was starting.');
     recordingStartedAt = Date.now();
   } catch (error) {
     await stopDailyBroadcast().catch(() => undefined);
     throw error;
+  } finally {
+    callStarting = false;
   }
 }
 
 export async function stopDailyBroadcast(): Promise<DailyRecordingResult | null> {
+  if (callStopPromise) return callStopPromise;
   const call = activeCall;
   if (!call) return null;
+  callStopping = true;
   const durationMs = dailyRecordingElapsedMs();
+  const roomName = activeRoomName;
+  const stopping = (async () => {
+    try {
+      await safelyCallDaily(call, 'stopRecording', () => call.stopRecording());
+      // Give the native bridge a turn to deliver recording-stopped. The
+      // server can resolve by room when the event is delayed.
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      return { recordingId, roomName, durationMs };
+    } finally {
+      if (recordingStoppedListener) safelyRemoveDailyListener(call, 'recording-stopped', recordingStoppedListener);
+      if (participantUpdatedListener) safelyRemoveDailyListener(call, 'participant-updated', participantUpdatedListener);
+      try { localVideoTrackListener?.(null); }
+      catch (error) { console.warn('[Daily] Local video cleanup listener failed:', error); }
+      await safelyCallDaily(call, 'leave', () => call.leave());
+      await safelyCallDaily(call, 'destroy', () => call.destroy());
+      if (activeCall === call) activeCall = null;
+      recordingStartedAt = 0;
+      recordingStoppedListener = undefined;
+      participantUpdatedListener = undefined;
+      localVideoTrackListener = undefined;
+    }
+  })();
+  callStopPromise = stopping;
   try {
-    await call.stopRecording().catch(() => undefined);
-    // Give the native bridge a turn to deliver recording-stopped.  The server
-    // can resolve the recording by room when this event is delayed.
-    await new Promise((resolve) => setTimeout(resolve, 150));
+    return await stopping;
   } finally {
-    if (recordingStoppedListener) call.off?.('recording-stopped', recordingStoppedListener);
-    if (participantUpdatedListener) call.off?.('participant-updated', participantUpdatedListener);
-    localVideoTrackListener?.(null);
-    await call.leave().catch(() => undefined);
-    await call.destroy().catch(() => undefined);
-    activeCall = null;
-    recordingStartedAt = 0;
-    recordingStoppedListener = undefined;
-    participantUpdatedListener = undefined;
-    localVideoTrackListener = undefined;
+    if (callStopPromise === stopping) callStopPromise = null;
+    callStopping = false;
   }
-  return { recordingId, roomName: activeRoomName, durationMs };
+}
+
+async function safelyCallDaily(call: DailyCall, methodName: string, invoke: () => Promise<unknown>): Promise<void> {
+  if (activeCall !== call && methodName !== 'leave' && methodName !== 'destroy') return;
+  try {
+    await invoke();
+  } catch (error) {
+    console.warn(`[Daily] ${methodName} failed:`, error);
+  }
+}
+
+function safelyRemoveDailyListener(call: DailyCall, eventName: string, listener: (event?: any) => void): void {
+  if (activeCall !== call || !call.off) return;
+  try { call.off(eventName, listener); }
+  catch (error) { console.warn(`[Daily] Removing ${eventName} listener failed:`, error); }
 }

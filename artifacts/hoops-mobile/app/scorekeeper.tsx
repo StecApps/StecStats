@@ -101,6 +101,7 @@ import { fetchIceServers } from '@/lib/fetchIceServers';
 import { drainPendingViewers } from '@/lib/drainPendingViewers';
 import { startLiveSession } from '@/lib/startLiveSession';
 import { startOptionalYoutubeRelay } from '@/lib/startOptionalYoutubeRelay';
+import { closePeerConnectionIfOpen, stopLiveMediaTracks } from '@/lib/legacyMediaGuards';
 import {
   HoopsCameraView,
   isHoopsCameraAvailable,
@@ -954,7 +955,7 @@ export default function ScorekeeperScreen() {
     }
     iceRestartCountRef.current.delete(viewerId);
     const pc = webrtcPeersRef.current.get(viewerId);
-    if (pc) { try { pc.close(); } catch {} webrtcPeersRef.current.delete(viewerId); }
+    if (pc) { closePeerConnectionIfOpen(pc); webrtcPeersRef.current.delete(viewerId); }
   }
 
   function closeAllWebRtcPeers() {
@@ -975,7 +976,7 @@ export default function ScorekeeperScreen() {
     // stale viewer IDs from the previous session.
     peerCreationInFlightRef.current.clear();
     for (const pc of webrtcPeersRef.current.values()) {
-      try { pc.close(); } catch {}
+      closePeerConnectionIfOpen(pc);
     }
     webrtcPeersRef.current.clear();
   }
@@ -993,9 +994,9 @@ export default function ScorekeeperScreen() {
       // recording, so release it through the native facade instead.
       void releaseHoopsCameraLiveVideoAsync().catch(() => undefined);
     } else {
-      videoStream?.getTracks?.().forEach((t: any) => t.stop());
+      stopLiveMediaTracks(videoStream);
     }
-    audioStream?.getTracks?.().forEach((t: any) => t.stop());
+    stopLiveMediaTracks(audioStream);
   }
 
   function stopMjpegFallback(): Promise<void> {

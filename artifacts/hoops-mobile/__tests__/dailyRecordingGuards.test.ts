@@ -91,4 +91,18 @@ describe('Daily cloud recording migration guards', () => {
     expect(scorekeeper).toContain('recordVideo && !dailyRecordingCodeRef.current');
     expect(daily).not.toContain("layout: { preset: 'single-participant' }");
   });
+
+  test('does not call Daily input updates through the unsupported native runtime', () => {
+    expect(daily).toContain('applyDailyInputSettingsIfSupported');
+    expect(daily).toContain("platform !== 'web'");
+    expect(daily).not.toContain('await call.updateInputSettings(dailyLiveVideoOptions');
+    expect(daily).toContain('callStopping');
+    expect(daily).toContain('activeCall !== call');
+  });
+
+  test('uses guarded WebRTC teardown for stale tracks and peers', () => {
+    expect(scorekeeper).toContain('closePeerConnectionIfOpen');
+    expect(scorekeeper).toContain('stopLiveMediaTracks(videoStream)');
+    expect(scorekeeper).toContain('stopLiveMediaTracks(audioStream)');
+  });
 });
