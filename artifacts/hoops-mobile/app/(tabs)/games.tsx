@@ -21,13 +21,21 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useColors } from '@/hooks/useColors';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter, useFocusEffect } from 'expo-router';
-import { useListTeams, useListTeamGames, useListAllGames, useListPlayers, useDeleteGame } from '@workspace/api-client-react';
+import { useListTeams, useListAllGames, useListPlayers, useDeleteGame } from '@workspace/api-client-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Ionicons, Feather } from '@expo/vector-icons';
 import { tekoStyle } from '@/lib/tekoStyle';
 import { generateClientId, loadQueuedGames, type QueuedGame } from '@/lib/offlineQueue';
 import { ScreenGlow, BasketballWatermark } from '@/lib/ScreenBackground';
 import { useReelDownloads } from '@/lib/reelDownloadManager';
+import {
+  formatSeasonLabel,
+  gameMatchesSeason,
+  getAvailableSeasonYears,
+  getDefaultSeasonYear,
+  getSeasonStartYear,
+  type SeasonSelection,
+} from '@/lib/gameSeasons';
 
 // ─── Glare overlays ────────────────────────────────────────────────────────
 function GlareOverlay({ intensity = 0.08 }: { intensity?: number }) {
@@ -73,7 +81,7 @@ function SeasonPickerModal({
       <Pressable style={modalS.backdrop} onPress={onClose} />
       <View style={[modalS.sheet, { backgroundColor: colors.card, paddingBottom: insets.bottom + 16 }]}>
         <View style={[modalS.handle, { backgroundColor: colors.border }]} />
-        <Text style={[modalS.title, { color: colors.foreground }]}>Choose Season</Text>
+        <Text style={[modalS.title, { color: colors.foreground }]}>Choose Team</Text>
         <ScrollView showsVerticalScrollIndicator={false}>
           {/* "All Teams" option — shows every game across every team/season */}
           {(() => {
@@ -91,7 +99,7 @@ function SeasonPickerModal({
                 {isSelected && <GlareOverlay intensity={0.10} />}
                 <View style={modalS.rowLeft}>
                   <Text style={[modalS.teamName, { color: colors.foreground }]} numberOfLines={1}>All Teams</Text>
-                  <Text style={[modalS.sport, { color: colors.mutedForeground }]}>Every game across all seasons</Text>
+                  <Text style={[modalS.sport, { color: colors.mutedForeground }]}>Every team</Text>
                 </View>
                 {isSelected && <Ionicons name="checkmark-circle" size={22} color={colors.primary} />}
               </TouchableOpacity>
@@ -457,6 +465,9 @@ export default function GamesScreen() {
   const [search, setSearch] = useState('');
   const [pickerOpen, setPickerOpen] = useState(false);
   const [selectedPlayerId, setSelectedPlayerId] = useState<number | null>(null);
+  const [selectedSeason, setSelectedSeason] = useState<SeasonSelection | null>(null);
+  const [queuedGames, setQueuedGames] = useState<QueuedGame[]>([]);
+  const [selectedQueuedGame, setSelectedQueuedGame] = useState<QueuedGame | null>(null);
 
   const { data: teams, isLoading: teamsLoading } = useListTeams();
   // -1 = "All Teams" view (uses listAllGames); 0+ = index into the teams array
@@ -465,32 +476,25 @@ export default function GamesScreen() {
 
   const { data: players } = useListPlayers();
 
-  const { data: teamGames, isLoading: teamGamesLoading, refetch: refetchTeamGames } = useListTeamGames(
-    team?.id ?? 0,
-    {
-      query: {
-        enabled: !!team,
-        // Poll every 15 s while any game is still building its playback proxy.
-        // React Query v5 passes the Query object, not the data directly.
-        refetchInterval: (query: any) =>
-          query.state.data?.some((g: any) => g.videoProcessing) ? 15_000 : false,
-      } as any,
-    },
-  );
+  // /api/games is the mobile history endpoint and intentionally includes all
+  // seasons. Filter the chosen team locally so older seasons remain navigable.
   const { data: allGames, isLoading: allGamesLoading, refetch: refetchAllGames } = useListAllGames(
     {
       query: {
-        enabled: selectedTeamIdx === -1,
+        enabled: true,
         refetchInterval: (query: any) =>
           query.state.data?.some((g: any) => g.videoProcessing) ? 15_000 : false,
       } as any,
     },
   );
 
-  const games = selectedTeamIdx === -1 ? allGames : teamGames;
-  const gamesLoading = selectedTeamIdx === -1 ? allGamesLoading : teamGamesLoading;
+  const games = useMemo(
+    () => ((allGames as any[]) ?? []).filter((game) => selectedTeamIdx === -1 || game.teamId === team?.id),
+    [allGames, selectedTeamIdx, team?.id],
+  );
+  const gamesLoading = allGamesLoading;
   function refetch() {
-    if (selectedTeamIdx === -1) refetchAllGames(); else refetchTeamGames();
+    refetchAllGames();
   }
 
   const deleteGame = useDeleteGame();
@@ -515,10 +519,25 @@ export default function GamesScreen() {
     );
   }, [deleteGame, refetch]);
 
+  const queuedForTeam = useMemo(
+    () => queuedGames.filter((game) => selectedTeamIdx === -1 || game.teamId === team?.id),
+    [queuedGames, selectedTeamIdx, team?.id],
+  );
+  const seasonYears = useMemo(
+    () => getAvailableSeasonYears([...games, ...queuedForTeam]),
+    [games, queuedForTeam],
+  );
+  const defaultSeason = getDefaultSeasonYear(seasonYears);
+  const activeSeason: SeasonSelection =
+    selectedSeason === null ||
+    (typeof selectedSeason === 'number' && !seasonYears.includes(selectedSeason))
+      ? defaultSeason ?? 'all'
+      : selectedSeason;
+
   const filtered = useMemo(() => {
-    if (!games) return [];
     const q = search.toLowerCase();
-    return (games as any[])
+    return games
+      .filter((g) => gameMatchesSeason(g.date, activeSeason))
       .filter((g) => !q || g.opponent.toLowerCase().includes(q))
       .filter((g) => {
         if (!selectedPlayerId) return true;
@@ -526,12 +545,123 @@ export default function GamesScreen() {
       })
       .slice()
       .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
-  }, [games, search, selectedPlayerId]);
+  }, [games, search, selectedPlayerId, activeSeason]);
 
-  // Season stat summary — wins / losses from all games in this team season
-  const seasonGames = (games as any[]) ?? [];
-  const seasonWins = seasonGames.filter((g) => g.result === 'W').length;
-  const seasonLosses = seasonGames.filter((g) => g.result === 'L').length;
+  const visibleQueuedGames = useMemo(() => {
+    const q = search.toLowerCase();
+    return queuedForTeam.filter(
+      (game) =>
+        gameMatchesSeason(game.date, activeSeason) &&
+        (!q || game.opponent.toLowerCase().includes(q)) &&
+        (!selectedPlayerId || game.stats.some((stat) => stat.playerId === selectedPlayerId)),
+    );
+  }, [queuedForTeam, search, selectedPlayerId, activeSeason]);
+
+  const gamesForSummary = useMemo(
+    () => [...filtered, ...visibleQueuedGames],
+    [filtered, visibleQueuedGames],
+  );
+  const summaryRecord = useMemo(() => ({
+    wins: gamesForSummary.filter((game) => game.result === 'W').length,
+    losses: gamesForSummary.filter((game) => game.result === 'L').length,
+    count: gamesForSummary.length,
+  }), [gamesForSummary]);
+
+  const seasonTotals = useMemo(() => {
+    let points = 0;
+    let rebounds = 0;
+    let assists = 0;
+    let gamesWithStats = 0;
+    for (const game of gamesForSummary) {
+      const lines = (game.stats ?? []).filter(
+        (stat: any) => selectedPlayerId === null || stat.playerId === selectedPlayerId,
+      );
+      if (lines.length === 0) continue;
+      gamesWithStats += 1;
+      for (const stat of lines as any[]) {
+        points += Number(stat.points ?? (
+          Number(stat.twoMade ?? 0) * 2 +
+          Number(stat.threeMade ?? 0) * 3 +
+          Number(stat.ftMade ?? 0)
+        ));
+        rebounds += Number(stat.rebounds ?? 0);
+        assists += Number(stat.assists ?? 0);
+      }
+    }
+    return {
+      points,
+      rebounds,
+      assists,
+      ppg: gamesWithStats > 0 ? points / gamesWithStats : 0,
+      hasStats: gamesWithStats > 0,
+    };
+  }, [gamesForSummary, selectedPlayerId]);
+
+  const displayRows = useMemo(() => {
+    type SeasonBucket = { games: any[]; queued: QueuedGame[] };
+    type QueuedRow = { type: 'queued'; key: string; game: QueuedGame };
+    type GameRowData = { type: 'game'; key: string; game: any };
+    type Row =
+      | { type: 'season-header'; key: string; label: string; count: number; wins: number; losses: number }
+      | GameRowData
+      | QueuedRow;
+    const compareDate = (a: { date: string }, b: { date: string }) => b.date.localeCompare(a.date);
+
+    const queuedRows: QueuedRow[] = visibleQueuedGames.map((game) => ({
+      type: 'queued', key: `queued-${game.clientId}`, game,
+    }));
+    const gameRows: GameRowData[] = filtered.map((game: any) => ({
+      type: 'game', key: `game-${game.id}`, game,
+    }));
+    if (activeSeason !== 'all') {
+      return [
+        ...queuedRows.sort((a, b) => compareDate(a.game, b.game)),
+        ...gameRows,
+      ];
+    }
+
+    const buckets = new Map<number | null, SeasonBucket>();
+    const bucketFor = (date: string) => {
+      const year = getSeasonStartYear(date);
+      if (!buckets.has(year)) buckets.set(year, { games: [], queued: [] });
+      return buckets.get(year)!;
+    };
+    for (const game of filtered as any[]) bucketFor(game.date).games.push(game);
+    for (const game of visibleQueuedGames) bucketFor(game.date).queued.push(game);
+
+    return [...buckets.entries()]
+      .sort(([a], [b]) => {
+        if (a === null) return 1;
+        if (b === null) return -1;
+        return b - a;
+      })
+      .flatMap(([year, bucket]) => {
+        const entries = [
+          ...bucket.queued.map((game) => ({ type: 'queued' as const, key: `queued-${game.clientId}`, game })),
+          ...bucket.games.map((game) => ({ type: 'game' as const, key: `game-${game.id}`, game })),
+        ].sort((a, b) => compareDate(a.game, b.game));
+        const wins = entries.filter((entry) => entry.game.result === 'W').length;
+        const losses = entries.filter((entry) => entry.game.result === 'L').length;
+        return [
+          {
+            type: 'season-header' as const,
+            key: `season-${year ?? 'unknown'}`,
+            label: year === null ? 'Other dates' : formatSeasonLabel(year),
+            count: entries.length,
+            wins,
+            losses,
+          },
+          ...entries,
+        ];
+      });
+  }, [activeSeason, filtered, visibleQueuedGames]);
+
+  const seasonName = activeSeason === 'all' ? 'All seasons' : formatSeasonLabel(activeSeason);
+  const hasNonSeasonFilters = selectedTeamIdx !== -1 || selectedPlayerId !== null || search.trim().length > 0;
+  const selectTeam = useCallback((index: number) => {
+    setSelectedTeamIdx(index);
+    setSelectedSeason(null);
+  }, []);
 
   const { width, height } = useWindowDimensions();
   const isLandscape = width > height;
@@ -544,9 +674,6 @@ export default function GamesScreen() {
   const canSwitchTeam = (teams?.length ?? 0) >= 1;
 
   // ── Offline queue ──────────────────────────────────────────────────────────
-  const [queuedGames, setQueuedGames] = useState<QueuedGame[]>([]);
-  const [selectedQueuedGame, setSelectedQueuedGame] = useState<QueuedGame | null>(null);
-
   const reloadQueue = useCallback(() => {
     loadQueuedGames()
       .then(setQueuedGames)
@@ -561,16 +688,6 @@ export default function GamesScreen() {
   // updates the entry is already gone from AsyncStorage.
   useEffect(() => { reloadQueue(); }, [games, reloadQueue]);
 
-  const visibleQueuedGames = useMemo(() => {
-    const q = search.toLowerCase();
-    return queuedGames.filter(
-      (g) =>
-        (selectedTeamIdx === -1 || g.teamId === team?.id) &&
-        (!q || g.opponent.toLowerCase().includes(q)) &&
-        (!selectedPlayerId || g.stats.some((s) => s.playerId === selectedPlayerId)),
-    );
-  }, [queuedGames, search, selectedTeamIdx, team, selectedPlayerId]);
-
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
     <View style={styles.root}>
@@ -579,15 +696,11 @@ export default function GamesScreen() {
 
       {/* ── Page header ──────────────────────────────────────────────── */}
       <View style={styles.header}>
-        <View>
+        <View style={{ flex: 1, minWidth: 0 }}>
           <Text style={[styles.title, { color: colors.foreground }]}>GAMES</Text>
-          {/* Season record shown directly under the title — fills the space
-              that used to be dead air and surfaces useful data at a glance */}
-          {seasonGames.length > 0 && (
-            <Text style={[styles.record, { color: colors.mutedForeground }]}>
-              {seasonWins}W · {seasonLosses}L · {seasonGames.length} games
-            </Text>
-          )}
+          <Text style={[styles.record, { color: colors.mutedForeground }]}>
+            {seasonName} · {summaryRecord.wins}W · {summaryRecord.losses}L · {summaryRecord.count} games
+          </Text>
         </View>
         <TouchableOpacity
           onPress={() => router.push('/(tabs)/record')}
@@ -624,7 +737,67 @@ export default function GamesScreen() {
       <View style={[styles.filterCard, { backgroundColor: colors.card, borderColor: 'rgba(255,83,26,0.25)', overflow: 'hidden' }]}>
         <OrangeGlareOverlay strength={0.5} />
 
-        {/* Season selector row */}
+        {/* Calendar season chips */}
+        {seasonYears.length > 0 && (
+          <>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.chipsContent}
+              testID="games-season-chips"
+            >
+              {seasonYears.map((year) => {
+                const active = activeSeason === year;
+                return (
+                  <TouchableOpacity
+                    key={year}
+                    testID={`season-chip-${year}`}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: active }}
+                    onPress={() => setSelectedSeason(year)}
+                    activeOpacity={0.7}
+                    style={[
+                      styles.chip,
+                      {
+                        backgroundColor: active ? colors.primary : 'transparent',
+                        borderColor: active ? colors.primary : colors.border,
+                        overflow: 'hidden',
+                      },
+                    ]}
+                  >
+                    {active && <GlareOverlay intensity={0.22} />}
+                    <Text style={[styles.chipText, { color: active ? '#fff' : colors.foreground }]}>
+                      {formatSeasonLabel(year)}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+              <TouchableOpacity
+                testID="season-chip-all"
+                accessibilityRole="button"
+                accessibilityState={{ selected: activeSeason === 'all' }}
+                onPress={() => setSelectedSeason('all')}
+                activeOpacity={0.7}
+                style={[
+                  styles.chip,
+                  {
+                    backgroundColor: activeSeason === 'all' ? colors.primary : 'transparent',
+                    borderColor: activeSeason === 'all' ? colors.primary : colors.border,
+                    overflow: 'hidden',
+                  },
+                ]}
+              >
+                {activeSeason === 'all' && <GlareOverlay intensity={0.22} />}
+                <Text style={[styles.chipText, { color: activeSeason === 'all' ? '#fff' : colors.foreground }]}>
+                  All seasons
+                </Text>
+              </TouchableOpacity>
+            </ScrollView>
+            <View style={[styles.filterDivider, { backgroundColor: colors.border }]} />
+          </>
+        )}
+
+        {/* Stored team / season record picker */}
         {hasTeams && (
           <TouchableOpacity
             onPress={() => canSwitchTeam && setPickerOpen(true)}
@@ -727,8 +900,24 @@ export default function GamesScreen() {
         </View>
       </View>
 
+      {seasonTotals.hasStats && (
+        <View
+          testID="games-season-totals"
+          style={[styles.seasonTotals, { backgroundColor: colors.card, borderColor: colors.border }]}
+        >
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.seasonTotalsContent}>
+            <Text style={[styles.seasonTotalsTitle, { color: colors.mutedForeground }]}>
+              {selectedPlayerId === null ? 'ALL PLAYERS' : players?.find((player: any) => player.id === selectedPlayerId)?.name ?? 'PLAYER'}
+            </Text>
+            <Text style={[styles.seasonTotalsLine, { color: colors.foreground }]}>
+              {seasonTotals.points} PTS · {seasonTotals.rebounds} REB · {seasonTotals.assists} AST · {seasonTotals.ppg.toFixed(1)} PPG
+            </Text>
+          </ScrollView>
+        </View>
+      )}
+
       {/* ── Game list ────────────────────────────────────────────────── */}
-      {!isLoading && filtered.length > 0 && (
+      {!isLoading && displayRows.some((row) => row.type !== 'season-header') && (
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', paddingHorizontal: 20, paddingBottom: 6, gap: 4 }}>
           <Feather name="arrow-left" size={11} color={colors.mutedForeground} />
           <Text style={{ fontSize: 11, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>Swipe left to delete</Text>
@@ -738,43 +927,56 @@ export default function GamesScreen() {
         <View style={styles.centered}><ActivityIndicator color={colors.primary} /></View>
       ) : (
         <FlatList
-          data={filtered}
-          keyExtractor={(item: any) => String(item.id)}
+          data={displayRows}
+          keyExtractor={(item: any) => item.key}
           contentContainerStyle={styles.list}
           showsVerticalScrollIndicator={false}
+          scrollEnabled={displayRows.length > 0}
           refreshControl={<RefreshControl refreshing={false} onRefresh={refetch} tintColor={colors.primary} />}
-          ListHeaderComponent={
-            visibleQueuedGames.length > 0 ? (
-              <>
-                {visibleQueuedGames.map((qg) => (
-                  <QueuedGameRow
-                    key={qg.clientId}
-                    item={qg}
-                    colors={colors}
-                    onPress={() => setSelectedQueuedGame(qg)}
-                  />
-                ))}
-                {filtered.length > 0 && (
-                  <View style={{ height: 1, backgroundColor: colors.border, marginBottom: 8, marginHorizontal: 2 }} />
-                )}
-              </>
-            ) : null
-          }
-          renderItem={({ item }) => (
-            <GameRow item={item} onDelete={handleDeleteGame} colors={colors} router={router} />
+          renderItem={({ item }: { item: any }) => item.type === 'season-header' ? (
+            <View style={[styles.sectionHeader, { borderBottomColor: colors.border }]}>
+              <Text style={[styles.sectionLabel, { color: colors.primary }]}>{item.label}</Text>
+              <Text style={[styles.sectionMeta, { color: colors.mutedForeground }]}>
+                {item.count} {item.count === 1 ? 'game' : 'games'} · {item.wins}W–{item.losses}L
+              </Text>
+            </View>
+          ) : item.type === 'queued' ? (
+            <QueuedGameRow
+              item={item.game}
+              colors={colors}
+              onPress={() => setSelectedQueuedGame(item.game)}
+            />
+          ) : (
+            <GameRow item={item.game} onDelete={handleDeleteGame} colors={colors} router={router} />
           )}
           ListEmptyComponent={
-            visibleQueuedGames.length === 0 ? (
+            activeSeason !== 'all' ? (
+              <View style={styles.empty}>
+                <Ionicons name="basketball-outline" size={44} color={colors.mutedForeground} />
+                <Text style={[styles.emptyTitle, { color: colors.foreground }]}>No games this season</Text>
+                <Text style={[styles.emptyText, { color: colors.mutedForeground }]}>
+                  {hasNonSeasonFilters ? 'Try changing your filters or view all seasons.' : 'There are no recorded games in this season yet.'}
+                </Text>
+                <TouchableOpacity
+                  testID="show-all-seasons"
+                  accessibilityRole="button"
+                  onPress={() => setSelectedSeason('all')}
+                  style={[styles.showAllSeasonsButton, { backgroundColor: colors.primary }]}
+                >
+                  <Text style={[styles.showAllSeasonsText, { color: colors.primaryForeground }]}>Show all seasons</Text>
+                </TouchableOpacity>
+              </View>
+            ) : (
               <View style={styles.empty}>
                 <Ionicons name="basketball-outline" size={44} color={colors.mutedForeground} />
                 <Text style={[styles.emptyTitle, { color: colors.foreground }]}>
-                  {search ? 'No matches' : 'No games yet'}
+                  {hasNonSeasonFilters ? 'No matches' : 'No games yet'}
                 </Text>
                 <Text style={[styles.emptyText, { color: colors.mutedForeground }]}>
-                  {search ? 'Try a different opponent name' : 'Tap + to record your first game'}
+                  {hasNonSeasonFilters ? 'Try changing your team, player, or opponent filters.' : 'Tap + to record your first game'}
                 </Text>
               </View>
-            ) : null
+            )
           }
         />
       )}
@@ -790,7 +992,7 @@ export default function GamesScreen() {
         visible={pickerOpen}
         teams={teams ?? []}
         selectedIdx={selectedTeamIdx}
-        onSelect={setSelectedTeamIdx}
+        onSelect={selectTeam}
         onClose={() => setPickerOpen(false)}
         colors={colors}
         insets={insets}
@@ -848,6 +1050,18 @@ function makeStyles(colors: any, insets: any, isLandscape = false) {
     seasonCount: { fontSize: 12, fontFamily: 'Inter_400Regular' },
 
     filterDivider: { height: 1, marginHorizontal: 0 },
+    seasonTotals: {
+      marginLeft: hPad,
+      marginRight: hPadR,
+      marginBottom: isLandscape ? 5 : 8,
+      paddingVertical: 0,
+      borderRadius: 10,
+      borderWidth: 1,
+      overflow: 'hidden',
+    },
+    seasonTotalsContent: { paddingHorizontal: 10, paddingVertical: 8, flexDirection: 'row', alignItems: 'center', gap: 8 },
+    seasonTotalsTitle: { fontSize: 9, fontFamily: 'Inter_700Bold', letterSpacing: 0.6 },
+    seasonTotalsLine: { fontSize: 12, fontFamily: 'Inter_600SemiBold', flexShrink: 0 },
 
     chipsContent: {
       paddingHorizontal: 12,
@@ -884,10 +1098,24 @@ function makeStyles(colors: any, insets: any, isLandscape = false) {
     score: { ...tekoStyle(15), letterSpacing: 0.3 },
     resultBadge: { width: 38, height: 38, borderRadius: 10, marginRight: 6, alignItems: 'center', justifyContent: 'center' },
     resultText: { ...tekoStyle(20), letterSpacing: 0.5 },
+    sectionHeader: {
+      marginTop: 7,
+      marginBottom: 8,
+      paddingBottom: 6,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 8,
+    },
+    sectionLabel: { fontSize: 12, fontFamily: 'Inter_700Bold', letterSpacing: 0.7 },
+    sectionMeta: { fontSize: 11, fontFamily: 'Inter_500Medium' },
 
     // ── Empty state ──────────────────────────────────────────────────
     empty: { alignItems: 'center', paddingTop: 48, gap: 8 },
     emptyTitle: { ...tekoStyle(28), letterSpacing: 0.5 },
     emptyText: { fontSize: 14, fontFamily: 'Inter_400Regular', textAlign: 'center', color: '#888' },
+    showAllSeasonsButton: { marginTop: 8, borderRadius: 18, paddingHorizontal: 16, paddingVertical: 10 },
+    showAllSeasonsText: { fontSize: 13, fontFamily: 'Inter_700Bold' },
   });
 }
