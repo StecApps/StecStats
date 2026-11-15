@@ -30,7 +30,7 @@
         ],
         "ITSAppUsesNonExemptEncryption": false
       },
-      "buildNumber": "20260965"
+      "buildNumber": "20260966"
     },
     "android": {
       "adaptiveIcon": {
@@ -46,7 +46,7 @@
         "android.permission.BLUETOOTH_CONNECT"
       ],
       "package": "com.hoopsstats.coach",
-      "versionCode": 20260965
+      "versionCode": 20260966
     },
     "web": {
       "favicon": "./assets/images/icon.png"
@@ -123,7 +123,7 @@
       "enabled": true,
       "checkAutomatically": "ON_LOAD"
     },
-    "runtimeVersion": "1.0.0-daily-20260965",
+    "runtimeVersion": "1.0.0-daily-20260966",
     "extra": {
       "router": {
         "origin": "https://replit.com/"
