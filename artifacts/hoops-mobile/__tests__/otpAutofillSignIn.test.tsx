@@ -10,6 +10,9 @@ jest.mock('@clerk/expo/legacy', () => ({
   useSignIn: jest.fn(),
   useSignUp: jest.fn(),
 }));
+jest.mock('@clerk/expo/experimental', () => ({
+  useSSO: jest.fn(() => ({ startSSOFlow: jest.fn() })),
+}));
 
 jest.mock('@/hooks/useColors', () => ({
   useColors: jest.fn(() => ({
@@ -121,5 +124,130 @@ describe('AuthScreen — email OTP autofill', () => {
       code: '123456',
     });
     expect(setActive).toHaveBeenCalledWith({ session: 'session_from_autofill' });
+  });
+
+  test('shows a clear message when Clerk accepts a code but signup is incomplete', async () => {
+    const signInCreate = jest.fn().mockRejectedValue({
+      errors: [{ code: 'form_identifier_not_found' }],
+    });
+    const signUpCreate = jest.fn().mockResolvedValue(undefined);
+    const prepareEmailAddressVerification = jest.fn().mockResolvedValue(undefined);
+    const attemptEmailAddressVerification = jest.fn().mockResolvedValue({
+      status: 'missing_requirements',
+      missingFields: ['password'],
+    });
+    const setActive = jest.fn();
+    (useSignIn as jest.Mock).mockReturnValue({
+      signIn: { create: signInCreate },
+      setActive: jest.fn(),
+      isLoaded: true,
+    });
+    (useSignUp as jest.Mock).mockReturnValue({
+      signUp: { create: signUpCreate, prepareEmailAddressVerification, attemptEmailAddressVerification },
+      setActive,
+      isLoaded: true,
+    });
+
+    let screen!: renderer.ReactTestRenderer;
+    await act(async () => { screen = renderer.create(<AuthScreen />); });
+    await act(async () => {
+      const emailInput = screen.root.findByType('TextInput');
+      emailInput.props.onChangeText('newuser@example.com');
+    });
+    await act(async () => {
+      const emailInput = screen.root.findByType('TextInput');
+      await emailInput.props.onSubmitEditing();
+    });
+    await act(async () => {
+      const otpInput = screen.root.findByType('TextInput');
+      otpInput.props.onChangeText('123456');
+    });
+    await act(async () => { await Promise.resolve(); });
+
+    expect(attemptEmailAddressVerification).toHaveBeenCalledWith({ code: '123456' });
+    expect(JSON.stringify(screen.toJSON())).toContain('this account still needs a password');
+    expect(setActive).not.toHaveBeenCalled();
+  });
+
+  test('recovers an already-verified signup by reloading and activating its completed session', async () => {
+    const signInCreate = jest.fn().mockRejectedValue({
+      errors: [{ code: 'form_identifier_not_found' }],
+    });
+    const signUpCreate = jest.fn().mockResolvedValue(undefined);
+    const prepareEmailAddressVerification = jest.fn().mockResolvedValue(undefined);
+    const attemptEmailAddressVerification = jest.fn().mockRejectedValue({
+      errors: [{ code: 'verification_already_verified', longMessage: 'This verification has already been verified.' }],
+    });
+    const reload = jest.fn().mockResolvedValue({
+      status: 'complete',
+      createdSessionId: 'recovered_session',
+    });
+    const setActive = jest.fn().mockResolvedValue(undefined);
+    (useSignIn as jest.Mock).mockReturnValue({
+      signIn: { create: signInCreate },
+      setActive: jest.fn(),
+      isLoaded: true,
+    });
+    (useSignUp as jest.Mock).mockReturnValue({
+      signUp: { create: signUpCreate, prepareEmailAddressVerification, attemptEmailAddressVerification, reload },
+      setActive,
+      isLoaded: true,
+    });
+
+    let screen!: renderer.ReactTestRenderer;
+    await act(async () => { screen = renderer.create(<AuthScreen />); });
+    await act(async () => {
+      const emailInput = screen.root.findByType('TextInput');
+      emailInput.props.onChangeText('newuser@example.com');
+    });
+    await act(async () => {
+      const emailInput = screen.root.findByType('TextInput');
+      await emailInput.props.onSubmitEditing();
+    });
+    await act(async () => {
+      const otpInput = screen.root.findByType('TextInput');
+      otpInput.props.onChangeText('123456');
+    });
+    await act(async () => { await Promise.resolve(); });
+
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(setActive).toHaveBeenCalledWith({ session: 'recovered_session' });
+  });
+
+  test('shows an error instead of silently stopping on an incomplete sign-in status', async () => {
+    const attemptFirstFactor = jest.fn().mockResolvedValue({ status: 'needs_second_factor' });
+    const prepareFirstFactor = jest.fn().mockResolvedValue(undefined);
+    const create = jest.fn().mockResolvedValue({
+      status: 'needs_first_factor',
+      supportedFirstFactors: [{ strategy: 'email_code', emailAddressId: 'email_address_1' }],
+    });
+    (useSignIn as jest.Mock).mockReturnValue({
+      signIn: { create, prepareFirstFactor, attemptFirstFactor },
+      setActive: jest.fn(),
+      isLoaded: true,
+    });
+    (useSignUp as jest.Mock).mockReturnValue({
+      signUp: {},
+      setActive: jest.fn(),
+      isLoaded: true,
+    });
+
+    let screen!: renderer.ReactTestRenderer;
+    await act(async () => { screen = renderer.create(<AuthScreen />); });
+    await act(async () => {
+      const emailInput = screen.root.findByType('TextInput');
+      emailInput.props.onChangeText('existing@example.com');
+    });
+    await act(async () => {
+      const emailInput = screen.root.findByType('TextInput');
+      await emailInput.props.onSubmitEditing();
+    });
+    await act(async () => {
+      const otpInput = screen.root.findByType('TextInput');
+      otpInput.props.onChangeText('654321');
+    });
+    await act(async () => { await Promise.resolve(); });
+
+    expect(JSON.stringify(screen.toJSON())).toContain('another verification step is required');
   });
 });

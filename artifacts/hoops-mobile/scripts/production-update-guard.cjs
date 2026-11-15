@@ -3,7 +3,7 @@ const path = require('node:path');
 const { decodePublishableKeyHost } = require('./check-local-ios-release-env.js');
 
 const MOBILE_ROOT = path.resolve(__dirname, '..');
-const EXPECTED_RUNTIME = '1.0.0-daily-20260961';
+const EXPECTED_RUNTIME = '1.0.0-daily-20260965';
 const EXPECTED_HOST = 'clerk.stecstats.stecco.org';
 const REQUIRED = {
   APP_ENV: 'production',

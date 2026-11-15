@@ -165,6 +165,28 @@ describe('PaywallScreen — parent offers', () => {
     expect(JSON.stringify(rendered!.toJSON())).not.toContain('Automatically renews');
     expect(JSON.stringify(rendered!.toJSON())).not.toContain('14-DAY FREE TRIAL');
   });
+  test('keeps selected purchase terms, legal links, and restore in the fixed footer only', async () => {
+    withPackages([monthly, annual, pass]);
+    await act(async () => { rendered = renderer.create(<PaywallScreen />); });
+
+    const currentTree = () => rendered!.toJSON() as any;
+    const footer = () => currentTree().children.find((node: any) => node?.props?.testID === 'paywall-legal-footer');
+    const scrollView = () => currentTree().children.find((node: any) => node?.type === 'ScrollView');
+    expect(treeContainsText(footer(), 'Privacy Policy')).toBe(true);
+    expect(treeContainsText(footer(), 'Terms of Service')).toBe(true);
+    expect(treeContainsText(footer(), 'Restore purchases')).toBe(true);
+    expect(treeContainsText(scrollView(), 'Privacy Policy')).toBe(false);
+    expect(treeContainsText(scrollView(), 'Terms of Service')).toBe(false);
+    expect(JSON.stringify(rendered!.toJSON())).not.toContain('Subscriptions renew automatically. Cancel anytime in Settings.');
+
+    expect(JSON.stringify(footer())).toContain('14-day free trial, then €59,99 per year.');
+    await act(async () => rendered!.root.findByProps({ testID: 'plan-monthly' }).props.onPress());
+    expect(JSON.stringify(footer())).toContain('14-day free trial, then €8,99 per month.');
+
+    await act(async () => rendered!.root.findByProps({ testID: 'plan-season-pass' }).props.onPress());
+    expect(JSON.stringify(footer())).toContain('6 months of Pro — one payment of €28,49, no renewal and no free trial.');
+    expect(JSON.stringify(footer())).not.toContain('Automatically renews');
+  });
   test('silently closes when the customer cancels the store purchase sheet', async () => {
     withPackages([monthly, annual]);
     const purchase = jest.fn().mockRejectedValue({ userCancelled: true });

@@ -172,6 +172,7 @@ export default function PaywallScreen() {
       )}
 
       <ScrollView
+        style={styles.scrollView}
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
       >
@@ -219,6 +220,7 @@ export default function PaywallScreen() {
         {(hasAnnual || seasonPkg) && (
           <View style={[styles.periodToggle, { backgroundColor: colors.muted, borderColor: colors.border }]}>
             <TouchableOpacity
+              testID="plan-monthly"
               onPress={() => setBillingPeriod('monthly')}
               style={[styles.periodBtn, billingPeriod === 'monthly' && { backgroundColor: colors.card }]}
               activeOpacity={0.8}
@@ -228,6 +230,7 @@ export default function PaywallScreen() {
               </Text>
             </TouchableOpacity>
             <TouchableOpacity
+              testID="plan-annual"
               onPress={() => setBillingPeriod('annual')}
               style={[styles.periodBtn, billingPeriod === 'annual' && { backgroundColor: colors.card }]}
               activeOpacity={0.8}
@@ -348,14 +351,18 @@ export default function PaywallScreen() {
           )}
         </View>
 
-        {/* Required Apple subscription disclosure */}
-        <Text style={[styles.legal, { color: colors.mutedForeground }]}>
+      </ScrollView>
+
+      {/* Fixed Apple-required disclosures and restore action. These remain
+          visible while the plan content above scrolls. */}
+      <View testID="paywall-legal-footer" style={[styles.footer, { paddingBottom: insets.bottom + 12 }]}>
+        <Text testID="purchase-disclosure" style={[styles.legal, { color: colors.mutedForeground }]}>
           {getPurchaseDisclosure(selectedChoice, proPrice || 'the store price shown at checkout')}
         </Text>
 
-        {/* Privacy Policy + Terms links */}
         <View style={styles.legalLinks}>
           <TouchableOpacity
+            style={styles.legalLinkButton}
             onPress={() => {
               const domain = process.env.EXPO_PUBLIC_DOMAIN ?? 'stecstats.com';
               WebBrowser.openBrowserAsync(`https://${domain}/privacy`);
@@ -365,6 +372,7 @@ export default function PaywallScreen() {
           </TouchableOpacity>
           <Text style={[styles.legalLinkSep, { color: colors.mutedForeground }]}>·</Text>
           <TouchableOpacity
+            style={styles.legalLinkButton}
             onPress={() => {
               const domain = process.env.EXPO_PUBLIC_DOMAIN ?? 'stecstats.com';
               WebBrowser.openBrowserAsync(`https://${domain}/terms`);
@@ -373,11 +381,13 @@ export default function PaywallScreen() {
             <Text style={[styles.legalLink, { color: colors.mutedForeground }]}>Terms of Service</Text>
           </TouchableOpacity>
         </View>
-      </ScrollView>
 
-      {/* Restore */}
-      <View style={[styles.footer, { paddingBottom: insets.bottom + 12 }]}>
-        <TouchableOpacity onPress={handleRestore} disabled={isRestoring} style={styles.restoreBtn}>
+        <TouchableOpacity
+          onPress={handleRestore}
+          disabled={isRestoring}
+          style={styles.restoreBtn}
+          accessibilityRole="button"
+        >
           {isRestoring ? (
             <ActivityIndicator color={colors.mutedForeground} size="small" />
           ) : (
@@ -386,9 +396,6 @@ export default function PaywallScreen() {
             </Text>
           )}
         </TouchableOpacity>
-        <Text style={[styles.legalSmall, { color: colors.mutedForeground }]}>
-          Subscriptions renew automatically. Cancel anytime in Settings.
-        </Text>
       </View>
     </View>
   );
@@ -397,6 +404,7 @@ export default function PaywallScreen() {
 function makeStyles(colors: any, insets: any) {
   return StyleSheet.create({
     root: { flex: 1, backgroundColor: colors.background },
+    scrollView: { flex: 1 },
     content: {
       paddingTop: insets.top + (Platform.OS === 'web' ? 67 : 8),
       paddingHorizontal: 16,
@@ -507,26 +515,21 @@ function makeStyles(colors: any, insets: any) {
     },
     footer: {
       paddingHorizontal: 20,
-      paddingTop: 10,
+      paddingTop: 8,
       borderTopWidth: 1,
       borderTopColor: colors.border,
-      gap: 6,
-      alignItems: 'center',
+      gap: 5,
+      alignItems: 'stretch',
+      flexShrink: 0,
     },
-    restoreBtn: { paddingVertical: 4 },
+    restoreBtn: { minHeight: 40, alignItems: 'center', justifyContent: 'center' },
     restoreText: { fontSize: 14, fontFamily: 'Inter_400Regular' },
     legal: {
-      fontSize: 12,
-      textAlign: 'center',
-      fontFamily: 'Inter_400Regular',
-      lineHeight: 18,
-      marginTop: 4,
-    },
-    legalSmall: {
       fontSize: 11,
       textAlign: 'center',
       fontFamily: 'Inter_400Regular',
-      lineHeight: 16,
+      lineHeight: 14,
+      flexShrink: 1,
     },
     unconfiguredNote: {
       fontSize: 12,
@@ -575,8 +578,9 @@ function makeStyles(colors: any, insets: any) {
       justifyContent: 'center',
       alignItems: 'center',
       gap: 8,
-      marginTop: 2,
+      minHeight: 20,
     },
+    legalLinkButton: { minHeight: 32, justifyContent: 'center' },
     legalLink: {
       fontSize: 12,
       fontFamily: 'Inter_400Regular',

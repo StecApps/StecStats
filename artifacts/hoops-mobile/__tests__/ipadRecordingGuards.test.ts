@@ -300,8 +300,8 @@ describe('iPad recording safeguards', () => {
     expect(source).not.toContain("isHoopsCameraAvailable &&\n    isHoopsCameraWebRTCAvailable");
     expect(packageConfig.expo.autolinking.exclude).toBeUndefined();
     expect(packageConfig.dependencies).toHaveProperty('expo-screen-orientation');
-    expect(appConfig.expo.runtimeVersion).toBe('1.0.0-daily-20260961');
-    expect(appConfig.expo.ios.buildNumber).toBe('20260961');
+    expect(appConfig.expo.runtimeVersion).toBe('1.0.0-daily-20260965');
+    expect(appConfig.expo.ios.buildNumber).toBe('20260965');
   });
 
   test('keeps compact iPad stat controls readable and near the shooting controls', () => {

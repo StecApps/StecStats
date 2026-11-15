@@ -24,6 +24,27 @@ import { withAuthTimeout } from '@/lib/authTimeout';
 type Phase = 'email' | 'otp';
 type Mode = 'signIn' | 'signUp';
 
+function isAlreadyVerifiedError(error: any) {
+  return (error?.errors ?? []).some((item: any) =>
+    item?.code === 'verification_already_verified' ||
+    /already (been )?verified/i.test(`${item?.longMessage ?? ''} ${item?.message ?? ''}`),
+  );
+}
+
+function incompleteAuthMessage(mode: Mode, result: any) {
+  if (mode === 'signUp' && result?.status === 'missing_requirements') {
+    const missing = Array.isArray(result?.missingFields) ? result.missingFields : [];
+    if (missing.includes('password')) {
+      return 'Your email is verified, but this account still needs a password. Please finish sign-up on the StecStats website, then sign in here.';
+    }
+    return 'Your email is verified, but account setup needs more information. Please review the required details or contact support.';
+  }
+  if (result?.status === 'needs_second_factor') {
+    return 'Your code was accepted, but another verification step is required. Please contact support for help.';
+  }
+  return 'We couldn’t finish signing you in. Please try again or contact support.';
+}
+
 export default function AuthScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
@@ -154,31 +175,47 @@ export default function AuthScreen() {
     setError('');
     try {
       if (mode === 'signIn') {
-        const result = await withAuthTimeout(
-          signIn!.attemptFirstFactor({
-            strategy: 'email_code',
-            code,
-          }),
-          'verifying your code',
-        );
-        if (result.status === 'complete') {
+        let result: any;
+        try {
+          result = await withAuthTimeout(
+            signIn!.attemptFirstFactor({
+              strategy: 'email_code',
+              code,
+            }),
+            'verifying your code',
+          );
+        } catch (err: any) {
+          if (!isAlreadyVerifiedError(err)) throw err;
+          result = await withAuthTimeout(signIn!.reload(), 'checking your sign-in');
+        }
+        if (result.status === 'complete' && result.createdSessionId) {
           await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
           await withAuthTimeout(
             setSignInActive!({ session: result.createdSessionId }),
             'opening your account',
           );
+        } else {
+          setError(incompleteAuthMessage('signIn', result));
         }
       } else {
-        const result = await withAuthTimeout(
-          signUp!.attemptEmailAddressVerification({ code }),
-          'verifying your code',
-        );
-        if (result.status === 'complete') {
+        let result: any;
+        try {
+          result = await withAuthTimeout(
+            signUp!.attemptEmailAddressVerification({ code }),
+            'verifying your code',
+          );
+        } catch (err: any) {
+          if (!isAlreadyVerifiedError(err)) throw err;
+          result = await withAuthTimeout(signUp!.reload(), 'checking your sign-up');
+        }
+        if (result.status === 'complete' && result.createdSessionId) {
           await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
           await withAuthTimeout(
             setSignUpActive!({ session: result.createdSessionId }),
             'opening your account',
           );
+        } else {
+          setError(incompleteAuthMessage('signUp', result));
         }
       }
     } catch (err: any) {

@@ -13,6 +13,10 @@ const rows = () => [{ name: KEY, value: live, visibility: 'SENSITIVE', type: 'ST
 const resolve = (overrides = {}) => guard.resolveProductionEnvironment({ shell: {}, eas, app, variables: rows(), ...overrides });
 
 describe('production update environment guard', () => {
+  test('expected production runtime matches the current app config', () => {
+    const mobileApp = JSON.parse(fs.readFileSync(path.join(guard.MOBILE_ROOT, 'app.json'), 'utf8'));
+    expect(mobileApp.expo.runtimeVersion).toBe(guard.EXPECTED_RUNTIME);
+  });
   test('production settings win over dev shell values; EAS provides the key', () => {
     const result = resolve({ shell: { APP_ENV: 'development', EXPO_PUBLIC_DOMAIN: 'dev.example.test', EXPO_PUBLIC_CLERK_PROXY_URL: 'https://dev.example.test', [KEY]: 'pk_test_fixture', NODE_OPTIONS: '--not-a-real-flag' } });
     expect(result.env.APP_ENV).toBe('production');
