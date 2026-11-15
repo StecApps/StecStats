@@ -71,6 +71,26 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/YoutubeUploadJob" }
+  /auth/google-play-reviewer:
+    post:
+      operationId: googlePlayReviewerSignIn
+      tags: [users]
+      summary: Authenticate the dedicated Google Play reviewer account
+      description: Exchanges the configured reviewer email and password for a short-lived Clerk sign-in ticket. This endpoint is intended only for Google Play review access.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/GooglePlayReviewerSignInRequest" }
+      responses:
+        "200":
+          description: Short-lived Clerk sign-in ticket
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GooglePlayReviewerTicket" }
+        "401": { description: Invalid reviewer credentials }
+        "429": { description: Too many attempts }
+        "503": { description: Reviewer sign-in is not configured or temporarily unavailable }
   /users/me:
     get:
       operationId: getMe
@@ -1035,6 +1055,17 @@ paths:
 
 components:
   schemas:
+    GooglePlayReviewerSignInRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string, format: email, maxLength: 320 }
+        password: { type: string, minLength: 1, maxLength: 1024 }
+    GooglePlayReviewerTicket:
+      type: object
+      required: [ticket]
+      properties:
+        ticket: { type: string }
     YoutubeUploadRequest:
       type: object
       required: [title]

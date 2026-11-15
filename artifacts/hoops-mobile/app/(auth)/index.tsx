@@ -20,6 +20,8 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import * as AppleAuthentication from 'expo-apple-authentication';
 import { withAuthTimeout } from '@/lib/authTimeout';
+import { googlePlayReviewerSignIn } from '@workspace/api-client-react';
+import { GOOGLE_PLAY_REVIEWER_EMAIL, isGooglePlayReviewerEmail } from '@/lib/googlePlayReviewer';
 
 type Phase = 'email' | 'otp';
 type Mode = 'signIn' | 'signUp';
@@ -56,6 +58,7 @@ export default function AuthScreen() {
   const [phase, setPhase] = useState<Phase>('email');
   const [mode, setMode] = useState<Mode>('signIn');
   const [email, setEmail] = useState('');
+  const [reviewerPassword, setReviewerPassword] = useState('');
   const [otp, setOtp] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -64,6 +67,8 @@ export default function AuthScreen() {
   const appleFlowInProgressRef = useRef(false);
 
   const isLoaded = signInLoaded && signUpLoaded;
+  const isGooglePlayReviewer =
+    Platform.OS === 'android' && isGooglePlayReviewerEmail(email);
 
   useEffect(() => {
     if (Platform.OS === 'ios') {
@@ -113,6 +118,33 @@ export default function AuthScreen() {
     setLoading(true);
     setError('');
     try {
+      if (Platform.OS === 'android' && isGooglePlayReviewerEmail(email)) {
+        if (!reviewerPassword) {
+          setError('Enter the reviewer password to continue.');
+          return;
+        }
+        const { ticket } = await withAuthTimeout(
+          googlePlayReviewerSignIn({
+            email: GOOGLE_PLAY_REVIEWER_EMAIL,
+            password: reviewerPassword,
+          }),
+          'signing in',
+        );
+        const result = await withAuthTimeout(
+          signIn!.create({ strategy: 'ticket', ticket }),
+          'opening your account',
+        );
+        if (result.status === 'complete' && result.createdSessionId) {
+          await withAuthTimeout(
+            setSignInActive!({ session: result.createdSessionId }),
+            'opening your account',
+          );
+          return;
+        }
+        setError('Reviewer sign-in could not be completed. Please try again.');
+        return;
+      }
+
       // Try sign-in first; if account not found, switch to sign-up
       const result = await withAuthTimeout(
         signIn!.create({ identifier: email.trim() }),
@@ -161,7 +193,11 @@ export default function AuthScreen() {
           setError(suErr?.errors?.[0]?.longMessage ?? 'Could not create account');
         }
       } else {
-        setError(err?.errors?.[0]?.longMessage ?? 'Something went wrong');
+        setError(
+          Platform.OS === 'android' && isGooglePlayReviewerEmail(email)
+            ? 'Reviewer sign-in failed. Check the password and try again.'
+            : err?.errors?.[0]?.longMessage ?? 'Something went wrong',
+        );
       }
     } finally {
       setLoading(false);
@@ -265,7 +301,10 @@ export default function AuthScreen() {
                 placeholder="coach@example.com"
                 placeholderTextColor={colors.mutedForeground}
                 value={email}
-                onChangeText={setEmail}
+                onChangeText={(value) => {
+                  setEmail(value);
+                  if (!isGooglePlayReviewerEmail(value)) setReviewerPassword('');
+                }}
                 keyboardType="email-address"
                 autoCapitalize="none"
                 autoCorrect={false}
@@ -275,13 +314,36 @@ export default function AuthScreen() {
               />
             </View>
 
+            {isGooglePlayReviewer ? (
+              <>
+                <View style={styles.inputWrap}>
+                  <Ionicons name="lock-closed-outline" size={18} color={colors.mutedForeground} style={styles.inputIcon} />
+                  <TextInput
+                    style={styles.input}
+                    placeholder="Reviewer password"
+                    placeholderTextColor={colors.mutedForeground}
+                    value={reviewerPassword}
+                    onChangeText={setReviewerPassword}
+                    secureTextEntry
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    returnKeyType="go"
+                    onSubmitEditing={handleEmailSubmit}
+                    testID="google-reviewer-password"
+                  />
+                </View>
+                <Text style={styles.reviewerHint}>Google Play review access</Text>
+              </>
+            ) : null}
+
             {error ? <Text style={styles.error}>{error}</Text> : null}
 
             <TouchableOpacity
-              style={[styles.btn, (!isLoaded || !email.trim() || loading) && styles.btnDisabled]}
+              style={[styles.btn, (!isLoaded || !email.trim() || (isGooglePlayReviewer && !reviewerPassword) || loading) && styles.btnDisabled]}
               onPress={handleEmailSubmit}
-              disabled={!isLoaded || !email.trim() || loading}
+              disabled={!isLoaded || !email.trim() || (isGooglePlayReviewer && !reviewerPassword) || loading}
               activeOpacity={0.8}
+              testID="auth-continue"
             >
               {loading ? (
                 <ActivityIndicator color={colors.primaryForeground} />
@@ -415,6 +477,13 @@ function makeStyles(colors: ReturnType<typeof import('@/hooks/useColors').useCol
       color: colors.destructive,
       fontSize: 13,
       marginBottom: 12,
+      fontFamily: 'Inter_400Regular',
+    },
+    reviewerHint: {
+      color: colors.mutedForeground,
+      fontSize: 12,
+      marginTop: -3,
+      marginBottom: 10,
       fontFamily: 'Inter_400Regular',
     },
     btn: {

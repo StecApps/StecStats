@@ -35,6 +35,8 @@ import type {
   GetFullFilmDownload200,
   GetLiveDailyViewerToken200,
   GetPublicFullFilm200,
+  GooglePlayReviewerSignInRequest,
+  GooglePlayReviewerTicket,
   HealthStatus,
   HighlightStatus,
   ImportInput,
@@ -238,6 +240,78 @@ export const useQueueGameYoutubeUpload = <TError = ErrorType<unknown>,
         TContext
       > => {
       return useMutation(getQueueGameYoutubeUploadMutationOptions(options));
+    }
+
+export const getGooglePlayReviewerSignInUrl = () => {
+
+
+
+
+  return `/api/auth/google-play-reviewer`
+}
+
+/**
+ * Exchanges the configured reviewer email and password for a short-lived Clerk sign-in ticket. This endpoint is intended only for Google Play review access.
+ * @summary Authenticate the dedicated Google Play reviewer account
+ */
+export const googlePlayReviewerSignIn = async (googlePlayReviewerSignInRequest: GooglePlayReviewerSignInRequest, options?: RequestInit): Promise<GooglePlayReviewerTicket> => {
+
+  return customFetch<GooglePlayReviewerTicket>(getGooglePlayReviewerSignInUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(googlePlayReviewerSignInRequest)
+  }
+);}
+
+
+
+
+
+export const getGooglePlayReviewerSignInMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof googlePlayReviewerSignIn>>, TError,{data: BodyType<GooglePlayReviewerSignInRequest>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof googlePlayReviewerSignIn>>, TError,{data: BodyType<GooglePlayReviewerSignInRequest>}, TContext> => {
+
+const mutationKey = ['googlePlayReviewerSignIn'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof googlePlayReviewerSignIn>>, {data: BodyType<GooglePlayReviewerSignInRequest>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  googlePlayReviewerSignIn(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type GooglePlayReviewerSignInMutationResult = NonNullable<Awaited<ReturnType<typeof googlePlayReviewerSignIn>>>
+    export type GooglePlayReviewerSignInMutationBody = BodyType<GooglePlayReviewerSignInRequest>
+    export type GooglePlayReviewerSignInMutationError = ErrorType<void>
+
+    /**
+ * @summary Authenticate the dedicated Google Play reviewer account
+ */
+export const useGooglePlayReviewerSignIn = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof googlePlayReviewerSignIn>>, TError,{data: BodyType<GooglePlayReviewerSignInRequest>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof googlePlayReviewerSignIn>>,
+        TError,
+        {data: BodyType<GooglePlayReviewerSignInRequest>},
+        TContext
+      > => {
+      return useMutation(getGooglePlayReviewerSignInMutationOptions(options));
     }
 
 export const getGetMeUrl = () => {

@@ -36,6 +36,8 @@ export * from './getFullFilmDownload200';
 export * from './getLiveDailyViewerToken200';
 export * from './getPublicFullFilm200';
 export * from './getPublicFullFilm200Result';
+export * from './googlePlayReviewerSignInRequest';
+export * from './googlePlayReviewerTicket';
 export * from './healthStatus';
 export * from './highlightClip';
 export * from './highlightStatus';

@@ -13,6 +13,9 @@ jest.mock('@clerk/expo/legacy', () => ({
 jest.mock('@clerk/expo/experimental', () => ({
   useSSO: jest.fn(() => ({ startSSOFlow: jest.fn() })),
 }));
+jest.mock('@workspace/api-client-react', () => ({
+  googlePlayReviewerSignIn: jest.fn(),
+}));
 
 jest.mock('@/hooks/useColors', () => ({
   useColors: jest.fn(() => ({
@@ -65,9 +68,16 @@ jest.mock('react-native', () => {
 import React from 'react';
 import renderer, { act } from 'react-test-renderer';
 import { useSignIn, useSignUp } from '@clerk/expo/legacy';
+import { googlePlayReviewerSignIn } from '@workspace/api-client-react';
 import AuthScreen from '../app/(auth)/index';
+const mockPlatform = require('react-native').Platform;
 
 describe('AuthScreen — email OTP autofill', () => {
+  beforeEach(() => {
+    mockPlatform.OS = 'ios';
+    (googlePlayReviewerSignIn as jest.Mock).mockReset();
+  });
+
   test('verifies the six-digit value delivered by one TextInput event', async () => {
     const attemptFirstFactor = jest.fn().mockResolvedValue({
       status: 'complete',
@@ -249,5 +259,80 @@ describe('AuthScreen — email OTP autofill', () => {
     await act(async () => { await Promise.resolve(); });
 
     expect(JSON.stringify(screen.toJSON())).toContain('another verification step is required');
+  });
+
+  test('Android reviewer email uses password ticket sign-in and activates the Clerk session', async () => {
+    mockPlatform.OS = 'android';
+    (googlePlayReviewerSignIn as jest.Mock).mockResolvedValue({ ticket: 'short_lived_ticket' });
+    const create = jest.fn().mockResolvedValue({
+      status: 'complete',
+      createdSessionId: 'google_reviewer_session',
+    });
+    const setActive = jest.fn().mockResolvedValue(undefined);
+    (useSignIn as jest.Mock).mockReturnValue({
+      signIn: { create },
+      setActive,
+      isLoaded: true,
+    });
+    (useSignUp as jest.Mock).mockReturnValue({
+      signUp: {},
+      setActive: jest.fn(),
+      isLoaded: true,
+    });
+
+    let screen!: renderer.ReactTestRenderer;
+    await act(async () => { screen = renderer.create(<AuthScreen />); });
+    await act(async () => {
+      screen.root.findByType('TextInput').props.onChangeText('GoogleReviewer@StecStats.com');
+    });
+    const passwordInput = screen.root.findByProps({ testID: 'google-reviewer-password' });
+    await act(async () => { passwordInput.props.onChangeText('reviewer-secret'); });
+    await act(async () => {
+      await screen.root.findByProps({ testID: 'auth-continue' }).props.onPress();
+    });
+
+    expect(googlePlayReviewerSignIn).toHaveBeenCalledWith({
+      email: 'googlereviewer@stecstats.com',
+      password: 'reviewer-secret',
+    });
+    expect(create).toHaveBeenCalledWith({
+      strategy: 'ticket',
+      ticket: 'short_lived_ticket',
+    });
+    expect(setActive).toHaveBeenCalledWith({ session: 'google_reviewer_session' });
+  });
+
+  test('the reviewer password flow is not enabled on iOS', async () => {
+    const prepareFirstFactor = jest.fn().mockResolvedValue(undefined);
+    const create = jest.fn().mockResolvedValue({
+      status: 'needs_first_factor',
+      supportedFirstFactors: [{ strategy: 'email_code', emailAddressId: 'email_1' }],
+    });
+    (useSignIn as jest.Mock).mockReturnValue({
+      signIn: { create, prepareFirstFactor },
+      setActive: jest.fn(),
+      isLoaded: true,
+    });
+    (useSignUp as jest.Mock).mockReturnValue({
+      signUp: {},
+      setActive: jest.fn(),
+      isLoaded: true,
+    });
+
+    let screen!: renderer.ReactTestRenderer;
+    await act(async () => { screen = renderer.create(<AuthScreen />); });
+    await act(async () => {
+      screen.root.findByType('TextInput').props.onChangeText('googlereviewer@stecstats.com');
+    });
+    expect(screen.root.findAllByProps({ testID: 'google-reviewer-password' })).toHaveLength(0);
+
+    await act(async () => {
+      await screen.root.findByProps({ testID: 'auth-continue' }).props.onPress();
+    });
+    expect(googlePlayReviewerSignIn).not.toHaveBeenCalled();
+    expect(prepareFirstFactor).toHaveBeenCalledWith({
+      strategy: 'email_code',
+      emailAddressId: 'email_1',
+    });
   });
 });

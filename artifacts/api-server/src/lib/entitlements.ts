@@ -38,6 +38,16 @@ const OWNER_PREMIUM: Entitlements = {
   hasSoccer: true,
 };
 
+const GOOGLE_PLAY_REVIEWER_EMAIL = "googlereviewer@stecstats.com";
+const GOOGLE_PLAY_REVIEWER_PRO: Entitlements = {
+  plan: "pro",
+  status: "active",
+  currentPeriodEnd: null,
+  trialEnd: null,
+  cancelAtPeriodEnd: false,
+  hasSoccer: false,
+};
+
 /**
  * Returns entitlements sourced from a RevenueCat mobile subscription when there
  * is no Stripe subscription to fall back to. The value stored in
@@ -95,6 +105,11 @@ export async function getEntitlements(
 ): Promise<Entitlements> {
   const seasonPassEnd = await getSeasonPassEnd(userId);
   if (isOwner(email)) return seasonPassEnd ? { ...OWNER_PREMIUM, seasonPassEnd } : OWNER_PREMIUM;
+  if (email?.trim().toLowerCase() === GOOGLE_PLAY_REVIEWER_EMAIL) {
+    return seasonPassEnd
+      ? { ...GOOGLE_PLAY_REVIEWER_PRO, seasonPassEnd }
+      : GOOGLE_PLAY_REVIEWER_PRO;
+  }
   const withPass = (entitlements: Entitlements): Entitlements => ({
     ...entitlements,
     ...(entitlements.plan === "free" && activeSeasonPass(seasonPassEnd) ? {

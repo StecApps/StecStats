@@ -62,6 +62,26 @@ export const QueueGameYoutubeUploadResponse = zod.object({
 
 
 /**
+ * Exchanges the configured reviewer email and password for a short-lived Clerk sign-in ticket. This endpoint is intended only for Google Play review access.
+ * @summary Authenticate the dedicated Google Play reviewer account
+ */
+export const googlePlayReviewerSignInBodyEmailMax = 320;
+
+export const googlePlayReviewerSignInBodyPasswordMax = 1024;
+
+
+
+export const GooglePlayReviewerSignInBody = zod.object({
+  "email": zod.string().email().max(googlePlayReviewerSignInBodyEmailMax),
+  "password": zod.string().min(1).max(googlePlayReviewerSignInBodyPasswordMax)
+})
+
+export const GooglePlayReviewerSignInResponse = zod.object({
+  "ticket": zod.string()
+})
+
+
+/**
  * @summary Get the current user's stored profile (name, etc.)
  */
 export const GetMeResponse = zod.object({

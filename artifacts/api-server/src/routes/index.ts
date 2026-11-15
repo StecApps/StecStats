@@ -15,6 +15,7 @@ import feedbackRouter from "./feedback";
 import purchaseEventsRouter from "./purchase-events";
 import adsAttributionRouter from "./ads-attribution";
 import usersRouter from "./users";
+import reviewerAuthRouter from "./reviewer-auth";
 
 const router: IRouter = Router();
 
@@ -34,5 +35,6 @@ router.use(feedbackRouter);
 router.use(purchaseEventsRouter);
 router.use(adsAttributionRouter);
 router.use(usersRouter);
+router.use(reviewerAuthRouter);
 
 export default router;

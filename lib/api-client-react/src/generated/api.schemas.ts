@@ -5,6 +5,20 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
+export interface GooglePlayReviewerSignInRequest {
+  /** @maxLength 320 */
+  email: string;
+  /**
+     * @minLength 1
+     * @maxLength 1024
+     */
+  password: string;
+}
+
+export interface GooglePlayReviewerTicket {
+  ticket: string;
+}
+
 export type YoutubeUploadRequestPrivacyStatus = typeof YoutubeUploadRequestPrivacyStatus[keyof typeof YoutubeUploadRequestPrivacyStatus];
 
 

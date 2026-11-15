@@ -379,3 +379,14 @@ describe("getEntitlements() — owner bypass", () => {
     expect(result.plan).toBe("premium");
   });
 });
+
+describe("Google Play reviewer access", () => {
+  it("grants Pro only to the dedicated reviewer account", async () => {
+    const reviewer = await getEntitlements(null, "GoogleReviewer@StecStats.com", null);
+    const regular = await getEntitlements(null, "another@example.com", null);
+
+    expect(reviewer.plan).toBe("pro");
+    expect(reviewer.status).toBe("active");
+    expect(regular.plan).toBe("free");
+  });
+});
