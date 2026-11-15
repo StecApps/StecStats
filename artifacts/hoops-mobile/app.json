@@ -30,7 +30,7 @@
         ],
         "ITSAppUsesNonExemptEncryption": false
       },
-      "buildNumber": "20260964"
+      "buildNumber": "20260965"
     },
     "android": {
       "adaptiveIcon": {
@@ -46,7 +46,7 @@
         "android.permission.BLUETOOTH_CONNECT"
       ],
       "package": "com.hoopsstats.coach",
-      "versionCode": 20260964
+      "versionCode": 20260965
     },
     "web": {
       "favicon": "./assets/images/icon.png"
@@ -116,15 +116,14 @@
           "sounds": [],
           "androidMode": "default"
         }
-      ],
-      "expo-build-properties"
+      ]
     ],
     "updates": {
       "url": "https://u.expo.dev/2115ac2f-b1d6-42f5-a109-9dd376d0121a",
       "enabled": true,
       "checkAutomatically": "ON_LOAD"
     },
-    "runtimeVersion": "1.0.0-daily-20260964",
+    "runtimeVersion": "1.0.0-daily-20260965",
     "extra": {
       "router": {
         "origin": "https://replit.com/"
