@@ -59,7 +59,7 @@ router.post("/auth/google-play-reviewer", async (req, res) => {
     const nextCount = (previous?.count ?? 0) + 1;
     failedAttempts.set(key, {
       count: nextCount,
-      lockedUntil: nextCount >= FAILURE_LIMIT ? now + LOCKOUT_MS : now + LOCKOUT_MS,
+      lockedUntil: now + LOCKOUT_MS,
     });
     if (nextCount >= FAILURE_LIMIT) {
       res.setHeader("Retry-After", String(Math.ceil(LOCKOUT_MS / 1000)));
