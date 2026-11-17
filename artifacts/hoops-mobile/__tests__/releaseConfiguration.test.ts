@@ -72,7 +72,7 @@ describe('iOS release configuration and legal surfaces', () => {
 });
 
 describe('Android production build profile', () => {
-  test('uses the production channel and environment with a hoisted pnpm layout', () => {
+  test('uses production settings and only shortens long pnpm package paths', () => {
     const eas = JSON.parse(read('artifacts/hoops-mobile/eas.json'));
     const production = eas.build.production;
     const android = eas.build['production-android'];
@@ -84,7 +84,8 @@ describe('Android production build profile', () => {
     expect(android.android.buildType).toBe('app-bundle');
     expect(android.env).toEqual({
       ...production.env,
-      npm_config_node_linker: 'hoisted',
+      npm_config_virtual_store_dir_max_length: '60',
     });
+    expect(android.env.npm_config_node_linker).toBeUndefined();
   });
 });
