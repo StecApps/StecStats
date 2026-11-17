@@ -70,3 +70,21 @@ describe('iOS release configuration and legal surfaces', () => {
     expect(matchesPublishedLegalHost('outdated.example.com')).toBe(false);
   });
 });
+
+describe('Android production build profile', () => {
+  test('uses the production channel and environment with a hoisted pnpm layout', () => {
+    const eas = JSON.parse(read('artifacts/hoops-mobile/eas.json'));
+    const production = eas.build.production;
+    const android = eas.build['production-android'];
+
+    expect(android.extends).toBe('production');
+    expect(android.channel).toBe(production.channel);
+    expect(android.environment).toBe(production.environment);
+    expect(android.autoIncrement).toBe(false);
+    expect(android.android.buildType).toBe('app-bundle');
+    expect(android.env).toEqual({
+      ...production.env,
+      npm_config_node_linker: 'hoisted',
+    });
+  });
+});

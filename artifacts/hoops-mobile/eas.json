@@ -43,6 +43,23 @@
         "EXPO_PUBLIC_REVENUECAT_IOS_API_KEY": "appl_TTSbkcTluVOVtQXJqgLnFCOMFCe",
         "EXPO_PUBLIC_REVENUECAT_TEST_API_KEY": "test_NZPfECrhWMDtLkTfETBTxCaLznB"
       }
+    },
+    "production-android": {
+      "extends": "production",
+      "autoIncrement": false,
+      "channel": "production",
+      "environment": "production",
+      "android": {
+        "buildType": "app-bundle"
+      },
+      "env": {
+        "APP_ENV": "production",
+        "EXPO_PUBLIC_DOMAIN": "stecstats.com",
+        "EXPO_PUBLIC_CLERK_PROXY_URL": "https://stecstats.com/api/__clerk",
+        "EXPO_PUBLIC_REVENUECAT_IOS_API_KEY": "appl_TTSbkcTluVOVtQXJqgLnFCOMFCe",
+        "EXPO_PUBLIC_REVENUECAT_TEST_API_KEY": "test_NZPfECrhWMDtLkTfETBTxCaLznB",
+        "npm_config_node_linker": "hoisted"
+      }
     }
   },
   "submit": {
