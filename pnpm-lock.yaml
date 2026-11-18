@@ -166,6 +166,9 @@ overrides:
   uuid: '>=11.1.1'
 
 patchedDependencies:
+  '@daily-co/react-native-daily-js@0.87.1':
+    hash: c330d27540899df32c929c5c0cd11a94af91f03b5140d1e15d9421a837d8c829
+    path: patches/@daily-co__react-native-daily-js@0.87.1.patch
   '@daily-co/react-native-webrtc@124.0.6-daily.1':
     hash: 2b3827af6c9ca7247a3cd40af9fed5e6e0f2c41c3560d9cc1172de40924a6c00
     path: patches/@daily-co__react-native-webrtc@124.0.6-daily.1.patch
@@ -298,7 +301,7 @@ importers:
         version: 0.0.11(expo@54.0.37)
       '@daily-co/react-native-daily-js':
         specifier: ^0.87.1
-        version: 0.87.1(126f478d814063c6c484e046c49798cd)
+        version: 0.87.1(patch_hash=c330d27540899df32c929c5c0cd11a94af91f03b5140d1e15d9421a837d8c829)(126f478d814063c6c484e046c49798cd)
       '@daily-co/react-native-webrtc':
         specifier: 124.0.6-daily.1
         version: 124.0.6-daily.1(patch_hash=2b3827af6c9ca7247a3cd40af9fed5e6e0f2c41c3560d9cc1172de40924a6c00)(react-native@0.81.5(patch_hash=b962401a29530bed92c6479f6287628a5d87eed03e0b9da85967921b381231a4)(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.0))
@@ -9427,7 +9430,7 @@ snapshots:
       dequal: 2.0.3
       events: 3.3.0
 
-  '@daily-co/react-native-daily-js@0.87.1(126f478d814063c6c484e046c49798cd)':
+  '@daily-co/react-native-daily-js@0.87.1(patch_hash=c330d27540899df32c929c5c0cd11a94af91f03b5140d1e15d9421a837d8c829)(126f478d814063c6c484e046c49798cd)':
     dependencies:
       '@daily-co/daily-js': 0.92.2
       '@daily-co/react-native-webrtc': 124.0.6-daily.1(patch_hash=2b3827af6c9ca7247a3cd40af9fed5e6e0f2c41c3560d9cc1172de40924a6c00)(react-native@0.81.5(patch_hash=b962401a29530bed92c6479f6287628a5d87eed03e0b9da85967921b381231a4)(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.0))

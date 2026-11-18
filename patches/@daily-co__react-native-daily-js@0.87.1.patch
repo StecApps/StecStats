@@ -1,0 +1,27 @@
+diff --git a/android/src/main/java/com/daily/reactlibrary/DailyNativeUtils.java b/android/src/main/java/com/daily/reactlibrary/DailyNativeUtils.java
+index 9467419..0a1bdab 100644
+--- a/android/src/main/java/com/daily/reactlibrary/DailyNativeUtils.java
++++ b/android/src/main/java/com/daily/reactlibrary/DailyNativeUtils.java
+@@ -97,19 +97,8 @@ public class DailyNativeUtils extends ReactContextBaseJavaModule implements Per
+ 
+     // Note: notification properties (e.g. title) can't be changed while it is ongoing.
+     @ReactMethod
+     public void setShowOngoingMeetingNotification(boolean showOngoingMeetingNotification, String title, String subtitle, String iconName, String requesterId) {
+-        Activity activity = getCurrentActivity();
+-        if (activity != null) {
+-            activity.runOnUiThread(() -> {
+-                if (showOngoingMeetingNotification) {
+-                    requestersShowingOngoingMeetingNotification.add(requesterId);
+-                } else {
+-                    requestersShowingOngoingMeetingNotification.remove(requesterId);
+-                }
+-                this.title = title;
+-                this.subtitle = subtitle;
+-                this.iconName = iconName;
+-                updateOngoingMeetingForegroundService();
+-            });
+-        }
++        // StecStats keeps Android Live foreground-only; don't start Daily's
++        // camera/microphone foreground service or request its permissions.
++        Log.i(TAG, "Daily ongoing meeting foreground service is disabled.");
+     }

@@ -45,8 +45,16 @@
         "android.permission.BLUETOOTH",
         "android.permission.BLUETOOTH_CONNECT"
       ],
+      "blockedPermissions": [
+        "android.permission.READ_MEDIA_IMAGES",
+        "android.permission.READ_MEDIA_VIDEO",
+        "android.permission.READ_MEDIA_VISUAL_USER_SELECTED",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.FOREGROUND_SERVICE_CAMERA",
+        "android.permission.FOREGROUND_SERVICE_MICROPHONE"
+      ],
       "package": "com.hoopsstats.coach",
-      "versionCode": 20260966
+      "versionCode": 20260967
     },
     "web": {
       "favicon": "./assets/images/icon.png"
@@ -87,7 +95,8 @@
         "expo-media-library",
         {
           "photosPermission": "StecStats accesses your photo library when you choose to save game videos.",
-          "savePhotosPermission": "StecStats saves game recordings, highlights, and lowlights to your Photos library."
+          "savePhotosPermission": "StecStats saves game recordings, highlights, and lowlights to your Photos library.",
+          "granularPermissions": []
         }
       ],
       [
@@ -106,6 +115,7 @@
           "enableMicrophone": true
         }
       ],
+      "./plugins/withAndroidPermissionCleanup",
       "@clerk/expo",
       "expo-apple-authentication",
       [

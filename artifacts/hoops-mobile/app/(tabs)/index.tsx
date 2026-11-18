@@ -36,6 +36,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { tekoStyle } from '@/lib/tekoStyle';
 import { GlossyButton } from '@/components/GlossyButton';
 import { useParentOffer } from '@/lib/useParentOffer';
+import { playerPhotoPickerNeedsLibraryPermission } from '@/lib/playerPhotoPickerPermissions';
 
 // ─── Theme helpers ────────────────────────────────────────────────────────────
 function hexToRgba(hex: string, alpha: number): string {
@@ -430,8 +431,13 @@ function PlayerDashboard({ player }: { player: any }) {
       {
         text: 'Choose from Library',
         onPress: async () => {
-          const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-          if (!perm.granted) { Alert.alert('Permission needed', 'Allow photo access in Settings.'); return; }
+          // Android's system photo picker grants access only to the selected
+          // image; requesting library permission first would ask for broad
+          // access that the app does not need. Preserve the existing iOS flow.
+          if (playerPhotoPickerNeedsLibraryPermission(Platform.OS)) {
+            const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+            if (!perm.granted) { Alert.alert('Permission needed', 'Allow photo access in Settings.'); return; }
+          }
           const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: 'images', allowsEditing: true, aspect: [1, 1], quality: 0.8 });
           if (result.canceled || !result.assets[0]) return;
           await attemptUpload(result.assets[0]);

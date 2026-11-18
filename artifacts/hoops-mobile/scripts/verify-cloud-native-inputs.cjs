@@ -15,7 +15,9 @@ function verifyCloudNativeInputs(root, { cloud = false } = {}) {
   const build = app.ios.buildNumber;
   assert(/^\d{8}$/.test(build), 'Use the explicit eight-digit iOS build sequence.');
   assert(app.runtimeVersion === `1.0.0-daily-${build}`, 'Build number and native runtime must match.');
-  assert(app.android.versionCode === Number(build), 'Android versionCode must match the build sequence.');
+  assert(Number.isInteger(app.android.versionCode) &&
+    app.android.versionCode >= 10000000 && app.android.versionCode <= 99999999,
+  'Android versionCode must be an explicit eight-digit build number.');
   assert(app.updates.enabled && app.updates.checkAutomatically === 'ON_LOAD', 'Updates must be enabled at launch.');
   assert(eas.build.production.channel === 'production', 'Production update channel is required.');
   assert(eas.cli.appVersionSource === 'local' && eas.build.production.autoIncrement === false,
@@ -50,7 +52,11 @@ function verifyCloudNativeInputs(root, { cloud = false } = {}) {
         `Stale ${platform}/ was uploaded. Exclude generated projects before retrying; cloud prebuild must generate them from app.json.`);
     }
   }
-  return { buildNumber: build, runtimeVersion: app.runtimeVersion };
+  return {
+    buildNumber: build,
+    runtimeVersion: app.runtimeVersion,
+    androidVersionCode: app.android.versionCode,
+  };
 }
 
 module.exports = { verifyCloudNativeInputs };
