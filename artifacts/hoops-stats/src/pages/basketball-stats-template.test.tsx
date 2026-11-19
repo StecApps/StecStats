@@ -43,7 +43,7 @@ describe("basketball template next step", () => {
     const signupLinks = tracking.links.filter((link) => link.href === "/sign-up");
     expect(signupLinks).toHaveLength(3);
     for (const link of signupLinks) {
-      expect(link.onClick).toBe(tracking.signup);
+      expect(link.onClick).toEqual(expect.any(Function));
       link.onClick?.({} as React.MouseEvent<HTMLAnchorElement>);
     }
     expect(tracking.signup).toHaveBeenCalledTimes(3);

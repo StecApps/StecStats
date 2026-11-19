@@ -100,13 +100,14 @@ describe("marketing tracking", () => {
     expect(sessionStorage.getItem(START)).toBeNull();
   });
   it("preserves per-destination deduplication across a page reload", async () => {
-    window.umami = undefined;
     let m = await import("./marketingFunnel");
     m.trackSignupStarted();
     m.trackSignupCompleted("reload-user", Date.now());
-    vi.clearAllTimers();
+    await Promise.resolve();
+    expect(gtag).toHaveBeenCalledTimes(1);
+    expect(track.mock.calls.filter(([name]) => name === "signup_completed")).toHaveLength(1);
+
     vi.resetModules();
-    window.umami = { track };
     m = await import("./marketingFunnel");
     m.trackSignupCompleted("reload-user", Date.now());
     await Promise.resolve();
