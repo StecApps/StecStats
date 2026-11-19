@@ -6,12 +6,89 @@ declare global {
 
 const START_KEY = "stec:signup-started-at";
 const TEMPLATE_KEY = "stec:template-entry-at";
+const PENDING_TRIAL_CHECKOUT_KEY = "stec:pending-trial-checkout";
 const DAY = 24 * 60 * 60 * 1000;
 const SIGNUP_DESTINATION = "AW-11081270024/mCeNCLGi_IkdEIiG-6Mp";
 let memoryStart = 0;
 let memoryTemplate = 0;
 const accepted = new Set<string>();
 const transactions = new Map<string, string>();
+const trialStartedAccounts = new Set<string>();
+
+export type TrialCheckoutInterval = "month" | "year" | "season_pass";
+export type TrialCheckoutTier = "pro" | "premium" | "soccer";
+
+export function rememberTrialCheckoutSelection(tier: TrialCheckoutTier, interval: TrialCheckoutInterval) {
+  try {
+    sessionStorage.setItem(PENDING_TRIAL_CHECKOUT_KEY, JSON.stringify({ tier, interval }));
+  } catch { /* Trial attribution must not interrupt checkout. */ }
+}
+
+export function getPendingTrialCheckoutSelection(): { tier: TrialCheckoutTier; interval: TrialCheckoutInterval } | null {
+  try {
+    const raw = sessionStorage.getItem(PENDING_TRIAL_CHECKOUT_KEY);
+    if (!raw) return null;
+    const value = JSON.parse(raw) as { tier?: unknown; interval?: unknown };
+    if (
+      (value.tier === "pro" || value.tier === "premium" || value.tier === "soccer") &&
+      (value.interval === "month" || value.interval === "year" || value.interval === "season_pass")
+    ) return { tier: value.tier, interval: value.interval };
+  } catch { /* Storage may be disabled or contain an older value. */ }
+  return null;
+}
+
+export function clearTrialCheckoutSelection() {
+  try { sessionStorage.removeItem(PENDING_TRIAL_CHECKOUT_KEY); } catch {}
+}
+
+/** Records only an activated Pro trial, with account-local deduplication. */
+export function trackProTrialStarted(options: {
+  userId: string | undefined;
+  plan: string | undefined;
+  billingStatus: string | null | undefined;
+  interval?: TrialCheckoutInterval;
+  googleAdsTarget?: string;
+}): boolean {
+  const { userId, plan, billingStatus, interval } = options;
+  if (!userId || plan !== "pro" || billingStatus !== "trialing" || interval === "season_pass") return false;
+
+  const storageKey = `stec:pro-trial-started:${userId}`;
+  if (trialStartedAccounts.has(userId) || read("local", storageKey)) {
+    trialStartedAccounts.add(userId);
+    return false;
+  }
+
+  const transactionId =
+    globalThis.crypto?.randomUUID?.() ??
+    `trial-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  trialStartedAccounts.add(userId);
+  save("local", storageKey, transactionId);
+
+  const eventData: AnalyticsData = {
+    tier: "pro",
+    ...(interval === "month" || interval === "year" ? { interval } : {}),
+  };
+  const googleAdsTarget =
+    (options.googleAdsTarget ?? import.meta.env.VITE_GOOGLE_ADS_TRIAL_CONVERSION ?? "").trim();
+
+  // Keep analytics and the Ads tag off the billing-success render path.
+  try {
+    setTimeout(() => {
+      try {
+        trackEvent("trial_started", eventData, { dedupeKey: storageKey });
+      } catch { /* Analytics must not interrupt billing. */ }
+      if (!googleAdsTarget || !window.gtag) return;
+      try {
+        window.gtag("event", "conversion", {
+          send_to: googleAdsTarget,
+          transaction_id: transactionId,
+        });
+      } catch { /* A blocked Google tag must not interrupt billing. */ }
+    }, 0);
+  } catch { /* A timer failure must not interrupt billing. */ }
+
+  return true;
+}
 
 function read(storage: "local" | "session", key: string): string | null {
   try { return (storage === "local" ? localStorage : sessionStorage).getItem(key); } catch { return null; }

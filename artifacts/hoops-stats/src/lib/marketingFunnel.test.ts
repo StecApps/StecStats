@@ -142,6 +142,74 @@ describe("marketing tracking", () => {
     await vi.advanceTimersByTimeAsync(1000);
     expect(track).not.toHaveBeenCalled();
   });
+  it("records a Pro trial once when billing activates in trialing status", async () => {
+    const { trackProTrialStarted } = await import("./marketingFunnel");
+    expect(trackProTrialStarted({
+      userId: "private-account-id",
+      plan: "pro",
+      billingStatus: "trialing",
+      interval: "month",
+      googleAdsTarget: "AW-123/trial-start",
+    })).toBe(true);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(track).toHaveBeenCalledWith("trial_started", { tier: "pro", interval: "month" });
+    expect(gtag).toHaveBeenCalledWith("event", "conversion", {
+      send_to: "AW-123/trial-start",
+      transaction_id: expect.any(String),
+    });
+    expect(JSON.stringify(track.mock.calls)).not.toContain("private-account-id");
+  });
+  it("does not count Season Pass or paid plans without a trial", async () => {
+    const { trackProTrialStarted } = await import("./marketingFunnel");
+    expect(trackProTrialStarted({
+      userId: "season-pass-account",
+      plan: "pro",
+      billingStatus: "season_pass",
+      interval: "season_pass",
+      googleAdsTarget: "AW-123/trial-start",
+    })).toBe(false);
+    expect(trackProTrialStarted({
+      userId: "paid-account",
+      plan: "pro",
+      billingStatus: "active",
+      interval: "year",
+      googleAdsTarget: "AW-123/trial-start",
+    })).toBe(false);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(track).not.toHaveBeenCalled();
+    expect(gtag).not.toHaveBeenCalled();
+  });
+  it("deduplicates a trial across repeated billing-page visits with one stable Ads transaction id", async () => {
+    const { trackProTrialStarted } = await import("./marketingFunnel");
+    const options = {
+      userId: "trial-account",
+      plan: "pro",
+      billingStatus: "trialing",
+      interval: "year" as const,
+      googleAdsTarget: "AW-123/trial-start",
+    };
+    expect(trackProTrialStarted(options)).toBe(true);
+    expect(trackProTrialStarted(options)).toBe(false);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(track.mock.calls.filter(([name]) => name === "trial_started")).toHaveLength(1);
+    expect(gtag).toHaveBeenCalledTimes(1);
+    expect(gtag.mock.calls[0][2].transaction_id).toBeTruthy();
+  });
+  it("still records analytics when the optional Google Ads target is empty", async () => {
+    const { trackProTrialStarted } = await import("./marketingFunnel");
+    trackProTrialStarted({
+      userId: "no-ads-account",
+      plan: "pro",
+      billingStatus: "trialing",
+      googleAdsTarget: "",
+    });
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(track).toHaveBeenCalledWith("trial_started", { tier: "pro" });
+    expect(gtag).not.toHaveBeenCalled();
+  });
   it("limits pending events when no tracker is injected", async () => {
     window.umami = undefined;
     const { trackEvent } = await import("./analytics");

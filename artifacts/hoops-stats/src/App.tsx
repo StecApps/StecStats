@@ -37,7 +37,11 @@ import Layout from "@/components/layout";
 import FeedbackButton from "@/components/feedback-button";
 import PlayerProfile from "@/pages/player-profile";
 import HighlightPublic, { LowlightPublic, FilmPublic } from "@/pages/highlight-public";
-import { trackSignupStarted, trackSignupCompleted } from "@/lib/marketingFunnel";
+import {
+  rememberTrialCheckoutSelection,
+  trackSignupStarted,
+  trackSignupCompleted,
+} from "@/lib/marketingFunnel";
 import { captureAdsAttributionFromUrl, getPendingAdsAttribution, submitPendingAdsAttribution } from "@/lib/adsAttribution";
 
 const queryClient = new QueryClient();
@@ -330,6 +334,7 @@ function PendingCheckoutResumer() {
     checkout
       .mutateAsync({ data: { interval: intent.interval, tier: intent.tier } })
       .then((res) => {
+        rememberTrialCheckoutSelection(intent.tier, intent.interval);
         window.location.href = res.url;
       })
       .catch(() => {

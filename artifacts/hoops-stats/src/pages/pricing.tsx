@@ -11,6 +11,7 @@ import MarketingHeader from "@/components/marketing-header";
 import { useToast } from "@/hooks/use-toast";
 import { trackEvent } from "@/lib/analytics";
 import { clearPendingCheckoutIntent, PENDING_CHECKOUT_KEY } from "@/lib/checkout-intent";
+import { rememberTrialCheckoutSelection } from "@/lib/marketingFunnel";
 
 export { PENDING_CHECKOUT_KEY };
 export const FAILED_CHECKOUT_KEY = "stec-failed-checkout";
@@ -83,6 +84,7 @@ export default function Pricing() {
 
     try {
       const res = await checkout.mutateAsync({ data: { interval, tier } });
+      rememberTrialCheckoutSelection(tier, interval);
       trackEvent("subscription_checkout_started", {
         tier,
         interval,

@@ -7,9 +7,16 @@ import { Badge } from "@/components/ui/badge";
 import { Loader2, Check, Crown, Sparkles, Zap, X, Youtube, Link2Off, PartyPopper, ChevronRight } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { useSearch, useLocation } from "wouter";
+import { useUser } from "@clerk/react";
 import { FAILED_CHECKOUT_KEY, decodeCheckoutIntent } from "@/pages/pricing";
 import type { CheckoutIntent } from "@/pages/pricing";
 import { trackEvent } from "@/lib/analytics";
+import {
+  clearTrialCheckoutSelection,
+  getPendingTrialCheckoutSelection,
+  rememberTrialCheckoutSelection,
+  trackProTrialStarted,
+} from "@/lib/marketingFunnel";
 
 import { FREE_FEATURES, PRO_FEATURES, PREMIUM_FEATURES, getPaywallCopy } from "@workspace/plan-copy";
 
@@ -54,6 +61,7 @@ const ACTIVATION_TIMEOUT_MS = 30_000;
 
 export default function Billing() {
   const { toast } = useToast();
+  const { user } = useUser();
   const search = useSearch();
   const [, navigate] = useLocation();
 
@@ -127,9 +135,22 @@ export default function Billing() {
   const [purchaseEventFired, setPurchaseEventFired] = useState(false);
 
   useEffect(() => {
-    if (!isCheckoutSuccess || purchaseEventFired || isLoading) return;
+    if (!isCheckoutSuccess || isLoading) return;
     const plan = status?.plan;
     if (!plan || plan === "free") return;
+
+    if (user?.id) {
+      const checkoutSelection = getPendingTrialCheckoutSelection();
+      trackProTrialStarted({
+        userId: user.id,
+        plan,
+        billingStatus: status?.status,
+        interval: checkoutSelection?.tier === "pro" ? checkoutSelection.interval : undefined,
+      });
+      clearTrialCheckoutSelection();
+    }
+
+    if (purchaseEventFired) return;
     setPurchaseEventFired(true);
     trackEvent("subscription_checkout_completed", {
       tier: plan,
@@ -140,7 +161,7 @@ export default function Billing() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ plan, interval: null }),
     }).catch(() => {});
-  }, [isCheckoutSuccess, purchaseEventFired, isLoading, status?.plan]);
+  }, [isCheckoutSuccess, purchaseEventFired, isLoading, status?.plan, status?.status, user?.id]);
 
   const [resumeIntent, setResumeIntent] = useState<CheckoutIntent | null>(() => {
     try {
@@ -157,6 +178,7 @@ export default function Billing() {
 
   useEffect(() => {
     if (checkoutResult === "cancel") {
+      clearTrialCheckoutSelection();
       toast({ title: "Checkout canceled", description: "No changes were made to your plan." });
     }
   }, [checkoutResult, toast]);
@@ -164,6 +186,7 @@ export default function Billing() {
   const handleUpgrade = async (interval: "month" | "year" | "season_pass", tier: "pro" | "premium" | "soccer" = "pro") => {
     try {
       const res = await checkout.mutateAsync({ data: { interval, tier } });
+      rememberTrialCheckoutSelection(tier, interval);
       try { localStorage.removeItem(FAILED_CHECKOUT_KEY); } catch {}
       trackEvent("subscription_checkout_started", {
         tier,
