@@ -38,6 +38,9 @@
 .sf-intro-actions { margin-top: 29px; display: flex; flex-wrap: wrap; align-items: center; gap: 16px; }
 .sf-primary-cta { display: inline-flex; align-items: center; gap: 19px; min-height: 48px; padding: 0 18px; border-radius: 4px; color: #1b1510; background: var(--sf-orange); font-size: 13px; font-weight: 800; transition: background .18s, transform .18s; }
 .sf-no-card { font-size: 11px; color: #928d83; }
+.sf-store-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 15px; }
+.sf-google-play-badge { display: inline-flex; align-items: center; max-width: 100%; }
+.sf-google-play-badge img { display: block; width: 154px; max-width: 100%; height: auto; }
 .sf-free-note { margin-top: 31px; display: flex; align-items: flex-start; gap: 11px; color: #b2ada2; font-size: 12px; line-height: 1.6; }
 .sf-free-note strong { color: #eee9df; font-size: 13px; font-weight: 700; }
 .sf-check { color: var(--sf-orange); font-size: 17px; font-weight: 800; line-height: 1.1; }
@@ -130,6 +133,7 @@
 .sf-proof-end a:hover { color: #ff9a73; }
 .sf-footer { min-height: 67px; border-top: 1px solid rgba(242,238,227,.08); padding: 16px max(42px, calc((100vw - 1236px)/2)); display: flex; align-items: center; justify-content: space-between; gap: 20px; background: #11110f; color: #827d73; font-size: 10px; }
 .sf-footer-brand { display: flex; align-items: center; gap: 9px; }
+.sf-google-play-trademark { color: #777267; font-size: 9px; }
 .sf-footer-brand i { width: 3px; height: 3px; border-radius: 50%; background: var(--sf-orange); }
 .sf-footer nav { display: flex; align-items: center; gap: 20px; }
 .sf-footer nav a { color: #9c968b; transition: color .18s; }
@@ -156,6 +160,8 @@
   .sf-intro h1 { font-size: clamp(65px, 16vw, 88px); margin: 26px 0 17px; }
   .sf-intro-copy { max-width: 330px; font-size: 14px; }
   .sf-intro-actions { margin-top: 20px; }
+  .sf-store-badges { margin-top: 12px; }
+  .sf-google-play-badge img { width: 146px; }
   .sf-free-note { margin-top: 23px; }
   .sf-pro-note { margin-top: 17px; padding-top: 13px; }
   .sf-demo { max-width: 560px; justify-self: center; }

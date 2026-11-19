@@ -6,6 +6,7 @@ import { DemoShotCounter as StatCounter } from '@/components/marketing/demo-shot
 import { clearPendingCheckoutIntent } from '@/lib/checkout-intent';
 import { trackEvent } from '@/lib/analytics';
 import { trackSignupCtaClick } from '@/lib/marketingFunnel';
+import { GooglePlayBadge, GooglePlayTrademark } from '@/components/google-play-badge';
 
 type ShotType = 'two' | 'three' | 'free';
 type ShotCounts = Record<ShotType, { made: number; attempt: number }>;
@@ -97,6 +98,7 @@ export default function Home() {
                 <Link href="/sign-up" onClick={() => { trackSignupCtaClick("home_hero"); clearPendingCheckoutIntent(); }} className="sf-primary-cta">Create a free account <ArrowRight size={16} /></Link>
                 <span className="sf-no-card">No credit card</span>
               </div>
+              <GooglePlayBadge />
               <div className="sf-free-note">
                 <span className="sf-check">✓</span>
                 <span><strong>Free to follow one player</strong><br />One team · current-season stats</span>
@@ -189,6 +191,7 @@ export default function Home() {
 
       <footer className="sf-footer">
         <span className="sf-footer-brand">StecStats <i /> Basketball, kept close. <i /> © Stecco LLC</span>
+        <GooglePlayTrademark />
         <nav aria-label="Legal">
           <Link href="/privacy">Privacy Policy</Link>
           <Link href="/terms">Terms of Service</Link>
