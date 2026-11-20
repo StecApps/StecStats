@@ -143,22 +143,38 @@ describe("marketing tracking", () => {
     expect(track).not.toHaveBeenCalled();
   });
   it("records a Pro trial once when billing activates in trialing status", async () => {
+    vi.stubEnv("VITE_GOOGLE_ADS_TRIAL_CONVERSION", "");
     const { trackProTrialStarted } = await import("./marketingFunnel");
     expect(trackProTrialStarted({
       userId: "private-account-id",
       plan: "pro",
       billingStatus: "trialing",
       interval: "month",
-      googleAdsTarget: "AW-123/trial-start",
     })).toBe(true);
     await vi.advanceTimersByTimeAsync(0);
 
     expect(track).toHaveBeenCalledWith("trial_started", { tier: "pro", interval: "month" });
     expect(gtag).toHaveBeenCalledWith("event", "conversion", {
-      send_to: "AW-123/trial-start",
+      send_to: "AW-11081270024/nySpCMPyjrwdEIiG-6Mp",
       transaction_id: expect.any(String),
     });
     expect(JSON.stringify(track.mock.calls)).not.toContain("private-account-id");
+  });
+  it("uses the website environment target when it overrides the default", async () => {
+    vi.stubEnv("VITE_GOOGLE_ADS_TRIAL_CONVERSION", "AW-123/trial-start");
+    const { trackProTrialStarted } = await import("./marketingFunnel");
+    trackProTrialStarted({
+      userId: "override-account",
+      plan: "pro",
+      billingStatus: "trialing",
+      interval: "year",
+    });
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(gtag).toHaveBeenCalledWith("event", "conversion", {
+      send_to: "AW-123/trial-start",
+      transaction_id: expect.any(String),
+    });
   });
   it("does not count Season Pass or paid plans without a trial", async () => {
     const { trackProTrialStarted } = await import("./marketingFunnel");

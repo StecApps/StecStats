@@ -9,6 +9,7 @@ const TEMPLATE_KEY = "stec:template-entry-at";
 const PENDING_TRIAL_CHECKOUT_KEY = "stec:pending-trial-checkout";
 const DAY = 24 * 60 * 60 * 1000;
 const SIGNUP_DESTINATION = "AW-11081270024/mCeNCLGi_IkdEIiG-6Mp";
+const TRIAL_DESTINATION = "AW-11081270024/nySpCMPyjrwdEIiG-6Mp";
 let memoryStart = 0;
 let memoryTemplate = 0;
 const accepted = new Set<string>();
@@ -68,8 +69,10 @@ export function trackProTrialStarted(options: {
     tier: "pro",
     ...(interval === "month" || interval === "year" ? { interval } : {}),
   };
-  const googleAdsTarget =
-    (options.googleAdsTarget ?? import.meta.env.VITE_GOOGLE_ADS_TRIAL_CONVERSION ?? "").trim();
+  const configuredTrialTarget = import.meta.env.VITE_GOOGLE_ADS_TRIAL_CONVERSION?.trim();
+  const googleAdsTarget = (
+    options.googleAdsTarget ?? (configuredTrialTarget || TRIAL_DESTINATION)
+  ).trim();
 
   // Keep analytics and the Ads tag off the billing-success render path.
   try {
