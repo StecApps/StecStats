@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { getPurchaseDisclosure, findRevenueCatPackages } from '../lib/revenuecatConfig';
+import { shouldRestoreSeasonPassFromServer } from '../lib/revenuecatPurchaseIdentity';
 
 describe('six-month Season Pass disclosures', () => {
   it('uses the localized store price, six months, no trial and no renewal', () => {
@@ -20,9 +21,17 @@ describe('six-month Season Pass disclosures', () => {
   });
   it('reconciles store receipts on restore and refreshes server billing without creating another payment', () => {
     const source = fs.readFileSync(path.join(__dirname, '../lib/revenuecat.tsx'), 'utf8');
-    expect(source).toContain('info.nonSubscriptionTransactions.some');
+    expect(source).toContain('shouldRestoreSeasonPassFromServer(Platform.OS, info.nonSubscriptionTransactions)');
     expect(source).toContain('await restoreSeasonPass()');
     expect(source).toContain('serverPlan');
     expect(source).toContain('entitlement.expirationDate');
+    expect(shouldRestoreSeasonPassFromServer('ios', [
+      { productIdentifier: 'StecStatsSeasonPass' },
+    ])).toBe(true);
+    expect(shouldRestoreSeasonPassFromServer('ios', [
+      { productIdentifier: 'some-other-product' },
+    ])).toBe(false);
+    expect(shouldRestoreSeasonPassFromServer('ios', [])).toBe(false);
+    expect(shouldRestoreSeasonPassFromServer('android', [])).toBe(true);
   });
 });
