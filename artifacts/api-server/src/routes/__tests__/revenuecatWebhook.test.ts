@@ -59,11 +59,17 @@ vi.mock("@workspace/db", () => ({
     // Identity lookups return registered candidates; the resolver filters
     // those against the event IDs. Expiration reads return the selected field.
     select: vi.fn((selection?: unknown) => ({
-      from: vi.fn().mockReturnValue({
-        where: vi.fn().mockImplementation(async () =>
-          selection ? [{ revenueCatEntitlement: testUserState.revenueCatEntitlement }] : registeredUsers,
-        ),
-        limit: vi.fn().mockImplementation(async () => registeredUsers),
+      from: vi.fn().mockImplementation(() => {
+        const rows = selection
+          ? [{ revenueCatEntitlement: testUserState.revenueCatEntitlement }]
+          : registeredUsers;
+        const query = {
+          where: vi.fn(() => query),
+          limit: vi.fn(() => query),
+          then: (resolve: (value: unknown[]) => unknown, reject?: (error: unknown) => unknown) =>
+            Promise.resolve(rows).then(resolve, reject),
+        };
+        return query;
       }),
     })),
     // getEntitlements may call db.execute for Stripe tables when stripeCustomerId
@@ -207,6 +213,7 @@ describe("RevenueCat webhook → billing status", () => {
     expect(testUserState.revenueCatEntitlement).toBe("pro");
   });
   it("does not grant when identities match two registered users", async () => {
+    vi.mocked(db.update).mockClear();
     registeredUsers.push({ ...testUserState, id: 2, clerkUserId: "another_registered_clerk_id" });
     const res = await postWebhook(makeEventBody({
       type: "INITIAL_PURCHASE",
