@@ -26,6 +26,28 @@ describe("Season Pass provider webhook boundaries", () => {
     });
     expect(mocks.sync).toHaveBeenCalledWith(42);
   });
+  it("resolves an anonymous Season Pass purchase through its Clerk alias", async () => {
+    const event = {
+      ...purchase,
+      app_user_id: "$RCAnonymousID:before-login",
+      original_app_user_id: "$RCAnonymousID:before-login",
+      aliases: ["user_parent"],
+    };
+    expect(await handleSeasonPassRevenueCatEvent(event)).toBe(true);
+    expect(mocks.record).toHaveBeenCalledWith(42, "app_store", {
+      receiptId: "app_store:production:tx1",
+      purchasedAt: new Date(purchase.purchased_at_ms),
+      revoked: false,
+    });
+  });
+  it("retries a Season Pass event when no identity maps to a registered user", async () => {
+    await expect(handleSeasonPassRevenueCatEvent({
+      ...purchase,
+      app_user_id: "$RCAnonymousID:unregistered",
+      aliases: [],
+    })).rejects.toThrow("account is not registered yet");
+    expect(mocks.record).not.toHaveBeenCalled();
+  });
   it.each(["CANCELLATION", "REFUND", "REVOKE"])("revokes only the season receipt on %s", async type => {
     await handleSeasonPassRevenueCatEvent({ ...purchase, type });
     expect(mocks.record.mock.calls[0][2].revoked).toBe(true);
@@ -43,8 +65,17 @@ describe("Season Pass provider webhook boundaries", () => {
     expect(mocks.record).not.toHaveBeenCalled();
   });
   it("recognizes the Google prepaid base plan", async () => {
-    await handleSeasonPassRevenueCatEvent({ ...purchase, type: "INITIAL_PURCHASE", store: "PLAY_STORE", product_id: "stecstats_season_pass:season" });
+    await handleSeasonPassRevenueCatEvent({
+      ...purchase,
+      type: "INITIAL_PURCHASE",
+      store: "PLAY_STORE",
+      product_id: "stecstats_season_pass:season",
+      transaction_id: "GPA.2026-PLAY-TX1",
+    });
     expect(mocks.record.mock.calls[0][1]).toBe("play_store");
+    expect(mocks.record.mock.calls[0][2].receiptId).toBe(
+      "play_store:production:GPA.2026-PLAY-TX1",
+    );
   });
   it("fails closed on a missing transaction or purchase date", async () => {
     await expect(handleSeasonPassRevenueCatEvent({ ...purchase, transaction_id: "" })).rejects.toThrow("transaction");

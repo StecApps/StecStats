@@ -21,7 +21,7 @@ import type { AddressInfo } from "net";
 // mock so webhook writes are visible to the billing route.
 // vi.hoisted() runs before vi.mock() factories, making the ref available.
 // ---------------------------------------------------------------------------
-const { testUserState } = vi.hoisted(() => {
+const { testUserState, registeredUsers } = vi.hoisted(() => {
   const testUserState = {
     id: 1,
     clerkUserId: "test_clerk_user_rc_001",
@@ -37,7 +37,7 @@ const { testUserState } = vi.hoisted(() => {
     pendingUploadExpiresAt: null as Date | null,
     createdAt: new Date(),
   };
-  return { testUserState };
+  return { testUserState, registeredUsers: [testUserState] };
 });
 
 // ---------------------------------------------------------------------------
@@ -56,16 +56,16 @@ vi.mock("@workspace/db", () => ({
         }),
       })),
     }),
-    // The expiry handler reads the current revenueCatEntitlement before
-    // surgically removing the expired part:
-    //   db.select({ revenueCatEntitlement }).from(usersTable).where(...)
-    select: vi.fn().mockReturnValue({
+    // Identity lookups return registered candidates; the resolver filters
+    // those against the event IDs. Expiration reads return the selected field.
+    select: vi.fn((selection?: unknown) => ({
       from: vi.fn().mockReturnValue({
-        where: vi.fn().mockImplementation(async () => [
-          { revenueCatEntitlement: testUserState.revenueCatEntitlement },
-        ]),
+        where: vi.fn().mockImplementation(async () =>
+          selection ? [{ revenueCatEntitlement: testUserState.revenueCatEntitlement }] : registeredUsers,
+        ),
+        limit: vi.fn().mockImplementation(async () => registeredUsers),
       }),
-    }),
+    })),
     // getEntitlements may call db.execute for Stripe tables when stripeCustomerId
     // is non-null.  Our test user has no Stripe customer, so this should not be
     // reached, but mock it defensively.
@@ -136,6 +136,7 @@ afterAll(async () => {
 // Reset entitlement before each test so tests are independent.
 beforeEach(() => {
   testUserState.revenueCatEntitlement = null;
+  registeredUsers.splice(0, registeredUsers.length, testUserState);
   testUserState.stripeCustomerId = null;
   delete process.env["REVENUECAT_WEBHOOK_SECRET"];
   delete process.env["NODE_ENV"];
@@ -147,16 +148,15 @@ beforeEach(() => {
 // ---------------------------------------------------------------------------
 
 function makeWebhookBody(eventType: string, entitlementIds: string[] = ["pro"]): Buffer {
-  return Buffer.from(
-    JSON.stringify({
-      event: {
-        type: eventType,
-        app_user_id: testUserState.clerkUserId,
-        entitlement_ids: entitlementIds,
-      },
-    }),
-    "utf8",
-  );
+  return makeEventBody({
+    type: eventType,
+    app_user_id: testUserState.clerkUserId,
+    entitlement_ids: entitlementIds,
+  });
+}
+
+function makeEventBody(event: Record<string, unknown>): Buffer {
+  return Buffer.from(JSON.stringify({ event }), "utf8");
 }
 
 async function postWebhook(body: Buffer, secret?: string): Promise<Response> {
@@ -183,6 +183,40 @@ describe("RevenueCat webhook → billing status", () => {
     const billing = await getBillingStatus();
     expect(billing.plan).toBe("pro");
     expect(billing.status).toBe("active");
+  });
+  it("finds the registered Pro account when app_user_id is anonymous and Clerk ID is an alias", async () => {
+    const res = await postWebhook(makeEventBody({
+      type: "INITIAL_PURCHASE",
+      app_user_id: "$RCAnonymousID:temp",
+      original_app_user_id: "$RCAnonymousID:temp",
+      aliases: [testUserState.clerkUserId],
+      entitlement_ids: ["pro"],
+    }));
+    expect(res.status).toBe(200);
+    expect(testUserState.revenueCatEntitlement).toBe("pro");
+  });
+  it("resolves a TRANSFER event through transferred_to and transferred_from IDs", async () => {
+    const res = await postWebhook(makeEventBody({
+      type: "TRANSFER",
+      app_user_id: "$RCAnonymousID:temp",
+      transferred_from: ["$RCAnonymousID:temp"],
+      transferred_to: [testUserState.clerkUserId],
+      entitlement_ids: ["pro"],
+    }));
+    expect(res.status).toBe(200);
+    expect(testUserState.revenueCatEntitlement).toBe("pro");
+  });
+  it("does not grant when identities match two registered users", async () => {
+    registeredUsers.push({ ...testUserState, id: 2, clerkUserId: "another_registered_clerk_id" });
+    const res = await postWebhook(makeEventBody({
+      type: "INITIAL_PURCHASE",
+      app_user_id: "$RCAnonymousID:temp",
+      aliases: [testUserState.clerkUserId, "another_registered_clerk_id"],
+      entitlement_ids: ["pro"],
+    }));
+    expect(res.status).toBe(200);
+    expect(testUserState.revenueCatEntitlement).toBeNull();
+    expect(db.update).not.toHaveBeenCalled();
   });
   // -------------------------------------------------------------------------
   // 1. Baseline: no purchase → plan is "free"

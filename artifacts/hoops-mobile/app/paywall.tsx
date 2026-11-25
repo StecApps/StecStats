@@ -22,6 +22,7 @@ import { Image } from 'expo-image';
 import { useQueryClient } from '@tanstack/react-query';
 import { getGetBillingStatusQueryKey } from '@workspace/api-client-react';
 import { findRevenueCatPackages, selectRevenueCatPackage, getPurchaseDisclosure, type PurchaseChoice } from '@/lib/revenuecatConfig';
+import { RevenueCatIdentityError } from '@/lib/revenuecatPurchaseIdentity';
 
 import { FREE_FEATURES, PRO_FEATURES, getPaywallCopy } from '@workspace/plan-copy';
 
@@ -122,6 +123,10 @@ export default function PaywallScreen() {
       }
     } catch (err: any) {
       if (err?.userCancelled) return;
+      if (err instanceof RevenueCatIdentityError) {
+        Alert.alert('Account connection failed', err.message);
+        return;
+      }
       Alert.alert(
         'Purchase failed',
         "The purchase didn't go through. Please try again.",

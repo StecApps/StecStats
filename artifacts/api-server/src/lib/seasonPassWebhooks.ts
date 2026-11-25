@@ -1,15 +1,10 @@
 import Stripe from "stripe";
 import { and, eq } from "drizzle-orm";
 import { db, usersTable } from "@workspace/db";
+import { logger } from "./logger";
+import { resolveRevenueCatEventUser } from "./revenueCatIdentity";
 import { recordSeasonPass, synchronizeSeasonPass, hasAppleSeasonPass } from "./seasonPasses";
 import { isSeasonPassProduct, SEASON_PASS_CENTS } from "./seasonPassPolicy";
-
-async function userByClerk(clerkId: string) {
-  const [user] = await db.select().from(usersTable).where(and(
-    eq(usersTable.clerkUserId, clerkId),
-  )).limit(1);
-  return user;
-}
 
 /** Must run before generic RC entitlement handling: Apple has no entitlement mapping. */
 export async function handleSeasonPassRevenueCatEvent(event: Record<string, unknown>): Promise<boolean> {
@@ -18,7 +13,15 @@ export async function handleSeasonPassRevenueCatEvent(event: Record<string, unkn
     // its own grant/expiry webhook into an indefinite users.pro value.
     const ids = [event.entitlement_id, ...(Array.isArray(event.entitlement_ids) ? event.entitlement_ids : [])];
     if (ids.some(id => id === "premium" || id === "soccer")) return false;
-    const user = await userByClerk(String(event.app_user_id));
+    const resolution = await resolveRevenueCatEventUser(event);
+    if (resolution.reason === "ambiguous") {
+      logger.warn(
+        { identities: resolution.identities, eventType: event.type },
+        "RevenueCat promotional event matches multiple registered users; skipping",
+      );
+      return true;
+    }
+    const user = resolution.user;
     return !!user && await hasAppleSeasonPass(user.id);
   }
   if (!isSeasonPassProduct(event.product_id)) return false;
@@ -31,7 +34,15 @@ export async function handleSeasonPassRevenueCatEvent(event: Record<string, unkn
   if (typeof event.purchased_at_ms !== "number" || !Number.isFinite(event.purchased_at_ms)) {
     throw new Error("Missing Season Pass purchase time");
   }
-  const user = await userByClerk(String(event.app_user_id));
+  const resolution = await resolveRevenueCatEventUser(event);
+  if (resolution.reason === "ambiguous") {
+    logger.warn(
+      { identities: resolution.identities, eventType: event.type },
+      "RevenueCat Season Pass event matches multiple registered users; skipping",
+    );
+    return true;
+  }
+  const user = resolution.user;
   if (!user) throw new Error("Season Pass account is not registered yet; retry webhook");
   if (user.deletionStatus !== "active") return true; // Never revive deleted identities.
   const provider = event.store === "APP_STORE" ? "app_store" : "play_store";

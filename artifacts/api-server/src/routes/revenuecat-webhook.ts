@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import { db, usersTable } from "@workspace/db";
 import { logger } from "../lib/logger";
 import { handleSeasonPassRevenueCatEvent } from "../lib/seasonPassWebhooks";
+import { resolveRevenueCatEventUser } from "../lib/revenueCatIdentity";
 
 /**
  * POST /api/revenuecat/webhook
@@ -67,10 +68,10 @@ export async function handleRevenueCatWebhook(req: Request, res: Response): Prom
   }
 
   const eventType = event["type"] as string | undefined;
-  const appUserId = event["app_user_id"] as string | undefined; // Clerk user ID
+  const appUserId = event["app_user_id"] as string | undefined;
 
-  if (!eventType || !appUserId) {
-    res.status(400).json({ error: "Missing event.type or event.app_user_id" });
+  if (!eventType) {
+    res.status(400).json({ error: "Missing event.type" });
     return;
   }
 
@@ -130,12 +131,29 @@ export async function handleRevenueCatWebhook(req: Request, res: Response): Prom
         .filter(Boolean)
         .join("+");
 
+      const resolution = await resolveRevenueCatEventUser(event);
+      if (!resolution.user) {
+        if (resolution.reason === "ambiguous") {
+          logger.warn(
+            { identities: resolution.identities, eventType },
+            "RevenueCat grant matches multiple registered users; skipping entitlement grant",
+          );
+        } else {
+          logger.warn(
+            { identities: resolution.identities, appUserId, eventType },
+            "RevenueCat grant has no matching registered user; skipping entitlement grant",
+          );
+        }
+        res.status(200).json({ received: true });
+        return;
+      }
+      const user = resolution.user;
       await db
         .update(usersTable)
         .set({ revenueCatEntitlement: entitlement })
-        .where(eq(usersTable.clerkUserId, appUserId));
+        .where(eq(usersTable.clerkUserId, user.clerkUserId));
 
-      logger.info({ appUserId, entitlement, eventType }, "RevenueCat: entitlement granted");
+      logger.info({ appUserId: user.clerkUserId, entitlement, eventType }, "RevenueCat: entitlement granted");
 
     } else if (eventType === "EXPIRATION" || eventType === "BILLING_ISSUE") {
       // EXPIRATION fires when access truly ends; BILLING_ISSUE means payment failed.
@@ -154,14 +172,32 @@ export async function handleRevenueCatWebhook(req: Request, res: Response): Prom
         ),
       );
 
+      const resolution = await resolveRevenueCatEventUser(event);
+      if (!resolution.user) {
+        if (resolution.reason === "ambiguous") {
+          logger.warn(
+            { identities: resolution.identities, eventType },
+            "RevenueCat expiration matches multiple registered users; skipping entitlement update",
+          );
+        } else {
+          logger.warn(
+            { identities: resolution.identities, appUserId, eventType },
+            "RevenueCat expiration has no matching registered user; skipping entitlement update",
+          );
+        }
+        res.status(200).json({ received: true });
+        return;
+      }
+      const user = resolution.user;
+
       if (expiringIds.size === 0) {
         // No specific entitlement ID in the event — clear everything for safety.
         await db
           .update(usersTable)
           .set({ revenueCatEntitlement: null })
-          .where(eq(usersTable.clerkUserId, appUserId));
+          .where(eq(usersTable.clerkUserId, user.clerkUserId));
         logger.info(
-          { appUserId, eventType },
+          { appUserId: user.clerkUserId, eventType },
           "RevenueCat: all entitlements revoked (no entitlement_ids in event)",
         );
       } else {
@@ -170,7 +206,7 @@ export async function handleRevenueCatWebhook(req: Request, res: Response): Prom
         const rows = await db
           .select({ revenueCatEntitlement: usersTable.revenueCatEntitlement })
           .from(usersTable)
-          .where(eq(usersTable.clerkUserId, appUserId));
+          .where(eq(usersTable.clerkUserId, user.clerkUserId));
 
         const current = rows[0]?.revenueCatEntitlement ?? null;
         const remaining = (current ?? "")
@@ -182,10 +218,10 @@ export async function handleRevenueCatWebhook(req: Request, res: Response): Prom
         await db
           .update(usersTable)
           .set({ revenueCatEntitlement: updated })
-          .where(eq(usersTable.clerkUserId, appUserId));
+          .where(eq(usersTable.clerkUserId, user.clerkUserId));
 
         logger.info(
-          { appUserId, eventType, expiringIds: [...expiringIds], previous: current, updated },
+          { appUserId: user.clerkUserId, eventType, expiringIds: [...expiringIds], previous: current, updated },
           "RevenueCat: entitlement(s) revoked",
         );
       }

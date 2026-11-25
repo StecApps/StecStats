@@ -47,7 +47,7 @@ import { recordSeasonPass } from "../seasonPasses";
 
 describe("durable receipt identity and projection", () => {
   beforeEach(() => { state.receipts.clear(); state.end = null; state.revision = 0; state.tail = Promise.resolve(); });
-  const buy = (id: string, revoked = false) => recordSeasonPass(42, "app_store", {
+  const buy = (id: string, revoked = false, provider: "app_store" | "play_store" = "app_store") => recordSeasonPass(42, provider, {
     receiptId: id, purchasedAt: new Date("2026-01-15T00:00:00Z"), revoked,
   });
   it("deduplicates simultaneous retries of the same transaction", async () => {
@@ -60,6 +60,14 @@ describe("durable receipt identity and projection", () => {
     await buy("a"); await buy("b"); await buy("b");
     expect(state.end?.toISOString()).toBe("2027-01-15T00:00:00.000Z");
     expect(state.revision).toBe(2);
+  });
+  it("counts a Play purchase once when restore and its webhook share the receipt ID", async () => {
+    const receiptId = "play_store:production:GPA.2026-PLAY-TX1";
+    await buy(receiptId, false, "play_store");
+    await buy(receiptId, false, "play_store");
+    expect(state.receipts.size).toBe(1);
+    expect(state.end?.toISOString()).toBe("2026-07-15T00:00:00.000Z");
+    expect(state.revision).toBe(1);
   });
   it("a refund tombstone cannot be undone by an older grant or restore", async () => {
     await buy("a", true); await buy("a"); await buy("a");

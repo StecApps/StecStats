@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import Constants from 'expo-constants';
 import { useAuth } from '@clerk/expo';
 import { useGetBillingStatus, restoreSeasonPass, getGetBillingStatusQueryKey } from '@workspace/api-client-react';
+import { purchaseForSignedInUser, shouldRestoreSeasonPassFromServer } from './revenuecatPurchaseIdentity';
 import {
   getRevenueCatOfferingIssue,
   IOS_PRODUCT_IDS,
@@ -110,7 +111,7 @@ export async function logoutRevenueCat(): Promise<void> {
 function useSubscriptionContext() {
   const configured = !!getRevenueCatApiKey();
   const queryClient = useQueryClient();
-  const { isSignedIn } = useAuth();
+  const { isSignedIn, userId } = useAuth();
   const serverBilling = useGetBillingStatus({ query: {
     queryKey: getGetBillingStatusQueryKey(),
     enabled: !!isSignedIn, refetchInterval: 30_000, staleTime: 15_000,
@@ -146,7 +147,16 @@ function useSubscriptionContext() {
 
   const purchaseMutation = useMutation({
     mutationFn: async (packageToPurchase: any) => {
-      const { customerInfo } = await Purchases.purchasePackage(packageToPurchase);
+      const customerInfo = await purchaseForSignedInUser(
+        userId,
+        configured,
+        () => Purchases.getAppUserID(),
+        async clerkUserId => { await Purchases.logIn(clerkUserId); },
+        async () => {
+          const result = await Purchases.purchasePackage(packageToPurchase);
+          return result.customerInfo;
+        },
+      );
       if (packageToPurchase.identifier === REVENUECAT_PACKAGE_IDS.seasonPass) {
         // A successful store payment must never be presented as a failed
         // payment merely because fulfillment is temporarily delayed.
@@ -170,9 +180,7 @@ function useSubscriptionContext() {
     mutationFn: async () => {
       const info = await Purchases.restorePurchases();
       // Reconcile actual store history; never start a new six-month term on restore.
-      if (Platform.OS === 'ios' && info.nonSubscriptionTransactions.some(
-        transaction => transaction.productIdentifier === 'StecStatsSeasonPass',
-      )) {
+      if (shouldRestoreSeasonPassFromServer(Platform.OS, info.nonSubscriptionTransactions)) {
         await restoreSeasonPass();
         await Purchases.invalidateCustomerInfoCache();
         return Purchases.getCustomerInfo();

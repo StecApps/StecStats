@@ -12,7 +12,7 @@ import { getUncachableStripeClient, getStripeSync } from "../lib/stripeClient";
 import { getEntitlementsForUser } from "../lib/entitlements";
 import { stecStatsPortalConfiguration, trialCheckoutOptions } from "../lib/stripeTrial";
 import { findBillingPrice, publicBillingPrice } from "../lib/billingPrices";
-import { getAppleSeasonPassReceipts } from "../lib/revenueCatSeasonPass";
+import { getSeasonPassReceipts } from "../lib/revenueCatSeasonPass";
 import { recordSeasonPass, synchronizeSeasonPass } from "../lib/seasonPasses";
 
 const router: IRouter = Router();
@@ -52,8 +52,10 @@ router.get("/billing/prices", async (_req, res) => {
 router.post("/billing/season-pass/restore", requireAuth, async (req, res) => {
   // Store receipts are fetched server-to-server. The client cannot supply a
   // purchase timestamp, transaction ID or claimed duration.
-  const receipts = await getAppleSeasonPassReceipts(req.appUser!.clerkUserId);
-  for (const receipt of receipts) await recordSeasonPass(req.appUser!.id, "app_store", receipt);
+  const receipts = await getSeasonPassReceipts(req.appUser!.clerkUserId);
+  for (const receipt of receipts) {
+    await recordSeasonPass(req.appUser!.id, receipt.provider, receipt);
+  }
   await synchronizeSeasonPass(req.appUser!.id);
   const entitlements = await getEntitlementsForUser(req.appUser!);
   res.json(GetBillingStatusResponse.parse({ ...entitlements, seasonPassEnd: entitlements.seasonPassEnd ?? null }));
