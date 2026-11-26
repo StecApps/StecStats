@@ -290,6 +290,29 @@ describe("boot-time Stripe probe (NODE_ENV=production)", () => {
       liveStreamRegistry: { startCleanupTimer: vi.fn() },
       checkTurnAvailability: vi.fn().mockResolvedValue(undefined),
     }));
+    vi.doMock("../../lib/dailyRecordingImport", () => ({
+      startDailyRecordingImportWorker: vi.fn(),
+    }));
+    vi.doMock("../../lib/livePublicEvents", () => ({
+      startLivePublicEventWorker: vi.fn(),
+    }));
+    vi.doMock("../../lib/liveFinalizer", () => ({
+      startLiveFinalizerWorker: vi.fn(),
+    }));
+    vi.doMock("../../lib/seasonPasses", () => ({
+      startSeasonPassFulfillmentWorker: vi.fn(),
+    }));
+    vi.doMock("../../lib/paidAdsConversions", () => ({
+      startPaidAdsUploadRetries: vi.fn(),
+    }));
+    vi.doMock("../../lib/brandedFilmExports", () => ({
+      applyBrandedFilmSchema: vi.fn().mockResolvedValue(undefined),
+      startBrandedFilmWorker: vi.fn(),
+    }));
+    vi.doMock("../../lib/youtubeUploadJobs", () => ({
+      applyYoutubeUploadSchema: vi.fn().mockResolvedValue(undefined),
+      startYoutubeUploadWorker: vi.fn(),
+    }));
     vi.doMock("../../routes/highlights", () => ({
       resumeHighlightJob: vi.fn(),
     }));
@@ -483,6 +506,29 @@ describe("boot-time Stripe test-key warning (NODE_ENV=development)", () => {
     vi.doMock("../../lib/liveStream", () => ({
       liveStreamRegistry: { startCleanupTimer: vi.fn() },
       checkTurnAvailability: vi.fn().mockResolvedValue(undefined),
+    }));
+    vi.doMock("../../lib/dailyRecordingImport", () => ({
+      startDailyRecordingImportWorker: vi.fn(),
+    }));
+    vi.doMock("../../lib/livePublicEvents", () => ({
+      startLivePublicEventWorker: vi.fn(),
+    }));
+    vi.doMock("../../lib/liveFinalizer", () => ({
+      startLiveFinalizerWorker: vi.fn(),
+    }));
+    vi.doMock("../../lib/seasonPasses", () => ({
+      startSeasonPassFulfillmentWorker: vi.fn(),
+    }));
+    vi.doMock("../../lib/paidAdsConversions", () => ({
+      startPaidAdsUploadRetries: vi.fn(),
+    }));
+    vi.doMock("../../lib/brandedFilmExports", () => ({
+      applyBrandedFilmSchema: vi.fn().mockResolvedValue(undefined),
+      startBrandedFilmWorker: vi.fn(),
+    }));
+    vi.doMock("../../lib/youtubeUploadJobs", () => ({
+      applyYoutubeUploadSchema: vi.fn().mockResolvedValue(undefined),
+      startYoutubeUploadWorker: vi.fn(),
     }));
     vi.doMock("../../routes/highlights", () => ({
       resumeHighlightJob: vi.fn(),
