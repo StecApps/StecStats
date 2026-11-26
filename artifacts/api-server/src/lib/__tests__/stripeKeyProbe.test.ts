@@ -301,6 +301,7 @@ describe("boot-time Stripe probe (NODE_ENV=production)", () => {
       applyVideoOffsetFixes: vi.fn().mockResolvedValue(undefined),
       applyReelLeaseSchemaAdditions: vi.fn().mockResolvedValue(undefined),
       applySchemaAdditions: vi.fn().mockResolvedValue(undefined),
+      applyPaidSubscriptionsSchemaAdditions: vi.fn().mockResolvedValue(undefined),
     }));
   }
 
@@ -494,6 +495,7 @@ describe("boot-time Stripe test-key warning (NODE_ENV=development)", () => {
       applyVideoOffsetFixes: vi.fn().mockResolvedValue(undefined),
       applyReelLeaseSchemaAdditions: vi.fn().mockResolvedValue(undefined),
       applySchemaAdditions: vi.fn().mockResolvedValue(undefined),
+      applyPaidSubscriptionsSchemaAdditions: vi.fn().mockResolvedValue(undefined),
     }));
   }
 
