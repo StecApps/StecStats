@@ -14,13 +14,17 @@ import { stecStatsPortalConfiguration, trialCheckoutOptions } from "../lib/strip
 import { findBillingPrice, publicBillingPrice } from "../lib/billingPrices";
 import { getSeasonPassReceipts } from "../lib/revenueCatSeasonPass";
 import { recordSeasonPass, synchronizeSeasonPass } from "../lib/seasonPasses";
+import { getPublicSiteOrigin } from "../lib/publicSiteUrl";
 
 const router: IRouter = Router();
 
 function getAppBaseUrl(req: { protocol: string; get: (name: string) => string | undefined }): string {
-  const domain = process.env.REPLIT_DOMAINS?.split(",")[0];
-  if (domain) return `https://${domain}`;
-  return `${req.protocol}://${req.get("host")}`;
+  return getPublicSiteOrigin({
+    nodeEnv: process.env.NODE_ENV,
+    replitDomains: process.env.REPLIT_DOMAINS,
+    requestProtocol: req.protocol,
+    requestHost: req.get("host"),
+  });
 }
 
 router.get("/billing/status", requireAuth, async (req, res) => {

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type Stripe from "stripe";
-import { findBillingPrice, publicBillingPrice } from "../billingPrices";
+import { findBillingPrice, publicBillingPrice, PRO_ANNUAL_PRICE_CENTS } from "../billingPrices";
 
 describe("checkout and catalog use the same current Stripe prices", () => {
   const price = (id: string, amount: number, interval?: string) => ({
@@ -14,14 +14,21 @@ describe("checkout and catalog use the same current Stripe prices", () => {
       prices: { list: vi.fn(async () => ({ data: prices })) },
     } as unknown as Stripe;
   }
-  it.each([5999, 7900, 5900])("shows the actual annual amount %i without changing Stripe", async amount => {
-    const s = client([price("annual", amount, "year")]);
-    expect(publicBillingPrice(await findBillingPrice(s, "pro", "year")).amount).toBe(amount);
+  it("selects the $59.99 USD Pro Annual price", async () => {
+    const s = client([price("annual", PRO_ANNUAL_PRICE_CENTS, "year")]);
+    expect(publicBillingPrice(await findBillingPrice(s, "pro", "year")).amount).toBe(5999);
   });
   it("uses the matching default price when older active prices coexist", async () => {
-    expect((await findBillingPrice(client([
+    const found = await findBillingPrice(client([
       price("new", 5999, "year"), price("old", 7900, "year"),
-    ], "new"), "pro", "year"))?.id).toBe("new");
+    ], "old"), "pro", "year");
+    expect(found?.id).toBe("new");
+    expect(found?.unit_amount).toBe(PRO_ANNUAL_PRICE_CENTS);
+  });
+  it("never falls back to the old $79 Pro Annual price", async () => {
+    expect(await findBillingPrice(client([
+      price("old", 7900, "year"),
+    ], "old"), "pro", "year")).toBeNull();
   });
   it("only accepts the $29.99 one-time Season Pass, not a subscription or wrong price", async () => {
     const s = client([price("wrong", 7900), price("recurring", 2999, "month"), price("pass", 2999)]);

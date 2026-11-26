@@ -77,6 +77,21 @@ const post = (path: string, body = {}) => fetch(`${base}${path}`, {
   method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
 });
 
+async function withProductionHost<T>(operation: () => Promise<T>): Promise<T> {
+  const previousNodeEnv = process.env.NODE_ENV;
+  const previousReplitDomains = process.env.REPLIT_DOMAINS;
+  process.env.NODE_ENV = "production";
+  process.env.REPLIT_DOMAINS = "stec-stats.replit.app";
+  try {
+    return await operation();
+  } finally {
+    if (previousNodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = previousNodeEnv;
+    if (previousReplitDomains === undefined) delete process.env.REPLIT_DOMAINS;
+    else process.env.REPLIT_DOMAINS = previousReplitDomains;
+  }
+}
+
 describe("optional card-backed Pro trial", () => {
   it("creates a Season Pass payment without subscription or trial options", async () => {
     stripe.prices.list.mockResolvedValue({ data: [{
@@ -130,6 +145,22 @@ describe("optional card-backed Pro trial", () => {
     expect(dbWhere).toHaveBeenCalledOnce();
   });
 
+  it.each(["month", "year", "season_pass"])(
+    "returns to the canonical production host from %s Checkout",
+    async interval => withProductionHost(async () => {
+      stripe.prices.list.mockResolvedValue({ data: [
+        { id: "price_month", unit_amount: 999, currency: "usd", type: "recurring", recurring: { interval: "month", interval_count: 1 } },
+        { id: "price_year", unit_amount: 7900, currency: "usd", type: "recurring", recurring: { interval: "year", interval_count: 1 } },
+        { id: "price_pass", unit_amount: 2999, currency: "usd", type: "one_time", recurring: null },
+      ] });
+      const result = await post("/billing/checkout", { interval, tier: "pro" });
+      expect(result.status).toBe(200);
+      const params = stripe.checkout.sessions.create.mock.calls[0][0];
+      expect(params.success_url).toBe("https://stecstats.com/billing?checkout=success");
+      expect(params.cancel_url).toBe("https://stecstats.com/billing?checkout=cancel");
+    }),
+  );
+
   it("does not start checkout when only viewing billing status", async () => {
     const result = await fetch(`${base}/billing/status`);
     expect(result.status).toBe(200);
@@ -141,18 +172,22 @@ describe("optional card-backed Pro trial", () => {
 
 describe("self-service trial cancellation", () => {
   it("creates an app-owned portal with cancellation at the end of the trial/period", async () => {
-    const result = await post("/billing/portal");
-    expect(result.status).toBe(200);
-    expect(stripe.billingPortal.configurations.create).toHaveBeenCalledWith(expect.objectContaining({
-      metadata: { app: "stecstats", purpose: "subscription_management" },
-      features: expect.objectContaining({
-        subscription_cancel: { enabled: true, mode: "at_period_end", proration_behavior: "none" },
-      }),
-    }), expect.objectContaining({ idempotencyKey: expect.any(String) }));
-    expect(stripe.billingPortal.sessions.create).toHaveBeenCalledWith(expect.objectContaining({
-      customer: "cus_trial", configuration: "bpc_stec",
-    }));
-    expect(dbWhere).not.toHaveBeenCalled();
+    await withProductionHost(async () => {
+      const result = await post("/billing/portal");
+      expect(result.status).toBe(200);
+      expect(stripe.billingPortal.configurations.create).toHaveBeenCalledWith(expect.objectContaining({
+        metadata: { app: "stecstats", purpose: "subscription_management" },
+        features: expect.objectContaining({
+          subscription_cancel: { enabled: true, mode: "at_period_end", proration_behavior: "none" },
+        }),
+      }), expect.objectContaining({ idempotencyKey: expect.any(String) }));
+      expect(stripe.billingPortal.sessions.create).toHaveBeenCalledWith(expect.objectContaining({
+        customer: "cus_trial",
+        configuration: "bpc_stec",
+        return_url: "https://stecstats.com/billing",
+      }));
+      expect(dbWhere).not.toHaveBeenCalled();
+    });
   });
 
   it("reuses the app-owned portal without editing another product's default", async () => {

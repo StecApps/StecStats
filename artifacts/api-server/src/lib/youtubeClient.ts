@@ -1,5 +1,6 @@
 import { google } from "googleapis";
 import type { Readable } from "stream";
+import { getYouTubeCallbackUrl } from "./publicSiteUrl";
 
 export class YouTubeAuthError extends Error {
   constructor(message: string) {
@@ -23,9 +24,11 @@ export function isYoutubeConfigured(): boolean {
 }
 
 function getCallbackUrl(): string {
-  if (process.env.YOUTUBE_CALLBACK_URL) return process.env.YOUTUBE_CALLBACK_URL;
-  const domain = process.env.REPLIT_DOMAINS?.split(",")[0] ?? "";
-  return `https://${domain}/api/auth/youtube/callback`;
+  return getYouTubeCallbackUrl({
+    nodeEnv: process.env.NODE_ENV,
+    replitDomains: process.env.REPLIT_DOMAINS,
+    configuredCallbackUrl: process.env.YOUTUBE_CALLBACK_URL,
+  });
 }
 
 function makeOAuth2Client() {
