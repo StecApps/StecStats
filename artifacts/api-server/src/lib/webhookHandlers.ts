@@ -2,6 +2,7 @@ import Stripe from "stripe";
 import { getStripeCredentials, getStripeSync } from "./stripeClient";
 import { recordFirstPaidSubscriptionInvoice } from "./paidSubscriptionTracking";
 import { handleSeasonPassStripeEvent } from "./seasonPassWebhooks";
+import { logger } from "./logger";
 
 /**
  * Keep StripeSync's managed mirror current for every verified webhook, and
@@ -28,11 +29,45 @@ export class WebhookHandlers {
       throw new Error("STRIPE_WEBHOOK_SECRET is required to verify Stripe webhooks");
     }
     const stripe = new Stripe(credentials.secretKey);
-    const event = stripe.webhooks.constructEvent(
-      payload,
-      signature,
-      webhookSecret,
-    );
+    let event: Stripe.Event;
+    try {
+      event = stripe.webhooks.constructEvent(payload, signature, webhookSecret);
+    } catch (error) {
+      const errorName = error instanceof Error ? error.name : "UnknownError";
+      logger.error(
+        {
+          endpointId: process.env["STRIPE_WEBHOOK_ENDPOINT_ID"] ?? "not configured",
+          endpointUrl: process.env["STRIPE_WEBHOOK_BASE_URL"]
+            ? `${process.env["STRIPE_WEBHOOK_BASE_URL"].replace(/\/+$/, "")}/api/stripe/webhook`
+            : "https://stecstats.com/api/stripe/webhook",
+          errorName,
+        },
+        "Stripe signature verification failed; confirm STRIPE_WEBHOOK_SECRET matches the configured endpoint signing secret",
+      );
+      throw new Error(
+        "Stripe signature verification failed. Confirm STRIPE_WEBHOOK_SECRET is the signing secret for STRIPE_WEBHOOK_ENDPOINT_ID.",
+      );
+    }
+
+    if (
+      event.object !== "event" ||
+      !event.data ||
+      typeof event.data.object !== "object" ||
+      event.data.object === null
+    ) {
+      logger.error(
+        {
+          endpointId: process.env["STRIPE_WEBHOOK_ENDPOINT_ID"] ?? "not configured",
+          eventId: event.id,
+          eventType: event.type,
+          eventObject: event.object,
+        },
+        "Rejected non-snapshot Stripe payload; configure a classic snapshot webhook endpoint",
+      );
+      throw new Error(
+        "Unsupported Stripe webhook payload. This route requires a classic snapshot event.",
+      );
+    }
 
     // Keep stripe-replit-sync's subscription/customer mirror in lockstep for
     // every signed event. Paid-event tracking is additive and invoice-only.

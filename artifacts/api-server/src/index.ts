@@ -7,7 +7,13 @@ import app from "./app";
 import { logger } from "./lib/logger";
 import { attachLiveSocketServer } from "./lib/liveSocket";
 import { liveStreamRegistry, checkTurnAvailability } from "./lib/liveStream";
-import { getStripeSync, getStripeCredentials, probeStripeKey } from "./lib/stripeClient";
+import {
+  getStripeSync,
+  getStripeCredentials,
+  getUncachableStripeClient,
+  probeStripeKey,
+} from "./lib/stripeClient";
+import { validateClassicStripeWebhook, SEASON_PASS_STRIPE_WEBHOOK_EVENTS } from "./lib/stripeWebhookConfig";
 import { db } from "@workspace/db";
 import { resumeHighlightJob } from "./routes/highlights";
 import { resumeLowlightJob } from "./routes/lowlights";
@@ -116,21 +122,21 @@ if (process.env["NODE_ENV"] === "production" && process.env["CLERK_PROXY_URL"]) 
   );
 }
 
-// Preflight: STRIPE_WEBHOOK_SECRET must be set in production when using the
-// direct STRIPE_SECRET_KEY path (the preferred and documented production setup).
-// Without it, StripeSync falls back to an empty string for signature
-// verification and rejects every Stripe event — subscription purchases,
-// renewals, and cancellations all fail silently, breaking billing for every user.
-// Fail at boot rather than silently serving broken traffic.
-if (
-  process.env["NODE_ENV"] === "production" &&
-  process.env["STRIPE_SECRET_KEY"] &&
-  !process.env["STRIPE_WEBHOOK_SECRET"]
-) {
+// Production uses one dashboard-provisioned classic live endpoint. The
+// endpoint ID selects it; the signing secret must be copied from that exact
+// endpoint. Startup validates it read-only and never creates or changes Stripe
+// endpoints.
+if (process.env["NODE_ENV"] === "production" && !process.env["STRIPE_WEBHOOK_SECRET"]) {
   console.error(
     "[FATAL] STRIPE_WEBHOOK_SECRET is not set in production. " +
-      "All Stripe webhook events (purchases, renewals, cancellations) will be " +
-      "rejected, breaking billing for every user. Set the secret and redeploy.",
+      "Set it to the signing secret for the configured live endpoint and redeploy.",
+  );
+  process.exit(1);
+}
+if (process.env["NODE_ENV"] === "production" && !process.env["STRIPE_WEBHOOK_ENDPOINT_ID"]) {
+  console.error(
+    "[FATAL] STRIPE_WEBHOOK_ENDPOINT_ID is not set in production. " +
+      "Set it to the selected live classic Stripe endpoint ID and redeploy.",
   );
   process.exit(1);
 }
@@ -168,48 +174,38 @@ async function initStripe() {
     process.exit(1);
   }
 
-  // One-time cleanup: delete two specific managed-webhook rows that were created
-  // by findOrCreateManagedWebhook during development (before STRIPE_WEBHOOK_BASE_URL
-  // was guarded). Both pointed at stecstats.replit.app; their underlying Stripe
-  // endpoints are already gone (Stripe returns 404), so the rows are dead orphans.
-  // Targeting exact IDs makes this truly one-time: once deleted the WHERE never
-  // matches again, so there is no ongoing runtime cost or risk on future boots.
-  // IDs of the two known stale rows (both pointed at stecstats.replit.app before
-  // STRIPE_WEBHOOK_BASE_URL was guarded). Hardcoded so the WHERE is exact and
-  // the DELETE becomes a no-op after the first successful boot.
-  const staleWebhookResult = await db.execute(
-    sql`DELETE FROM stripe._managed_webhooks
-        WHERE id = ${"we_1TxVHYGL3YM0YNIJQpsGznTE"}
-           OR id = ${"we_1TxY53PvBw5ornXn9AY9CvUc"}
-        RETURNING id, url`,
-  );
-  if (staleWebhookResult.rows.length > 0) {
-    logger.info(
-      { deleted: staleWebhookResult.rows.map((r) => ({ id: r.id, url: r.url })) },
-      `Removed ${staleWebhookResult.rows.length} stale managed webhook row(s) pointing at dev URLs`,
-    );
-  }
-
   const stripeSync = await getStripeSync();
 
-  // Only register the managed webhook when STRIPE_WEBHOOK_BASE_URL is
-  // explicitly set (production only). In dev, REPLIT_DOMAINS resolves to the
-  // temporary .riker.replit.dev workspace URL; calling findOrCreateManagedWebhook
-  // there creates a live-mode Stripe webhook endpoint at the dev URL, overwrites
-  // the DB secret, and breaks production signature verification for every real
-  // Stripe event. The fix: require an explicit STRIPE_WEBHOOK_BASE_URL (set to
-  // https://stecstats.com in production Secrets) and skip the call when it's absent.
-  const webhookBaseUrl = process.env.STRIPE_WEBHOOK_BASE_URL;
-  if (webhookBaseUrl) {
+  if (process.env["NODE_ENV"] === "production") {
+    const endpointId = process.env["STRIPE_WEBHOOK_ENDPOINT_ID"]!;
+    const expectedUrl = "https://stecstats.com/api/stripe/webhook";
+    const configuredBaseUrl = process.env["STRIPE_WEBHOOK_BASE_URL"]?.replace(/\/+$/, "");
+    if (configuredBaseUrl !== "https://stecstats.com") {
+      throw new Error(
+        "STRIPE_WEBHOOK_BASE_URL must be https://stecstats.com in production; webhook validation is read-only and will not register another URL.",
+      );
+    }
+
+    const stripe = await getUncachableStripeClient();
+    const endpoints = await stripe.webhookEndpoints
+      .list({ limit: 100 })
+      .autoPagingToArray({ limit: 1000 });
+    const validation = validateClassicStripeWebhook({
+      endpointId,
+      expectedUrl,
+      endpoints,
+      requiredEvents: [
+        ...stripeSync.getSupportedEventTypes(),
+        ...SEASON_PASS_STRIPE_WEBHOOK_EVENTS,
+      ],
+    });
     logger.info(
-      { webhookBaseUrl },
-      "Registering managed Stripe webhook endpoint",
+      validation,
+      "Validated the configured classic live Stripe webhook endpoint (read-only)",
     );
-    await stripeSync.findOrCreateManagedWebhook(`${webhookBaseUrl}/api/stripe/webhook`);
   } else {
     logger.info(
-      "STRIPE_WEBHOOK_BASE_URL is not set — skipping managed webhook registration. " +
-        "Set STRIPE_WEBHOOK_BASE_URL=https://stecstats.com in production Secrets to enable it.",
+      "Skipping Stripe endpoint management outside production; local webhook forwarding must be configured separately.",
     );
   }
 

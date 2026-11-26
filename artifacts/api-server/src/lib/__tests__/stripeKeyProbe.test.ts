@@ -183,6 +183,8 @@ describe("boot-time Stripe probe (NODE_ENV=production)", () => {
     DATABASE_URL: "postgres://localhost/test",
     STRIPE_SECRET_KEY: "sk_test_boot_probe",
     STRIPE_WEBHOOK_SECRET: "whsec_boot_probe",
+    STRIPE_WEBHOOK_ENDPOINT_ID: "we_test_boot_probe",
+    STRIPE_WEBHOOK_BASE_URL: "https://stecstats.com",
     REVENUECAT_WEBHOOK_SECRET: "rc_boot_probe",
     REPLIT_DOMAINS: "test.example.com",
   };
@@ -232,11 +234,24 @@ describe("boot-time Stripe probe (NODE_ENV=production)", () => {
       probeStripeKey: vi.fn().mockResolvedValue(probeResult),
       getStripeSync: vi.fn().mockResolvedValue({
         findOrCreateManagedWebhook: vi.fn().mockResolvedValue(undefined),
+        getSupportedEventTypes: vi.fn().mockReturnValue([]),
         syncBackfill: vi.fn().mockResolvedValue(undefined),
         syncCustomers: vi.fn().mockResolvedValue(undefined),
         syncSubscriptions: vi.fn().mockResolvedValue(undefined),
       }),
-      getUncachableStripeClient: vi.fn(),
+      getUncachableStripeClient: vi.fn().mockResolvedValue({
+        webhookEndpoints: {
+          list: vi.fn().mockReturnValue({
+            autoPagingToArray: vi.fn().mockResolvedValue([{
+              id: "we_test_boot_probe",
+              url: "https://stecstats.com/api/stripe/webhook",
+              status: "enabled",
+              livemode: true,
+              enabled_events: ["*"],
+            }]),
+          }),
+        },
+      }),
     }));
 
     // Express app — capture listen calls.
