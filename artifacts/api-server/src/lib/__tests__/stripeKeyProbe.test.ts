@@ -176,6 +176,7 @@ describe("probeStripeKey()", () => {
 describe("boot-time Stripe probe (NODE_ENV=production)", () => {
   let exitSpy: ReturnType<typeof vi.spyOn>;
   let listenMock: ReturnType<typeof vi.fn>;
+  let bootLoggerError: ReturnType<typeof vi.fn>;
 
   const REQUIRED_ENV: Record<string, string> = {
     NODE_ENV: "production",
@@ -191,6 +192,7 @@ describe("boot-time Stripe probe (NODE_ENV=production)", () => {
 
   beforeEach(() => {
     listenMock = vi.fn();
+    bootLoggerError = vi.fn();
 
     // Make process.exit throw on the FIRST call so boot() actually stops
     // before reaching app.listen(). The outer `boot().catch(→ process.exit)`
@@ -224,7 +226,16 @@ describe("boot-time Stripe probe (NODE_ENV=production)", () => {
    * Register all mocks for a boot-time import.
    * probeResult controls what probeStripeKey() returns.
    */
-  function registerBootMocks(probeResult: { ok: boolean; authError: boolean; message?: string }) {
+  function registerBootMocks(
+    probeResult: { ok: boolean; authError: boolean; message?: string },
+    webhookEndpoints = [{
+      id: "we_test_boot_probe",
+      url: "https://stecstats.com/api/stripe/webhook",
+      status: "enabled",
+      livemode: true,
+      enabled_events: ["*"],
+    }],
+  ) {
     // stripeClient — control the probe result per test.
     vi.doMock("../../lib/stripeClient", () => ({
       getStripeCredentials: vi.fn().mockResolvedValue({
@@ -242,13 +253,7 @@ describe("boot-time Stripe probe (NODE_ENV=production)", () => {
       getUncachableStripeClient: vi.fn().mockResolvedValue({
         webhookEndpoints: {
           list: vi.fn().mockReturnValue({
-            autoPagingToArray: vi.fn().mockResolvedValue([{
-              id: "we_test_boot_probe",
-              url: "https://stecstats.com/api/stripe/webhook",
-              status: "enabled",
-              livemode: true,
-              enabled_events: ["*"],
-            }]),
+            autoPagingToArray: vi.fn().mockResolvedValue(webhookEndpoints),
           }),
         },
       }),
@@ -279,7 +284,7 @@ describe("boot-time Stripe probe (NODE_ENV=production)", () => {
 
     // Silence the logger.
     vi.doMock("../../lib/logger", () => ({
-      logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
+      logger: { info: vi.fn(), warn: vi.fn(), error: bootLoggerError, debug: vi.fn() },
     }));
 
     // Lightweight stubs for everything else boot() touches.
@@ -368,6 +373,30 @@ describe("boot-time Stripe probe (NODE_ENV=production)", () => {
 
     // The server should have bound its port.
     expect(listenMock).toHaveBeenCalled();
+  });
+
+  it("keeps serving when production webhook endpoint validation fails", async () => {
+    registerBootMocks(
+      { ok: false, authError: false, message: "Request timed out." },
+      [],
+    );
+
+    try {
+      await import("../../index");
+    } catch {
+      // Unexpected: webhook configuration errors must not abort server boot.
+    }
+
+    await new Promise<void>((resolve) => setTimeout(resolve, 50));
+
+    expect(exitSpy).not.toHaveBeenCalled();
+    expect(listenMock).toHaveBeenCalled();
+    expect(bootLoggerError).toHaveBeenCalledWith(
+      expect.objectContaining({
+        endpointId: "we_test_boot_probe",
+      }),
+      expect.stringContaining("keeping the website and API online"),
+    );
   });
 
   it("calls process.exit(1) and does NOT call app.listen when a sk_test_ key passes probe in production", async () => {

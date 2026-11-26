@@ -122,24 +122,9 @@ if (process.env["NODE_ENV"] === "production" && process.env["CLERK_PROXY_URL"]) 
   );
 }
 
-// Production uses one dashboard-provisioned classic live endpoint. The
-// endpoint ID selects it; the signing secret must be copied from that exact
-// endpoint. Startup validates it read-only and never creates or changes Stripe
-// endpoints.
-if (process.env["NODE_ENV"] === "production" && !process.env["STRIPE_WEBHOOK_SECRET"]) {
-  console.error(
-    "[FATAL] STRIPE_WEBHOOK_SECRET is not set in production. " +
-      "Set it to the signing secret for the configured live endpoint and redeploy.",
-  );
-  process.exit(1);
-}
-if (process.env["NODE_ENV"] === "production" && !process.env["STRIPE_WEBHOOK_ENDPOINT_ID"]) {
-  console.error(
-    "[FATAL] STRIPE_WEBHOOK_ENDPOINT_ID is not set in production. " +
-      "Set it to the selected live classic Stripe endpoint ID and redeploy.",
-  );
-  process.exit(1);
-}
+// Stripe webhook configuration errors are reported during initStripe(), but
+// must not prevent the website and API from serving. Purchases still need the
+// separately configured endpoint ID and matching signing secret to fulfill.
 
 /**
  * Sets up the `stripe` schema, registers the managed webhook, and backfills
@@ -177,32 +162,44 @@ async function initStripe() {
   const stripeSync = await getStripeSync();
 
   if (process.env["NODE_ENV"] === "production") {
-    const endpointId = process.env["STRIPE_WEBHOOK_ENDPOINT_ID"]!;
-    const expectedUrl = "https://stecstats.com/api/stripe/webhook";
-    const configuredBaseUrl = process.env["STRIPE_WEBHOOK_BASE_URL"]?.replace(/\/+$/, "");
-    if (configuredBaseUrl !== "https://stecstats.com") {
-      throw new Error(
-        "STRIPE_WEBHOOK_BASE_URL must be https://stecstats.com in production; webhook validation is read-only and will not register another URL.",
+    try {
+      const endpointId = process.env["STRIPE_WEBHOOK_ENDPOINT_ID"] ?? "";
+      const expectedUrl = "https://stecstats.com/api/stripe/webhook";
+      const configuredBaseUrl = process.env["STRIPE_WEBHOOK_BASE_URL"]?.replace(/\/+$/, "");
+      if (configuredBaseUrl !== "https://stecstats.com") {
+        throw new Error(
+          "STRIPE_WEBHOOK_BASE_URL must be https://stecstats.com in production.",
+        );
+      }
+      if (!process.env["STRIPE_WEBHOOK_SECRET"]) {
+        throw new Error(
+          "STRIPE_WEBHOOK_SECRET is missing; set it to the signing secret for STRIPE_WEBHOOK_ENDPOINT_ID.",
+        );
+      }
+
+      const stripe = await getUncachableStripeClient();
+      const endpoints = await stripe.webhookEndpoints
+        .list({ limit: 100 })
+        .autoPagingToArray({ limit: 1000 });
+      const validation = validateClassicStripeWebhook({
+        endpointId,
+        expectedUrl,
+        endpoints,
+        requiredEvents: [
+          ...stripeSync.getSupportedEventTypes(),
+          ...SEASON_PASS_STRIPE_WEBHOOK_EVENTS,
+        ],
+      });
+      logger.info(
+        validation,
+        "Validated the configured classic live Stripe webhook endpoint (read-only)",
+      );
+    } catch (err) {
+      logger.error(
+        { err, endpointId: process.env["STRIPE_WEBHOOK_ENDPOINT_ID"] ?? null },
+        "Stripe webhook configuration check failed; keeping the website and API online, but Stripe webhook deliveries will not fulfill purchases until corrected",
       );
     }
-
-    const stripe = await getUncachableStripeClient();
-    const endpoints = await stripe.webhookEndpoints
-      .list({ limit: 100 })
-      .autoPagingToArray({ limit: 1000 });
-    const validation = validateClassicStripeWebhook({
-      endpointId,
-      expectedUrl,
-      endpoints,
-      requiredEvents: [
-        ...stripeSync.getSupportedEventTypes(),
-        ...SEASON_PASS_STRIPE_WEBHOOK_EVENTS,
-      ],
-    });
-    logger.info(
-      validation,
-      "Validated the configured classic live Stripe webhook endpoint (read-only)",
-    );
   } else {
     logger.info(
       "Skipping Stripe endpoint management outside production; local webhook forwarding must be configured separately.",

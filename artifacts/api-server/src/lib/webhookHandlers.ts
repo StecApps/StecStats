@@ -23,8 +23,9 @@ export class WebhookHandlers {
     }
 
     const credentials = await getStripeCredentials();
-    const webhookSecret =
-      process.env.STRIPE_WEBHOOK_SECRET || credentials.webhookSecret;
+    const webhookSecret = process.env["NODE_ENV"] === "production"
+      ? process.env.STRIPE_WEBHOOK_SECRET
+      : process.env.STRIPE_WEBHOOK_SECRET || credentials.webhookSecret;
     if (!webhookSecret) {
       throw new Error("STRIPE_WEBHOOK_SECRET is required to verify Stripe webhooks");
     }
