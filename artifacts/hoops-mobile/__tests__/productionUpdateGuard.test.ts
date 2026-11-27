@@ -54,6 +54,11 @@ describe('production update environment guard', () => {
     expect(() => resolve({ app: { expo: { runtimeVersion: 'old-runtime' } } })).toThrow('runtimeVersion');
     expect(() => resolve({ eas: { build: { production: { ...eas.build.production, channel: 'preview' } } } })).toThrow('production environment and channel');
   });
+  test('rejects a future native config whose runtime no longer matches its build number', () => {
+    expect(() => resolve({
+      app: { expo: { runtimeVersion: '1.0.0-daily-20260966', ios: { buildNumber: '20260967' } } },
+    })).toThrow('future native build runtimeVersion');
+  });
   test('rejects remote NODE_OPTIONS that could replace the validation preload', () => {
     expect(() => resolve({ variables: [...rows(), { name: 'NODE_OPTIONS', value: '--require unsafe.cjs' }] })).toThrow('NODE_OPTIONS');
   });
@@ -104,30 +109,80 @@ describe('production update environment guard', () => {
       expect(spawn).not.toHaveBeenCalled();
     } finally { log.mockRestore(); error.mockRestore(); }
   });
+  test('temporarily exports at runtime 66 and restores the future native runtime', async () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'production-runtime-'));
+    const configPath = path.join(directory, 'app.json');
+    fs.writeFileSync(configPath, `${JSON.stringify(app, null, 2)}\n`);
+    const original = fs.readFileSync(configPath, 'utf8');
+    const spawn = jest.fn(() => {
+      const duringRelease = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+      expect(duringRelease.expo.runtimeVersion).toBe(guard.EXPECTED_RUNTIME);
+      return { status: 0 };
+    });
+    try {
+      const result = await main({
+        prepare: async () => resolve(),
+        spawn,
+        configPath,
+      });
+      expect(result).toBe(0);
+      expect(spawn).toHaveBeenCalledTimes(1);
+      expect(fs.readFileSync(configPath, 'utf8')).toBe(original);
+    } finally {
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+  });
+  test('dry run does not change the app runtime config', async () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'production-runtime-dry-'));
+    const configPath = path.join(directory, 'app.json');
+    fs.writeFileSync(configPath, `${JSON.stringify(app, null, 2)}\n`);
+    const original = fs.readFileSync(configPath, 'utf8');
+    try {
+      const result = await main({
+        prepare: async () => resolve(),
+        spawn: jest.fn(),
+        dryRun: true,
+        configPath,
+      });
+      expect(result).toBe(0);
+      expect(fs.readFileSync(configPath, 'utf8')).toBe(original);
+    } finally {
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+  });
   test('the existing release subprocess receives precisely the guarded env and mobile cwd', async () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'production-release-env-'));
+    const configPath = path.join(directory, 'app.json');
+    fs.writeFileSync(configPath, `${JSON.stringify(app, null, 2)}\n`);
     const result = resolve(); const spawn = jest.fn().mockReturnValue({ status: 0 });
-    expect(await main({ prepare: async () => result, spawn })).toBe(0);
+    try {
+      expect(await main({ prepare: async () => result, spawn, configPath })).toBe(0);
+    } finally {
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
     // Mock only: no release command is executed by this test.
     expect(spawn.mock.calls[0][2].env === result.env).toBe(true);
     expect(spawn.mock.calls[0][2].cwd).toBe(guard.MOBILE_ROOT);
   });
   test('actual Node export subprocess rejects late overrides and dotenv re-enabling', () => {
-    const env = resolve().env;
-    const safe = spawnSync(process.execPath, ['-e', "process.stdout.write('safe')"], { env, encoding: 'utf8' });
-    expect(safe.status).toBe(0);
-    expect(safe.stdout).toBe('safe');
-    for (const code of [
-      "process.env.EXPO_PUBLIC_DOMAIN='dev.example.test'",
-      "delete process.env.EXPO_PUBLIC_CLERK_PROXY_URL",
-      "require('node:child_process').spawnSync(process.execPath,['-e','0'],{env:{...process.env,EXPO_PUBLIC_DOMAIN:'wrong'}})",
-      "require('node:child_process').spawnSync(process.execPath,['-e','0'],{env:{...process.env,NODE_OPTIONS:''}})",
-    ]) {
-      const failed = spawnSync(process.execPath, ['-e', code], { env, encoding: 'utf8' });
-      expect(failed.status).not.toBe(0);
-      expect(failed.stderr.includes(live)).toBe(false);
-      expect(failed.stderr).toContain('Production guard stopped');
-    }
-    const invalid = spawnSync(process.execPath, ['-e', '0'], { env: { ...env, [KEY]: 'pk_test_fixture' }, encoding: 'utf8' });
-    expect(invalid.status).not.toBe(0);
+    withTemporaryOtaRuntime(path.join(guard.MOBILE_ROOT, 'app.json'), guard.EXPECTED_RUNTIME, () => {
+      const env = resolve().env;
+      const safe = spawnSync(process.execPath, ['-e', "process.stdout.write('safe')"], { env, encoding: 'utf8' });
+      expect(safe.status).toBe(0);
+      expect(safe.stdout).toBe('safe');
+      for (const code of [
+        "process.env.EXPO_PUBLIC_DOMAIN='dev.example.test'",
+        "delete process.env.EXPO_PUBLIC_CLERK_PROXY_URL",
+        "require('node:child_process').spawnSync(process.execPath,['-e','0'],{env:{...process.env,EXPO_PUBLIC_DOMAIN:'wrong'}})",
+        "require('node:child_process').spawnSync(process.execPath,['-e','0'],{env:{...process.env,NODE_OPTIONS:''}})",
+      ]) {
+        const failed = spawnSync(process.execPath, ['-e', code], { env, encoding: 'utf8' });
+        expect(failed.status).not.toBe(0);
+        expect(failed.stderr.includes(live)).toBe(false);
+        expect(failed.stderr).toContain('Production guard stopped');
+      }
+      const invalid = spawnSync(process.execPath, ['-e', '0'], { env: { ...env, [KEY]: 'pk_test_fixture' }, encoding: 'utf8' });
+      expect(invalid.status).not.toBe(0);
+    });
   });
 });
