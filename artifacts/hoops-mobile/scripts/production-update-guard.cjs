@@ -3,7 +3,7 @@ const path = require('node:path');
 const { decodePublishableKeyHost } = require('./check-local-ios-release-env.js');
 
 const MOBILE_ROOT = path.resolve(__dirname, '..');
-const EXPECTED_RUNTIME = '1.0.0-daily-20260965';
+const EXPECTED_RUNTIME = '1.0.0-daily-20260966';
 const EXPECTED_HOST = 'clerk.stecstats.stecco.org';
 const REQUIRED = {
   APP_ENV: 'production',
@@ -27,6 +27,25 @@ function assertProductionEnvironment(env, app) {
   }
 }
 
+function appConfigForOtaRuntime(app, runtimeVersion = EXPECTED_RUNTIME) {
+  const buildNumber = app?.expo?.ios?.buildNumber;
+  const nativeRuntime = typeof buildNumber === 'string'
+    ? `1.0.0-daily-${buildNumber}`
+    : null;
+  if (!nativeRuntime || app?.expo?.runtimeVersion !== nativeRuntime) {
+    throw new Error(
+      'Production guard stopped: future native build runtimeVersion must match its iOS build number.',
+    );
+  }
+  return {
+    ...app,
+    expo: {
+      ...app.expo,
+      runtimeVersion,
+    },
+  };
+}
+
 // Matches EAS's production-environment loader: nonempty remote values override
 // the inherited process, which already contains build.production.env.
 function resolveProductionEnvironment({ shell, eas, app, variables }) {
@@ -43,13 +62,16 @@ function resolveProductionEnvironment({ shell, eas, app, variables }) {
     throw new Error('Production guard stopped: remove NODE_OPTIONS from EAS production settings before proceeding; it could bypass the child-process guard.');
   }
   const env = { ...shell, ...profile.env, ...remote, EXPO_NO_DOTENV: '1' };
-  assertProductionEnvironment(env, app);
+  // The committed app config remains aligned to the next native build. For this
+  // release only, EAS exports with a temporary app-config runtime matching the
+  // currently installed production binaries.
+  assertProductionEnvironment(env, appConfigForOtaRuntime(app));
   // This preload also validates the actual environment of the export subprocess,
   // after EAS fetches its own remote snapshot. A remote change fails closed.
   env.NODE_OPTIONS = `--require ${JSON.stringify(path.join(__dirname, 'production-update-preload.cjs'))}`;
   const sources = Object.fromEntries([...Object.keys(REQUIRED), KEY].map(name =>
     [name, remote[name] ? `EAS production (${variables.findLast(row => row.name === name)?.scope || 'project/account'})` : 'eas.json build.production.env']));
-  return { env, sources };
+  return { env, sources, runtimeVersion: EXPECTED_RUNTIME };
 }
 
 async function readProductionVariables(projectId, token, fetchImpl = fetch) {
@@ -132,7 +154,7 @@ async function prepareProductionUpdate({
   for (const name of [...Object.keys(REQUIRED), KEY]) {
     log(`${name}: valid${name === KEY ? ' pk_live' : ''}; source: ${resolved.sources[name]}.`);
   }
-  log(`Runtime: ${EXPECTED_RUNTIME}. Dotenv loading disabled; ${findDotenvFiles().length} local dotenv file(s) ignored.`);
+  log(`OTA target runtime: ${EXPECTED_RUNTIME}. Native app config stays on its build runtime. Dotenv loading disabled; ${findDotenvFiles().length} local dotenv file(s) ignored.`);
   await probe(resolved.env, fetchImpl);
   log('Production guard passed; Clerk proxy responded. This check does not prove sign-in works on a device.');
   return resolved;
@@ -148,6 +170,7 @@ if (require.main === module) {
 
 module.exports = {
   MOBILE_ROOT, EXPECTED_RUNTIME, REQUIRED, KEY, keyKind,
+  appConfigForOtaRuntime,
   assertProductionEnvironment, resolveProductionEnvironment,
   readProductionVariables, verifyProductionProxy, findDotenvFiles, prepareProductionUpdate,
 };

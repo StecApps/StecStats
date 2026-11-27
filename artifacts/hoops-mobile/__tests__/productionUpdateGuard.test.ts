@@ -4,18 +4,26 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 const guard = require('../scripts/production-update-guard.cjs');
-const { main } = require('../scripts/publish-production-update.cjs');
+const { main, withTemporaryOtaRuntime } = require('../scripts/publish-production-update.cjs');
 const KEY = 'EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY';
 const live = `pk_live_${Buffer.from('clerk.stecstats.stecco.org$').toString('base64')}`;
-const app = { expo: { runtimeVersion: guard.EXPECTED_RUNTIME } };
+const app = {
+  expo: {
+    runtimeVersion: '1.0.0-daily-20260967',
+    ios: { buildNumber: '20260967' },
+    android: { versionCode: 20260967 },
+  },
+};
 const eas = { build: { production: { environment: 'production', channel: 'production', env: { ...guard.REQUIRED } } } };
 const rows = () => [{ name: KEY, value: live, visibility: 'SENSITIVE', type: 'STRING', scope: 'PROJECT' }];
 const resolve = (overrides = {}) => guard.resolveProductionEnvironment({ shell: {}, eas, app, variables: rows(), ...overrides });
 
 describe('production update environment guard', () => {
-  test('expected production runtime matches the current app config', () => {
+  test('targets installed production runtime while preserving the next native build runtime', () => {
     const mobileApp = JSON.parse(fs.readFileSync(path.join(guard.MOBILE_ROOT, 'app.json'), 'utf8'));
-    expect(mobileApp.expo.runtimeVersion).toBe(guard.EXPECTED_RUNTIME);
+    expect(guard.EXPECTED_RUNTIME).toBe('1.0.0-daily-20260966');
+    expect(mobileApp.expo.runtimeVersion).toBe(`1.0.0-daily-${mobileApp.expo.ios.buildNumber}`);
+    expect(guard.appConfigForOtaRuntime(mobileApp).expo.runtimeVersion).toBe(guard.EXPECTED_RUNTIME);
   });
   test('production settings win over dev shell values; EAS provides the key', () => {
     const result = resolve({ shell: { APP_ENV: 'development', EXPO_PUBLIC_DOMAIN: 'dev.example.test', EXPO_PUBLIC_CLERK_PROXY_URL: 'https://dev.example.test', [KEY]: 'pk_test_fixture', NODE_OPTIONS: '--not-a-real-flag' } });

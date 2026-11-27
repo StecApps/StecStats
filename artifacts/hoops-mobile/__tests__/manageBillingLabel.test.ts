@@ -33,6 +33,8 @@ jest.mock('react-native', () => ({
 
 import { Alert, Linking, Platform } from 'react-native';
 import { getManageBillingLabel, openStoreSubscriptions } from '@/lib/manageBilling';
+import fs from 'node:fs';
+import path from 'node:path';
 
 const alertSpy = Alert.alert as jest.Mock;
 const mockCanOpenURL = Linking.canOpenURL as jest.Mock;
@@ -66,6 +68,12 @@ describe('getManageBillingLabel', () => {
   test('returns "Manage in Google Play" when subscription state is still loading on Android', () => {
     Object.defineProperty(Platform, 'OS', { get: () => 'android', configurable: true });
     expect(getManageBillingLabel(null)).toBe('Manage in Google Play');
+  });
+
+  test('Profile uses the platform-specific label instead of hard-coding the App Store', () => {
+    const profile = fs.readFileSync(path.join(__dirname, '../app/(tabs)/profile.tsx'), 'utf8');
+    expect(profile).toContain('label={getManageBillingLabel(plan)}');
+    expect(profile).not.toContain('label="Manage in App Store"');
   });
 });
 

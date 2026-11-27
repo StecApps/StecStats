@@ -8,8 +8,8 @@ const root = path.join(__dirname, '..');
 describe('next native build inputs', () => {
   it('uses the new build number and isolated runtime with all native modules available', () => {
     expect(verifyCloudNativeInputs(root)).toEqual({
-      buildNumber: '20260966',
-      runtimeVersion: '1.0.0-daily-20260966',
+      buildNumber: '20260967',
+      runtimeVersion: '1.0.0-daily-20260967',
       androidVersionCode: 20260967,
     });
   });

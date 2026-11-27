@@ -29,10 +29,12 @@ Do **not** promote to production until the preview build is confirmed stable.
 Once the preview build is confirmed good, publish the same change to production:
 
 ```bash
-eas update --channel production --message "describe what changed"
-# or use the package.json alias:
-pnpm release:prod
+pnpm --filter @workspace/hoops-mobile run release:prod
 ```
+
+The guarded production release temporarily targets runtime
+`1.0.0-daily-20260966` for the installed Android 20260967 and iOS 20260966
+builds, then restores the app config's runtime for the next native build.
 
 Monitor the production channel on the Expo dashboard:
 

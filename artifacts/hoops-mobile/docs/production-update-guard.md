@@ -33,7 +33,10 @@ The guard requires:
 - `EXPO_PUBLIC_CLERK_PROXY_URL=https://stecstats.com/api/__clerk`;
 - `EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY` is `pk_live` and decodes to
   `clerk.stecstats.stecco.org` using the existing decoder;
-- static runtime `1.0.0-daily-20260961`;
+- OTA target runtime `1.0.0-daily-20260966`, matching the installed Android
+  20260967 and iOS 20260966 production builds;
+- the committed app runtime must continue to match the next iOS native build
+  number (currently runtime `1.0.0-daily-20260967` / build number `20260967`);
 - production profile selects production environment and channel;
 - the proxy's `/v1/environment` returns a successful Clerk environment document.
 
@@ -42,6 +45,10 @@ silently replaced while the exporter would still use the conflicting value.
 There is no fallback when Expo's settings cannot be read.
 
 The validated environment is passed intact to the existing release process.
+A release temporarily changes only the in-memory working copy of `app.json` to
+the OTA target runtime while EAS exports the update, then restores the original
+file even when the command fails. This keeps future native builds on their
+build-number runtime.
 A Node preload rechecks and locks auth values in export subprocesses, including
 explicit `extraEnv` overrides from a subsequent EAS settings fetch. It refuses
 changes to the preload or dotenv isolation as well. Shell `NODE_OPTIONS` is not

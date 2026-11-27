@@ -25,7 +25,7 @@ import * as WebBrowser from 'expo-web-browser';
 import { Ionicons, Feather } from '@expo/vector-icons';
 import { ScreenGlow, BasketballWatermark } from '@/lib/ScreenBackground';
 import Constants from 'expo-constants';
-import { openStoreSubscriptions } from '@/lib/manageBilling';
+import { getManageBillingLabel, openStoreSubscriptions } from '@/lib/manageBilling';
 import { openContactSupport } from '@/lib/supportConfig';
 import { clearDeletedAccountDataThenSignOut } from '@/lib/accountDeletionCleanup';
 import { PUBLIC_LEGAL_LINKS } from '@/lib/legalLinks';
@@ -453,8 +453,8 @@ export default function ProfileScreen() {
           />
           <ProfileRow
             icon="card-outline"
-              label="Manage in App Store"
-              onPress={openStoreSubscriptions}
+            label={getManageBillingLabel(plan)}
+            onPress={openStoreSubscriptions}
             colors={colors}
           />
         </>
