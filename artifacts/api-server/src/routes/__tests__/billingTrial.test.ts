@@ -18,6 +18,8 @@ const { stripe, user, dbWhere } = vi.hoisted(() => ({
   },
 }));
 
+const PRO_ANNUAL_PRICE_ID = "price_1UgFjv6vApWe2vRRQo3xGdJR";
+
 vi.mock("@workspace/db", () => ({
   db: { update: () => ({ set: () => ({ where: dbWhere }) }) },
   usersTable: { id: "id" },
@@ -57,10 +59,10 @@ afterAll(async () => {
 beforeEach(() => {
   vi.resetAllMocks();
   user.stripeCustomerId = "cus_trial";
-  stripe.products.search.mockResolvedValue({ data: [{ id: "prod_pro", name: "STECSTATS Pro" }] });
+  stripe.products.search.mockResolvedValue({ data: [{ id: "prod_Uq1YC23nG58L4I", name: "STECSTATS Pro" }] });
   stripe.prices.list.mockResolvedValue({ data: [
-    { id: "price_month", recurring: { interval: "month" } },
-    { id: "price_year", recurring: { interval: "year" } },
+    { id: "price_month", unit_amount: 999, currency: "usd", type: "recurring", recurring: { interval: "month", interval_count: 1 } },
+    { id: PRO_ANNUAL_PRICE_ID, unit_amount: 5999, currency: "usd", type: "recurring", recurring: { interval: "year", interval_count: 1 } },
   ] });
   stripe.customers.create.mockResolvedValue({ id: "cus_fresh" });
   stripe.checkout.sessions.create.mockResolvedValue({ url: "https://checkout.stripe.com/test-session" });
@@ -123,7 +125,7 @@ describe("optional card-backed Pro trial", () => {
       expect(params).toMatchObject({
         customer: "cus_trial", mode: "subscription",
         payment_method_collection: "always", payment_method_types: ["card"],
-        line_items: [{ price: `price_${interval}`, quantity: 1 }],
+        line_items: [{ price: interval === "year" ? PRO_ANNUAL_PRICE_ID : "price_month", quantity: 1 }],
         subscription_data: {
           trial_period_days: 14,
           trial_settings: { end_behavior: { missing_payment_method: "cancel" } },
@@ -150,7 +152,7 @@ describe("optional card-backed Pro trial", () => {
     async interval => withProductionHost(async () => {
       stripe.prices.list.mockResolvedValue({ data: [
         { id: "price_month", unit_amount: 999, currency: "usd", type: "recurring", recurring: { interval: "month", interval_count: 1 } },
-        { id: "price_year", unit_amount: 7900, currency: "usd", type: "recurring", recurring: { interval: "year", interval_count: 1 } },
+        { id: PRO_ANNUAL_PRICE_ID, unit_amount: 5999, currency: "usd", type: "recurring", recurring: { interval: "year", interval_count: 1 } },
         { id: "price_pass", unit_amount: 2999, currency: "usd", type: "one_time", recurring: null },
       ] });
       const result = await post("/billing/checkout", { interval, tier: "pro" });
@@ -160,6 +162,19 @@ describe("optional card-backed Pro trial", () => {
       expect(params.cancel_url).toBe("https://stecstats.com/billing?checkout=cancel");
     }),
   );
+
+  it("returns the exact $59.99 annual price from the public price catalog", async () => {
+    const response = await fetch(`${base}/billing/prices`);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      annual: {
+        available: true,
+        amount: 5999,
+        currency: "usd",
+        priceId: PRO_ANNUAL_PRICE_ID,
+      },
+    });
+  });
 
   it("does not start checkout when only viewing billing status", async () => {
     const result = await fetch(`${base}/billing/status`);

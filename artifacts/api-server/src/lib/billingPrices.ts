@@ -1,6 +1,7 @@
 import type Stripe from "stripe";
 import { SEASON_PASS_CENTS, SEASON_PASS_STRIPE_PRODUCT } from "./seasonPassPolicy";
 
+export const PRO_ANNUAL_PRICE_ID = "price_1UgFjv6vApWe2vRRQo3xGdJR";
 export const PRO_ANNUAL_PRICE_CENTS = 5999;
 
 export async function findBillingPrice(stripe: Stripe, tier: string, interval: string) {
@@ -23,7 +24,9 @@ export async function findBillingPrice(stripe: Stripe, tier: string, interval: s
       return false;
     }
     if (tier === "pro" && interval === "year") {
-      return p.currency === "usd" && p.unit_amount === PRO_ANNUAL_PRICE_CENTS;
+      return p.id === PRO_ANNUAL_PRICE_ID &&
+        p.currency === "usd" &&
+        p.unit_amount === PRO_ANNUAL_PRICE_CENTS;
     }
     return true;
   });

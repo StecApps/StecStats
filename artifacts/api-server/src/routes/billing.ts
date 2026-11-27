@@ -71,10 +71,9 @@ router.post("/billing/checkout", requireAuth, async (req, res) => {
 
   const stripe = await getUncachableStripeClient();
 
-  // Look up the product/price fresh from Stripe rather than hardcoding price
-  // ids, so re-seeding (e.g. in a new environment) doesn't require a code
-  // change. Product names in the live StecStats Stripe account (no space):
-  // "STECSTATS Pro", "STECSTATS Premium", "STECSTATS Soccer".
+  // Look up current prices from Stripe. Pro Annual is pinned to its explicit
+  // $59.99 price ID so the still-active legacy $79 price is never sold to new
+  // subscribers. Product names in the live account include "STECSTATS Pro".
   const isSeasonPass = interval === "season_pass";
   const price = await findBillingPrice(stripe, tier, interval);
   if (!price) {
