@@ -3470,6 +3470,7 @@ export default function ScorekeeperScreen() {
     width: sw,
     height: sh,
     fontScale,
+    topInset: insets.top,
     horizontalInset: isLandscape ? insets.right : insets.left + insets.right,
     previewVisible,
     recordVideo,

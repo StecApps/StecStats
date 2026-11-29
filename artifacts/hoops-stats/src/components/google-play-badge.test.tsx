@@ -1,5 +1,5 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { trackEvent } from "@/lib/analytics";
 import {
   GOOGLE_PLAY_LISTING_URL,
@@ -13,8 +13,33 @@ beforeEach(() => {
   vi.mocked(trackEvent).mockClear();
 });
 
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
 describe("Google Play home badge", () => {
-  it("always shows the official badge artwork and trademark linked to the StecStats Play listing", () => {
+  it("renders nothing when the switch is unset", () => {
+    const html = renderToStaticMarkup(
+      <>
+        <GooglePlayBadge />
+        <GooglePlayTrademark />
+      </>,
+    );
+    expect(html).toBe("");
+  });
+
+  it("renders nothing when the switch is false", () => {
+    vi.stubEnv("VITE_SHOW_GOOGLE_PLAY_BADGE", "false");
+    expect(renderToStaticMarkup(
+      <>
+        <GooglePlayBadge />
+        <GooglePlayTrademark />
+      </>,
+    )).toBe("");
+  });
+
+  it("shows the official badge and trademark when enabled", () => {
+    vi.stubEnv("VITE_SHOW_GOOGLE_PLAY_BADGE", "true");
     const html = renderToStaticMarkup(
       <>
         <GooglePlayBadge />
@@ -29,17 +54,8 @@ describe("Google Play home badge", () => {
     expect(html).toContain("Google Play is a trademark of Google LLC.");
   });
 
-  it("does not hide the badge when the former setting is false", () => {
-    vi.stubEnv("VITE_SHOW_GOOGLE_PLAY_BADGE", "false");
-    expect(renderToStaticMarkup(<GooglePlayBadge />)).toContain(
-      `href="${GOOGLE_PLAY_LISTING_URL}"`,
-    );
-    expect(renderToStaticMarkup(<GooglePlayTrademark />)).toContain(
-      "Google Play is a trademark of Google LLC.",
-    );
-  });
-
   it("tracks badge clicks with the home hero location", () => {
+    vi.stubEnv("VITE_SHOW_GOOGLE_PLAY_BADGE", "true");
     const badge = GooglePlayBadge();
     expect(badge).not.toBeNull();
     if (!badge) return;

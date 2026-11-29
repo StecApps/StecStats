@@ -16,6 +16,8 @@ export type CourtsideLayoutInput = {
   width: number;
   height: number;
   fontScale?: number;
+  /** Top safe-area inset included in the portrait camera section. */
+  topInset?: number;
   /** Horizontal safe-area inset that the stats panel must clear (left + right). */
   horizontalInset?: number;
   /** Camera preview showing (landscape splits the screen only when visible). */
@@ -55,7 +57,14 @@ export function isTabletDimensions(width: number, height: number): boolean {
 }
 
 export function computeCourtsideLayout(input: CourtsideLayoutInput): CourtsideLayout {
-  const { width, height, horizontalInset = 0, previewVisible = true, recordVideo = true } = input;
+  const {
+    width,
+    height,
+    topInset = 0,
+    horizontalInset = 0,
+    previewVisible = true,
+    recordVideo = true,
+  } = input;
   const fontScale = Math.min(Math.max(input.fontScale ?? 1, 1), 3);
   const shortEdge = Math.min(width, height);
   const isLandscape = width > height;
@@ -64,17 +73,31 @@ export function computeCourtsideLayout(input: CourtsideLayoutInput): CourtsideLa
   const minTarget = isTablet ? 52 : MIN_COURTSIDE_TARGET;
   const primaryTarget = isTablet ? 72 : PRIMARY_COURTSIDE_TARGET;
 
-  const cameraFraction = 0.6;
+  const contentPadding = isTablet ? 14 : 10;
+  const gap = isTablet ? 10 : 6;
+  // One rounding pixel keeps the computed panel from landing just under the
+  // target after the width is floored for the rendered column.
+  const minPhoneStatsWidth = contentPadding * 2 + primaryTarget * 3 + gap * 2 + 1;
+  // Give phone video about 70% in landscape when the scoring panel can still
+  // fit three tappable shot columns. Narrow phones keep more stats width rather
+  // than shrinking those controls below their tested touch target.
+  const cameraFraction = isTablet
+    ? 0.6
+    : isLandscape
+      ? Math.min(0.7, Math.max(0, 1 - (minPhoneStatsWidth + horizontalInset) / width))
+      : 0.7;
   const splitLandscape = recordVideo && previewVisible && isLandscape;
-  const isSmallPhone = !isTablet && height <= 667;
-  const portraitRatio = isTablet ? 0.42 : isSmallPhone ? 0.3 : 0.36;
-  const portraitCameraHeight = Math.round(height * portraitRatio);
+  const portraitRatio = isTablet ? 0.42 : 0.7;
+  // cameraSectionPort adds topInset back in, so keep the full section near the
+  // target share of the screen instead of accidentally growing past 70%.
+  const portraitCameraHeight = Math.max(
+    MIN_COURTSIDE_TARGET + 12,
+    Math.round(height * portraitRatio - (isTablet ? 0 : topInset)),
+  );
 
   const statsPanelWidth = Math.floor(
     (splitLandscape ? width * (1 - cameraFraction) : width) - horizontalInset,
   );
-  const contentPadding = isTablet ? 14 : 10;
-  const gap = isTablet ? 10 : 6;
   const contentWidth = Math.max(0, statsPanelWidth - contentPadding * 2);
 
   const shootColumnWidth = Math.floor((contentWidth - gap * 2) / 3);

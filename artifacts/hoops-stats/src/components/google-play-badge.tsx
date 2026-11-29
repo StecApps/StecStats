@@ -3,6 +3,10 @@ import { trackEvent } from "@/lib/analytics";
 export const GOOGLE_PLAY_LISTING_URL =
   "https://play.google.com/store/apps/details?id=com.hoopsstats.coach";
 
+function isGooglePlayBadgeEnabled() {
+  return import.meta.env.VITE_SHOW_GOOGLE_PLAY_BADGE === "true";
+}
+
 export function trackGooglePlayBadgeClick() {
   trackEvent("store_badge_clicked", {
     store: "google_play",
@@ -11,6 +15,8 @@ export function trackGooglePlayBadgeClick() {
 }
 
 export function GooglePlayBadge() {
+  if (!isGooglePlayBadgeEnabled()) return null;
+
   return (
     <div className="sf-store-badges">
       <a
@@ -33,5 +39,6 @@ export function GooglePlayBadge() {
 }
 
 export function GooglePlayTrademark() {
+  if (!isGooglePlayBadgeEnabled()) return null;
   return <span className="sf-google-play-trademark">Google Play is a trademark of Google LLC.</span>;
 }
