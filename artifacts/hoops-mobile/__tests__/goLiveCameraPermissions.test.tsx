@@ -8,7 +8,7 @@
  *   among sibling buttons) exists in the tree when either permission is absent.
  *
  * Test 2 — LIVE badge is visible in the collapsed previewHiddenOverlay.
- *   After a successful startLiveBroadcast (mocked fetch) sets isLive=true,
+ *   Choose Live video, complete the mocked start request so isLive=true,
  *   collapsing the preview must still show the pulsing LIVE badge so the coach
  *   knows the broadcast is active.  Guard: after pressing Go Live then eye-off,
  *   verify the "LIVE" text node appears inside the collapsed overlay.
@@ -408,7 +408,7 @@ describe('ScorekeeperScreen — Go Live button + LIVE badge', () => {
       let tree!: renderer.ReactTestRenderer;
       await act(async () => { tree = renderer.create(<ScorekeeperScreen />); });
 
-      // ── Step 1: press the Go Live button ──────────────────────────────────
+      // ── Step 1: press Go Live, then choose the Daily Live video mode ───────
       // Compound filter: disabled={false} (liveLoading=false) + activeOpacity=0.75
       // (camControl style) + no testID (zoom controls have test IDs).
       const [goLiveBtn] = findNodes(
@@ -421,6 +421,16 @@ describe('ScorekeeperScreen — Go Live button + LIVE badge', () => {
       expect(goLiveBtn).toBeDefined();
 
       await act(async () => { goLiveBtn.props.onPress(); });
+
+      const [liveVideoChoice] = findNodes(
+        tree.toJSON(),
+        (n) => n.type === 'TouchableOpacity' && n.props?.accessibilityLabel === 'Live video',
+      );
+      expect(liveVideoChoice).toBeDefined();
+      await act(async () => {
+        liveVideoChoice.props.onPress();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
 
       // fetch('/api/live/start') prepares liveCode='TESTLIVE' without opening
       // the live socket. This lets Messages finish before broadcasting begins.

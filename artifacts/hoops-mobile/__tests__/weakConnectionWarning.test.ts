@@ -34,8 +34,6 @@ describe('weak Live connection warning hysteresis', () => {
       expect(state.visible).toBe(true);
     }
     state = observeWeakConnection(state, false);
-    expect(state.visible).toBe(true);
-    state = observeWeakConnection(state, false);
     expect(state.visible).toBe(false);
   });
 

@@ -760,14 +760,6 @@ export default function ScorekeeperScreen() {
     if (weak !== null) dailyQualityWeakRef.current = weak;
   }
 
-  function explainLiveModeSwitchLimit() {
-    Alert.alert(
-      'Finish this Live video first',
-      'This Live session is saving a Daily cloud recording. The current app and server cannot combine that cloud video with a new phone-recorded segment into one game film. End this game normally to keep the cloud video, then choose Score only when starting the next game.',
-      [{ text: 'OK' }],
-    );
-  }
-
   async function activateLiveBroadcast(code: string, daily?: DailyRoomCredentials) {
     if (isLive) return;
     if (recordingStartedRef.current || isRecording) {
@@ -816,6 +808,8 @@ export default function ScorekeeperScreen() {
         setDailyLive(false);
         dailyCredentialsRef.current = null;
       }
+      // The StecStats watch link remains the only link shared with viewers.
+      // YouTube videoId/watchUrl are intentionally not exposed here.
     } catch (error: any) {
       // Roll back both Daily and the server-side live session. This also keeps
       // the normal /live/:code/stop cleanup path authoritative.
