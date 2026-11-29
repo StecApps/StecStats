@@ -29,10 +29,12 @@ describe('weak Live connection warning hysteresis', () => {
     state = observeWeakConnection(state, false);
     expect(state.visible).toBe(true);
 
-    for (let i = 1; i < HEALTHY_POLLS_TO_CLEAR; i += 1) {
+    for (let i = 1; i < HEALTHY_POLLS_TO_CLEAR - 1; i += 1) {
       state = observeWeakConnection(state, false);
       expect(state.visible).toBe(true);
     }
+    state = observeWeakConnection(state, false);
+    expect(state.visible).toBe(true);
     state = observeWeakConnection(state, false);
     expect(state.visible).toBe(false);
   });

@@ -103,6 +103,17 @@ import { startLiveSession } from '@/lib/startLiveSession';
 import { startOptionalYoutubeRelay } from '@/lib/startOptionalYoutubeRelay';
 import { closePeerConnectionIfOpen, stopLiveMediaTracks } from '@/lib/legacyMediaGuards';
 import {
+  DEFAULT_LIVE_MODE,
+  loadLiveModePreference,
+  saveLiveModePreference,
+  type LiveMode,
+} from '@/lib/liveModePreference';
+import {
+  initialWeakConnectionState,
+  isDailyQualityWeak,
+  observeWeakConnection,
+} from '@/lib/weakConnectionWarning';
+import {
   HoopsCameraView,
   isHoopsCameraAvailable,
   isHoopsCameraMjpegAvailable,
@@ -458,6 +469,8 @@ export default function ScorekeeperScreen() {
   const [micPermission, requestMicPermission] = useMicrophonePermissions();
   const cameraRef = useRef<any>(null);
   const [isRecording, setIsRecording] = useState(false);
+  const [isVideoPaused, setIsVideoPaused] = useState(false);
+  const videoPausedRef = useRef(false);
   const recordingPromiseRef = useRef<Promise<{ uri: string } | undefined> | null>(null);
   const recordingCompletionRef = useRef<{
     resolve: (recording: { uri: string } | undefined) => void;
@@ -641,6 +654,10 @@ export default function ScorekeeperScreen() {
   const [isLive, setIsLive] = useState(false);
   const [liveMediaRecoveryGeneration, setLiveMediaRecoveryGeneration] = useState(0);
   const [liveLoading, setLiveLoading] = useState(false);
+  const [liveMode, setLiveMode] = useState<LiveMode>(DEFAULT_LIVE_MODE);
+  const liveModeRef = useRef<LiveMode>(DEFAULT_LIVE_MODE);
+  liveModeRef.current = liveMode;
+  const [showLiveModePicker, setShowLiveModePicker] = useState(false);
   const [dailyLive, setDailyLive] = useState(false);
   const [dailyLocalVideoTrack, setDailyLocalVideoTrack] = useState<any>(null);
   const dailyLiveRef = useRef(false);
@@ -651,6 +668,9 @@ export default function ScorekeeperScreen() {
   const liveStopPromiseRef = useRef<Promise<void> | null>(null);
   const [dailyProcessing, setDailyProcessing] = useState(false);
   const [showGoLiveSheet, setShowGoLiveSheet] = useState(false);
+  const [showWeakConnectionWarning, setShowWeakConnectionWarning] = useState(false);
+  const dailyQualityWeakRef = useRef<boolean | null>(null);
+  const weakConnectionStateRef = useRef(initialWeakConnectionState());
   const [isSharingLiveLink, setIsSharingLiveLink] = useState(false);
   const isSharingLiveLinkRef = useRef(false);
   const [cameraRecoveryBlocked, setCameraRecoveryBlocked] = useState(false);
@@ -664,6 +684,33 @@ export default function ScorekeeperScreen() {
   const liveStartRequestIdRef = useRef<string | null>(null);
   // Pulsing animation for the LIVE badge
   const livePulse = useRef(new Animated.Value(1)).current;
+  useEffect(() => {
+    let active = true;
+    void loadLiveModePreference().then((stored) => {
+      if (!active) return;
+      liveModeRef.current = stored;
+      setLiveMode(stored);
+    });
+    return () => { active = false; };
+  }, []);
+  useEffect(() => {
+    if (!dailyLive) {
+      weakConnectionStateRef.current = initialWeakConnectionState();
+      dailyQualityWeakRef.current = null;
+      setShowWeakConnectionWarning(false);
+      return;
+    }
+    const timer = setInterval(() => {
+      const weak = dailyQualityWeakRef.current;
+      if (weak === null) return;
+      weakConnectionStateRef.current = observeWeakConnection(
+        weakConnectionStateRef.current,
+        weak,
+      );
+      setShowWeakConnectionWarning(weakConnectionStateRef.current.visible);
+    }, 5_000);
+    return () => clearInterval(timer);
+  }, [dailyLive]);
   useEffect(() => {
     if (!isLive) { livePulse.setValue(1); return; }
     const anim = Animated.loop(
@@ -696,6 +743,31 @@ export default function ScorekeeperScreen() {
     }, 3200);
   }
 
+  async function chooseLiveMode(mode: LiveMode) {
+    liveModeRef.current = mode;
+    setLiveMode(mode);
+    setShowLiveModePicker(false);
+    try {
+      await saveLiveModePreference(mode);
+    } catch (error) {
+      console.warn('[Live] Could not save the mode preference:', error);
+    }
+    void startLiveBroadcast(mode);
+  }
+
+  function receiveDailyNetworkQuality(quality: unknown) {
+    const weak = isDailyQualityWeak(quality);
+    if (weak !== null) dailyQualityWeakRef.current = weak;
+  }
+
+  function explainLiveModeSwitchLimit() {
+    Alert.alert(
+      'Finish this Live video first',
+      'This Live session is saving a Daily cloud recording. The current app and server cannot combine that cloud video with a new phone-recorded segment into one game film. End this game normally to keep the cloud video, then choose Score only when starting the next game.',
+      [{ text: 'OK' }],
+    );
+  }
+
   async function activateLiveBroadcast(code: string, daily?: DailyRoomCredentials) {
     if (isLive) return;
     if (recordingStartedRef.current || isRecording) {
@@ -703,36 +775,47 @@ export default function ScorekeeperScreen() {
       showCameraNotice('Recording protected — start Live before recording.');
       return;
     }
-    if (!daily) {
+    if (liveModeRef.current === 'live_video' && !daily) {
       Alert.alert('Live unavailable', 'The server did not return a Daily video room. Please update the app and try again.');
       return;
     }
     try {
-      // Daily is the sole camera owner for Live. Do this before changing
-      // isLive so the legacy HoopsCamera/WebRTC effect cannot race it.
+      // Prepare the same court orientation for local or cloud video.
       if (!(await ensureRecordingOrientation())) {
         await stopLiveBroadcast(code);
         return;
       }
-      await startDailyBroadcast(daily, setDailyLocalVideoTrack, cameraFacing);
-      dailyLiveRef.current = true;
-      setDailyLive(true);
-      await setDailyCameraZoom(cameraZoom).catch((error) => {
-        showCameraNotice(error instanceof Error ? error.message : 'Could not restore the camera zoom.');
-      });
+      if (liveModeRef.current === 'live_video') {
+        weakConnectionStateRef.current = initialWeakConnectionState();
+        dailyQualityWeakRef.current = null;
+        setShowWeakConnectionWarning(false);
+        await startDailyBroadcast(
+          daily!,
+          setDailyLocalVideoTrack,
+          cameraFacing,
+          receiveDailyNetworkQuality,
+        );
+        dailyLiveRef.current = true;
+        setDailyLive(true);
+        await setDailyCameraZoom(cameraZoom).catch((error) => {
+          showCameraNotice(error instanceof Error ? error.message : 'Could not restore the camera zoom.');
+        });
 
-      // The coach's Daily stream and cloud recording do not require YouTube.
-      // A connected channel gets an additional relay for the owner's review
-      // workflow; no connection (or a relay failure) never ends the game.
-      if (daily.youtubeRelayAvailable) {
-        const relay = await startOptionalYoutubeRelay(API_BASE, code, getToken);
-        youtubeLiveDistributedRef.current = relay.distributed;
-        if (relay.warning) {
-          Alert.alert('YouTube relay unavailable', `${relay.warning} StecStats Live and cloud recording will continue.`);
+        // The coach's Daily stream and cloud recording do not require YouTube.
+        // A connected channel gets an additional relay for the owner's review
+        // workflow; no connection (or a relay failure) never ends the game.
+        if (daily!.youtubeRelayAvailable) {
+          const relay = await startOptionalYoutubeRelay(API_BASE, code, getToken);
+          youtubeLiveDistributedRef.current = relay.distributed;
+          if (relay.warning) {
+            Alert.alert('YouTube relay unavailable', `${relay.warning} StecStats Live and cloud recording will continue.`);
+          }
         }
+      } else {
+        dailyLiveRef.current = false;
+        setDailyLive(false);
+        dailyCredentialsRef.current = null;
       }
-      // Keep the StecStats watch link as the only link shared with viewers.
-      // videoId/watchUrl are intentionally not exposed here.
     } catch (error: any) {
       // Roll back both Daily and the server-side live session. This also keeps
       // the normal /live/:code/stop cleanup path authoritative.
@@ -747,13 +830,18 @@ export default function ScorekeeperScreen() {
       return;
     }
     setIsLive(true);
-    // The compiled iOS pipeline deliberately shares one capture session
-    // between local recording and the viewer video. Older binaries retain the
-    // score-only safety behavior while recording.
-    webrtcCameraFailedRef.current = recordVideo && !sharedCameraMode;
-    // Daily carries media; retain the existing socket only for scoreboard
-    // updates until the web viewer is migrated to Daily.
+    // Score-only keeps the phone recorder as camera owner. The WebRTC effect
+    // must never open another capture session for the same camera.
+    webrtcCameraFailedRef.current =
+      liveModeRef.current === 'score_only' || (recordVideo && !sharedCameraMode);
     connectBroadcasterWs(code, teamScore, opponentScore);
+    if (liveModeRef.current === 'score_only' && recordVideo) {
+      if (cameraReadyRef.current) {
+        void startRecordingRef.current?.();
+      } else {
+        pendingRecordRef.current = true;
+      }
+    }
   }
 
   function shareLiveLink(code: string) {
@@ -855,8 +943,10 @@ export default function ScorekeeperScreen() {
     }
   }
 
-  async function startLiveBroadcast() {
+  async function startLiveBroadcast(mode: LiveMode = liveModeRef.current) {
     if (liveLoading || isLive) return;
+    liveModeRef.current = mode;
+    setLiveMode(mode);
     // A fresh invite is a new authorization lifecycle. Reconnects within the
     // same lifecycle retain the token returned below.
     broadcasterTokenRef.current = null;
@@ -874,7 +964,7 @@ export default function ScorekeeperScreen() {
     // to route audio through a connected Bluetooth headset. Request it before
     // opening the broadcast. On denial the broadcast still starts but audio
     // falls back to the device speaker.
-    if (Platform.OS === 'android' && (Platform.Version as number) >= 31) {
+    if (mode === 'live_video' && Platform.OS === 'android' && (Platform.Version as number) >= 31) {
       try {
         const btResult = await PermissionsAndroid.request(
           PermissionsAndroid.PERMISSIONS.BLUETOOTH_CONNECT,
@@ -907,6 +997,7 @@ export default function ScorekeeperScreen() {
         teamName: teamName as string,
         requestId,
         getToken,
+        ...(mode === 'score_only' ? { videoMode: 'webrtc' as const } : {}),
       });
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
@@ -2087,6 +2178,59 @@ export default function ScorekeeperScreen() {
   }
   startRecordingRef.current = startRecording;
 
+  async function pauseRecordingVideo() {
+    if (
+      dailyLiveRef.current ||
+      videoPausedRef.current ||
+      recordingStartPendingRef.current ||
+      (!recordingStartedRef.current && !recordingPromiseRef.current)
+    ) return;
+    recordingDesiredRef.current = false;
+    pendingClockStartRef.current = false;
+    pendingRecordRef.current = false;
+    unexpectedRecordingResumePendingRef.current = false;
+    await settleRecordingForSave();
+    await clipWritesRef.current;
+    try {
+      await saveDraft({
+        teamId: Number(teamId),
+        teamName: teamName as string,
+        opponent: opponent as string,
+        date: date as string,
+        stats,
+        events,
+        opponentScore,
+        teamScoreAdj,
+        half,
+        seconds,
+        savedAt: new Date().toISOString(),
+      });
+    } catch (error) {
+      console.warn('[Recording] Could not refresh the paused-game draft:', error);
+    }
+    videoPausedRef.current = true;
+    setIsVideoPaused(true);
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    if (clipWriteErrorRef.current) {
+      Alert.alert(
+        'Video paused; recovery needs attention',
+        'The finished segment is still on this device. Keep the game open and retry End Game so it can be saved.',
+      );
+    }
+  }
+
+  function resumeRecordingVideo() {
+    if (!videoPausedRef.current || dailyLiveRef.current || recordingTerminalIntentRef.current) return;
+    videoPausedRef.current = false;
+    setIsVideoPaused(false);
+    if (cameraReadyRef.current) {
+      void startRecordingRef.current?.();
+    } else {
+      pendingRecordRef.current = true;
+    }
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+  }
+
   function onCameraReady() {
     cameraReadyRef.current = true;
     if (
@@ -2409,6 +2553,15 @@ export default function ScorekeeperScreen() {
     // fresh go-live starts optimistically ('pending'), not stuck on a prior failure.
     webrtcCameraFailedRef.current = false;
 
+    if (isLive && liveCode && liveMode === 'score_only') {
+      webrtcCameraFailedRef.current = true;
+      closeAllWebRtcPeers();
+      stopWebRtcStream();
+      void stopMjpegFallback();
+      broadcastVideoModeWhenJoined(liveCode, false, 'none');
+      return;
+    }
+
     const hasCameraPermission = sharedCameraMode
       ? hoopsCameraPermission?.camera === 'granted'
       : !!cameraPermission?.granted;
@@ -2550,7 +2703,7 @@ export default function ScorekeeperScreen() {
         stopWebRtcStream();
       }
     };
-  }, [isLive, dailyLive, liveCode, cameraPermission?.granted, hoopsCameraPermission?.camera, cameraFacing, recordVideo, sharedCameraMode, liveMediaRecoveryGeneration]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [isLive, dailyLive, liveCode, liveMode, cameraPermission?.granted, hoopsCameraPermission?.camera, cameraFacing, recordVideo, sharedCameraMode, liveMediaRecoveryGeneration]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ─── Live scoreboard push — fires whenever score changes while broadcasting ──
   useEffect(() => {
@@ -3402,10 +3555,42 @@ export default function ScorekeeperScreen() {
         </TouchableOpacity>
       </View>
 
-      {recordVideo && recordingActive && !running && (
-        <View style={styles.clockPausedNote}>
-          <Ionicons name="pause-circle" size={16} color="#FCA5A5" />
-          <Text style={styles.clockPausedText}>Clock paused — video still recording</Text>
+      {recordVideo && !dailyLive && (isRecording || isVideoPaused) && (
+        <View style={[styles.videoCaptureRow, isVideoPaused && styles.videoPausedState]}>
+          <View style={styles.videoCaptureState}>
+            <Ionicons
+              name={isVideoPaused ? 'pause-circle' : 'radio-button-on'}
+              size={17}
+              color={isVideoPaused ? '#FBBF24' : '#EF4444'}
+            />
+            <Text style={[styles.clockPausedText, isVideoPaused && styles.videoPausedText]}>
+              {isVideoPaused
+                ? 'Video paused — scoring continues'
+                : !running
+                  ? 'Clock paused — video still recording'
+                  : `Video recording · ${recordingClock}`}
+            </Text>
+          </View>
+          <TouchableOpacity
+            testID={isVideoPaused ? 'resume-video' : 'pause-video'}
+            accessibilityRole="button"
+            accessibilityLabel={isVideoPaused ? 'Resume video' : 'Pause video'}
+            disabled={recordingStartPendingRef.current || saving}
+            onPress={() => {
+              if (isVideoPaused) resumeRecordingVideo();
+              else void pauseRecordingVideo();
+            }}
+            style={[styles.videoCaptureAction, { backgroundColor: isVideoPaused ? colors.primary : colors.muted }]}
+          >
+            <Ionicons
+              name={isVideoPaused ? 'play' : 'pause'}
+              size={16}
+              color={isVideoPaused ? '#fff' : colors.foreground}
+            />
+            <Text style={[styles.videoCaptureActionText, { color: isVideoPaused ? '#fff' : colors.foreground }]}>
+              {isVideoPaused ? 'Resume video' : 'Pause video'}
+            </Text>
+          </TouchableOpacity>
         </View>
       )}
 
@@ -3483,20 +3668,16 @@ export default function ScorekeeperScreen() {
           accessibilityRole="button"
           accessibilityLabel={isLive ? 'Live broadcast options' : 'Go Live'}
           onPress={() => {
+            if (isLive) {
+              setShowGoLiveSheet(true);
+              return;
+            }
             if (recordingStartedRef.current || isRecording) {
-              showCameraNotice(
-                isLive
-                  ? 'Live video is active. Share the link after recording.'
-                  : 'Recording protected — start Live before recording.',
-              );
+              showCameraNotice('Recording protected — start Live before recording.');
               void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
               return;
             }
-            if (isLive) {
-              setShowGoLiveSheet(true);
-            } else {
-              startLiveBroadcast();
-            }
+            setShowLiveModePicker(true);
           }}
           activeOpacity={0.75}
           disabled={liveLoading}
@@ -3939,6 +4120,85 @@ export default function ScorekeeperScreen() {
     </>
   );
 
+  const liveModePicker = (
+    <Modal
+      visible={showLiveModePicker}
+      transparent
+      animationType="slide"
+      supportedOrientations={['portrait', 'landscape']}
+      onRequestClose={() => setShowLiveModePicker(false)}
+    >
+      <View style={styles.sheetBackdrop}>
+        <View style={[styles.sheetContainer, { backgroundColor: colors.card, borderColor: colors.border }]}>
+          <View style={styles.sheetScrollContent}>
+            <View style={styles.sheetHeader}>
+              <Text style={[styles.sheetTitle, { color: colors.foreground }]}>Choose Live mode</Text>
+              <TouchableOpacity
+                onPress={() => setShowLiveModePicker(false)}
+                style={styles.sheetCloseBtn}
+                accessibilityRole="button"
+                accessibilityLabel="Close Live mode choice"
+              >
+                <Ionicons name="close" size={20} color={colors.mutedForeground} />
+              </TouchableOpacity>
+            </View>
+            <Text style={[styles.sheetSub, { color: colors.mutedForeground }]}>
+              Choose how viewers follow this game. Your last choice is remembered on this device.
+            </Text>
+            <TouchableOpacity
+              testID="live-mode-score-only"
+              accessibilityRole="button"
+              accessibilityLabel="Score only, best video"
+              onPress={() => void chooseLiveMode('score_only')}
+              disabled={liveLoading}
+              activeOpacity={0.8}
+              style={[
+                styles.liveModeOption,
+                { backgroundColor: colors.muted, borderColor: liveMode === 'score_only' ? colors.primary : colors.border },
+              ]}
+            >
+              <Ionicons
+                name={liveMode === 'score_only' ? 'radio-button-on' : 'radio-button-off'}
+                size={21}
+                color={liveMode === 'score_only' ? colors.primary : colors.mutedForeground}
+              />
+              <View style={styles.liveModeOptionText}>
+                <Text style={[styles.liveModeOptionTitle, { color: colors.foreground }]}>Score only (best video)</Text>
+                <Text style={[styles.liveModeOptionDescription, { color: colors.mutedForeground }]}>
+                  Share the live score and stats. The phone records and saves the full-quality game film.
+                </Text>
+              </View>
+            </TouchableOpacity>
+            <TouchableOpacity
+              testID="live-mode-video"
+              accessibilityRole="button"
+              accessibilityLabel="Live video"
+              onPress={() => void chooseLiveMode('live_video')}
+              disabled={liveLoading}
+              activeOpacity={0.8}
+              style={[
+                styles.liveModeOption,
+                { backgroundColor: colors.muted, borderColor: liveMode === 'live_video' ? colors.primary : colors.border },
+              ]}
+            >
+              <Ionicons
+                name={liveMode === 'live_video' ? 'radio-button-on' : 'radio-button-off'}
+                size={21}
+                color={liveMode === 'live_video' ? colors.primary : colors.mutedForeground}
+              />
+              <View style={styles.liveModeOptionText}>
+                <Text style={[styles.liveModeOptionTitle, { color: colors.foreground }]}>Live video</Text>
+                <Text style={[styles.liveModeOptionDescription, { color: colors.mutedForeground }]}>
+                  Stream the camera and record the Live video in Daily Cloud.
+                </Text>
+              </View>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </View>
+    </Modal>
+  );
+
   // ── Go Live sheet ──
   const goLiveSheet = liveCode ? (
     <Modal
@@ -3967,8 +4227,12 @@ export default function ScorekeeperScreen() {
 
           <Text style={[styles.sheetSub, { color: colors.mutedForeground }]}>
             {isLive
-              ? 'Anyone with this StecStats watch link can watch without an account. Your game is being recorded to the cloud.'
-              : 'Send this watch link first. When you start Live, anyone with the link can watch through StecStats without an account.'}
+              ? liveMode === 'score_only'
+                ? 'Anyone with this StecStats watch link can follow the live score and stats. Your phone is recording the full-quality game film.'
+                : 'Anyone with this StecStats watch link can watch without an account. Your game is being recorded to the cloud.'
+              : liveMode === 'score_only'
+                ? 'Share this link so viewers can follow the score and stats. Your phone records the full-quality game film.'
+                : 'Send this watch link first. When you start Live, anyone with the link can watch through StecStats without an account.'}
           </Text>
 
           {/* Session code */}
@@ -4048,6 +4312,7 @@ export default function ScorekeeperScreen() {
       style={[styles.root, courtsideLayout.splitLandscape && styles.rootLandscape]}
     >
       {goLiveSheet}
+      {liveModePicker}
 
       {/* ── CAMERA SECTION (top strip portrait / left column landscape) ── */}
       {/* Keep this View mounted so CameraView never unmounts mid-recording */}
@@ -4110,7 +4375,9 @@ export default function ScorekeeperScreen() {
                 {isLive && (isRecording ? (
                   <View style={styles.liveBadge}>
                     <Animated.View style={[styles.liveDot, { opacity: livePulse }]} />
-                    <Text style={styles.liveText}>{dailyLive ? 'LIVE · CLOUD REC' : 'LIVE · REC SAFE'}</Text>
+                    <Text style={styles.liveText}>
+                      {dailyLive ? 'LIVE · CLOUD REC' : liveMode === 'score_only' ? 'LIVE · SCORE ONLY' : 'LIVE · REC SAFE'}
+                    </Text>
                   </View>
                 ) : (
                   <TouchableOpacity onPress={() => setShowGoLiveSheet(true)} style={[styles.liveBadge, styles.liveBadgeTouchable]} activeOpacity={0.8}>
@@ -4120,7 +4387,14 @@ export default function ScorekeeperScreen() {
                 ))}
               </View>
             )}
-            {(dailyLive || dailyProcessing) && (
+            {dailyLive && showWeakConnectionWarning ? (
+              <View style={styles.weakConnectionBanner} pointerEvents="none" accessibilityRole="alert">
+                <Ionicons name="warning-outline" size={17} color="#FBBF24" />
+                <Text style={styles.weakConnectionText}>
+                  Live video is struggling on this connection. The saved film may look blurry. Use Score only next game for full-quality video.
+                </Text>
+              </View>
+            ) : (dailyLive || dailyProcessing) && (
               <View style={styles.dailyStatusBanner} pointerEvents="none">
                 <ActivityIndicator size="small" color="#fff" />
                 <Text style={styles.dailyStatusText}>
@@ -4178,7 +4452,9 @@ export default function ScorekeeperScreen() {
             {isLive && (
               <View style={styles.collapsedLiveBadge}>
                 <Animated.View style={[styles.liveDot, { opacity: livePulse }]} />
-                <Text style={styles.liveText}>{isRecording ? 'LIVE · REC SAFE' : 'LIVE'}</Text>
+                <Text style={styles.liveText}>
+                  {dailyLive ? 'LIVE · CLOUD REC' : isRecording && liveMode === 'score_only' ? 'LIVE · SCORE ONLY' : isRecording ? 'LIVE · REC SAFE' : 'LIVE'}
+                </Text>
               </View>
             )}
 
@@ -4338,18 +4614,33 @@ function makeStyles(colors: any, insets: any, layout: CourtsideLayout) {
       justifyContent: 'center',
     },
     halfText: { fontSize: T ? 18 : 15, fontFamily: 'Inter_700Bold' },
-    clockPausedNote: {
+    videoCaptureRow: {
       flexDirection: 'row',
+      flexWrap: 'wrap',
       alignItems: 'center',
+      justifyContent: 'space-between',
       gap: 6,
       marginHorizontal: T ? 10 : 8,
       marginBottom: 8,
       paddingHorizontal: 10,
       paddingVertical: 6,
       borderRadius: 8,
-      backgroundColor: 'rgba(239,68,68,0.16)',
+      backgroundColor: 'rgba(239,68,68,0.13)',
     },
+    videoCaptureState: { flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1, minWidth: 130 },
+    videoPausedState: { backgroundColor: 'rgba(245,158,11,0.17)' },
     clockPausedText: { flex: 1, fontSize: T ? 14 : 12, fontFamily: 'Inter_600SemiBold', color: '#FCA5A5' },
+    videoPausedText: { color: '#FCD34D' },
+    videoCaptureAction: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 5,
+      minHeight: minTarget - 4,
+      paddingHorizontal: 10,
+      borderRadius: 8,
+    },
+    videoCaptureActionText: { fontSize: T ? 13 : 12, fontFamily: 'Inter_700Bold' },
     teamRow: {
       flexDirection: 'row',
       flexWrap: 'wrap',
@@ -4556,6 +4847,22 @@ function makeStyles(colors: any, insets: any, layout: CourtsideLayout) {
       backgroundColor: 'rgba(0,0,0,0.68)',
     },
     dailyStatusText: { flexShrink: 1, color: '#fff', fontSize: 12, fontFamily: 'Inter_600SemiBold', textAlign: 'center' },
+    weakConnectionBanner: {
+      position: 'absolute',
+      bottom: 10,
+      left: 12,
+      right: 12,
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      gap: 8,
+      paddingVertical: 9,
+      paddingHorizontal: 10,
+      borderRadius: 9,
+      borderWidth: 1,
+      borderColor: 'rgba(251,191,36,0.5)',
+      backgroundColor: 'rgba(17,17,17,0.92)',
+    },
+    weakConnectionText: { flex: 1, color: '#FDE68A', fontSize: 12, lineHeight: 17, fontFamily: 'Inter_600SemiBold' },
 
     permBanner: {
       position: 'absolute',
@@ -4743,6 +5050,19 @@ function makeStyles(colors: any, insets: any, layout: CourtsideLayout) {
     sheetTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1 },
     sheetLiveDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: '#EF4444' },
     sheetTitle: { flexShrink: 1, fontSize: 20, fontFamily: 'Inter_700Bold' },
+    liveModeOption: {
+      minHeight: minTarget + 26,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 12,
+      paddingHorizontal: 14,
+      paddingVertical: 12,
+      borderRadius: 12,
+      borderWidth: 1,
+    },
+    liveModeOptionText: { flex: 1, gap: 4 },
+    liveModeOptionTitle: { fontSize: 15, fontFamily: 'Inter_700Bold' },
+    liveModeOptionDescription: { fontSize: 12, lineHeight: 17, fontFamily: 'Inter_400Regular' },
     sheetCloseBtn: { minWidth: minTarget, minHeight: minTarget, alignItems: 'center', justifyContent: 'center' },
     sheetSub: { fontSize: 13, fontFamily: 'Inter_400Regular', lineHeight: 18 },
     codeBox: { borderRadius: 12, borderWidth: 1, padding: 14, alignItems: 'center', gap: 4 },
