@@ -13,6 +13,7 @@ interface StartLiveSessionParams {
   teamName: string;
   requestId: string;
   getToken: () => Promise<string | null>;
+  videoMode?: 'webrtc';
   timeoutMs?: number;
 }
 
@@ -27,6 +28,7 @@ export async function startLiveSession({
   teamName,
   requestId,
   getToken,
+  videoMode,
   timeoutMs = LIVE_SESSION_TIMEOUT_MS,
 }: StartLiveSessionParams): Promise<Response> {
   const controller = new AbortController();
@@ -51,7 +53,12 @@ export async function startLiveSession({
           'Content-Type': 'application/json',
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
-        body: JSON.stringify({ opponent, teamName, requestId }),
+        body: JSON.stringify({
+          opponent,
+          teamName,
+          requestId,
+          ...(videoMode ? { videoMode } : {}),
+        }),
         signal: controller.signal,
       }),
       deadline,

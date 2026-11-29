@@ -81,6 +81,8 @@ let recordingId: string | undefined;
 let recordingStoppedListener: ((event?: any) => void) | undefined;
 let participantUpdatedListener: ((event?: any) => void) | undefined;
 let localVideoTrackListener: ((track: unknown | null) => void) | undefined;
+let networkQualityListener: ((event?: any) => void) | undefined;
+let localNetworkQualityListener: ((quality: unknown) => void) | undefined;
 
 function readLocalVideoTrack(participant?: {
   videoTrack?: unknown | false;
@@ -209,6 +211,7 @@ export async function startDailyBroadcast(
   credentials: DailyRoomCredentials,
   onLocalVideoTrack?: (track: unknown | null) => void,
   cameraFacing: CameraFacing = 'back',
+  onNetworkQuality?: (quality: unknown) => void,
 ): Promise<void> {
   if (activeCall || callStarting || callStopping || callStopPromise) return;
   if (!credentials.url || !credentials.token) {
@@ -223,6 +226,7 @@ export async function startDailyBroadcast(
     activeRoomName = credentials.roomName ?? credentials.url.split('/').pop() ?? '';
     recordingId = undefined;
     localVideoTrackListener = onLocalVideoTrack;
+    localNetworkQualityListener = onNetworkQuality;
     recordingStoppedListener = (event) => {
       if (activeCall !== call) return;
       recordingId =
@@ -232,6 +236,20 @@ export async function startDailyBroadcast(
         recordingId;
     };
     safelyAddDailyListener(call, 'recording-stopped', recordingStoppedListener);
+    networkQualityListener = (event) => {
+      if (activeCall !== call || callStopping) return;
+      const quality =
+        event?.quality ??
+        event?.participant?.networkQuality ??
+        event?.participant?.network_quality ??
+        event?.networkQuality ??
+        event?.network_quality;
+      if (quality !== undefined) {
+        try { localNetworkQualityListener?.(quality); }
+        catch (error) { console.warn('[Daily] Network quality listener failed:', error); }
+      }
+    };
+    safelyAddDailyListener(call, 'network-quality-change', networkQualityListener);
     participantUpdatedListener = (event) => {
       if (activeCall !== call || callStopping) return;
       const participant = event?.participant;
@@ -314,6 +332,7 @@ export async function stopDailyBroadcast(): Promise<DailyRecordingResult | null>
     } finally {
       if (recordingStoppedListener) safelyRemoveDailyListener(call, 'recording-stopped', recordingStoppedListener);
       if (participantUpdatedListener) safelyRemoveDailyListener(call, 'participant-updated', participantUpdatedListener);
+      if (networkQualityListener) safelyRemoveDailyListener(call, 'network-quality-change', networkQualityListener);
       try { localVideoTrackListener?.(null); }
       catch (error) { console.warn('[Daily] Local video cleanup listener failed:', error); }
       await safelyCallDaily(call, 'leave', () => call.leave());
@@ -322,7 +341,9 @@ export async function stopDailyBroadcast(): Promise<DailyRecordingResult | null>
       recordingStartedAt = 0;
       recordingStoppedListener = undefined;
       participantUpdatedListener = undefined;
+      networkQualityListener = undefined;
       localVideoTrackListener = undefined;
+      localNetworkQualityListener = undefined;
     }
   })();
   callStopPromise = stopping;

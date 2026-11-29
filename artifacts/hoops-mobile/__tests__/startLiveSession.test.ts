@@ -110,4 +110,26 @@ describe('startLiveSession', () => {
       expect.objectContaining({ requestId: params.requestId }),
     ]);
   });
+
+  test('requests the server-supported WebRTC session for score-only Live', async () => {
+    const response = { ok: true } as Response;
+    (global.fetch as jest.Mock).mockResolvedValue(response);
+
+    await startLiveSession({
+      apiBase: 'https://example.test',
+      opponent: 'Rivals',
+      teamName: 'Home',
+      requestId: 'score-only-mode-0001',
+      getToken: async () => 'token',
+      videoMode: 'webrtc',
+    });
+
+    const [, options] = (global.fetch as jest.Mock).mock.calls[0];
+    expect(JSON.parse(options.body)).toEqual({
+      opponent: 'Rivals',
+      teamName: 'Home',
+      requestId: 'score-only-mode-0001',
+      videoMode: 'webrtc',
+    });
+  });
 });
