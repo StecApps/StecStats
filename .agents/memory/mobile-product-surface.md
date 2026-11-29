@@ -11,6 +11,12 @@ The desired PWA filming sources are the built-in rear cameras on the coach's iPh
 
 **How to apply:** Prefer the device's built-in rear camera for the PWA; preserve scoring and recording on one device. Do not claim that PWA WebRTC streams gain Daily cloud recording or YouTube relay; the browser's local recorder/upload and native app's Daily recording have different durability limits. Preserve explicit transport selection when changing server live-session behavior. Treat the user's successful nearly hour-long game as evidence for the current workflow, but separately validate reliability and recovery before promising it broadly to customers. Do not assume an App Store release is necessary for a browser-delivered coach workflow.
 
+For the native phone scorekeeper, new users should default to Live video; keep Score only as an explicit choice and continue honoring each coach's saved choice. Do not lower Daily's capture/send quality when changing the default.
+
+**Why:** The owner wants traveling family members to watch games, while keeping the saved film and highlights at today's quality.
+
+**How to apply:** Change only the preference default unless asked to adjust video quality separately; preserve the current Daily camera resolution, cloud recording profile, and quality-optimized send settings.
+
 The owner has decided not to pursue App Store or Play Store release for this product; customer acquisition and publishing should focus on the browser PWA.
 
 **Why:** After months of attempts, the recording behavior that works in the PWA has not transferred reliably to the native builds. Advertising install availability or treating native release as the gate to selling would misrepresent the product.

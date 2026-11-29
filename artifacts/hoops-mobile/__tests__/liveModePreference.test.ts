@@ -19,11 +19,11 @@ const storage = AsyncStorage as jest.Mocked<typeof AsyncStorage>;
 describe('Live mode preference', () => {
   beforeEach(() => jest.clearAllMocks());
 
-  test('defaults to score-only when no choice has been saved', async () => {
+  test('defaults to Live video when no choice has been saved', async () => {
     storage.getItem.mockResolvedValue(null);
 
-    await expect(loadLiveModePreference()).resolves.toBe('score_only');
-    expect(DEFAULT_LIVE_MODE).toBe('score_only');
+    await expect(loadLiveModePreference()).resolves.toBe('live_video');
+    expect(DEFAULT_LIVE_MODE).toBe('live_video');
   });
 
   test('loads and saves the coach’s last choice on the device', async () => {
@@ -36,6 +36,6 @@ describe('Live mode preference', () => {
 
   test('ignores invalid stored values', async () => {
     storage.getItem.mockResolvedValue('unexpected');
-    await expect(loadLiveModePreference()).resolves.toBe('score_only');
+    await expect(loadLiveModePreference()).resolves.toBe('live_video');
   });
 });
