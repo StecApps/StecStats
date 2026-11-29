@@ -285,10 +285,18 @@ describe('iPad recording safeguards', () => {
     expect(source).toContain('if (recordingStartedRef.current || isRecording) {');
     expect(source).toContain('Recording protected — start Live before recording.');
     expect(source).not.toContain('Live video started — recording is still protected.');
-    expect(source).toContain('Live video is active. Share the link after recording.');
+    expect(source).toContain(
+      'if (isLive) {\n              setShowGoLiveSheet(true);\n              return;\n            }\n            if (recordingStartedRef.current || isRecording) {',
+    );
+    const startLive = source.slice(
+      source.indexOf('async function startLiveBroadcast'),
+      source.indexOf('// ─── WebRTC broadcaster helpers'),
+    );
+    expect(startLive).toContain('if (recordingStartedRef.current || isRecording) {');
     expect(source).toContain('setShowGoLiveSheet(false);');
     expect(source).toContain('<Ionicons name="lock-closed"');
     expect(source).toContain('LIVE · REC SAFE');
+    expect(source).toContain('LIVE · SCORE ONLY');
     expect(source).toContain("supportedOrientations={['portrait', 'landscape']}");
     expect(source).not.toContain('if ((recordingStartedRef.current || isRecording) && !sharedCameraMode) {');
   });

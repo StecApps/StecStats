@@ -455,9 +455,9 @@ describe('ScorekeeperScreen — Go Live button + LIVE badge', () => {
 
     test('LIVE badge renders inside the collapsed overlay after broadcast starts', async () => {
       const tree = await buildLiveCollapsedTree();
-      // The previewHiddenOverlay renders {isLive && <LIVE badge>} which contains
-      // the text "LIVE".  It must survive the preview collapse.
-      expect(treeHasText(tree.toJSON(), 'LIVE')).toBe(true);
+      // The previewHiddenOverlay keeps the selected mode's status visible after
+      // the camera preview collapses; Daily Live now uses a descriptive label.
+      expect(treeHasText(tree.toJSON(), 'LIVE · CLOUD REC')).toBe(true);
     });
 
     test('no LIVE badge is shown in the collapsed overlay when not streaming', async () => {

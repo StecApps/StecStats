@@ -55,10 +55,13 @@ describe('Daily cloud recording migration guards', () => {
 
   test('starts the optional YouTube relay only after Daily joins; Daily failure still rolls back', () => {
     expect(relay).toContain('/youtube/start');
-    expect(scorekeeper).toContain('await startDailyBroadcast(daily, setDailyLocalVideoTrack, cameraFacing)');
+    expect(scorekeeper).toContain("if (liveModeRef.current === 'live_video') {");
+    expect(scorekeeper).toContain(
+      'await startDailyBroadcast(\n          daily!,\n          setDailyLocalVideoTrack,\n          cameraFacing,\n          receiveDailyNetworkQuality,\n        );',
+    );
     expect(scorekeeper).toContain('await stopLiveBroadcast(code)');
     expect(scorekeeper).toContain('startOptionalYoutubeRelay(API_BASE, code, getToken)');
-    expect(scorekeeper).toContain('if (daily.youtubeRelayAvailable)');
+    expect(scorekeeper).toContain('if (daily!.youtubeRelayAvailable)');
     expect(scorekeeper).toContain('youtubeRelayAvailable: payload.youtubeRelayAvailable === true');
     expect(scorekeeper).toContain('youtubeLiveDistributedRef.current = relay.distributed');
     expect(relay).toContain('YOUTUBE_NOT_CONNECTED');
@@ -90,6 +93,14 @@ describe('Daily cloud recording migration guards', () => {
     expect(daily).toContain("layout: { preset: 'default', max_cam_streams: 1 }");
     expect(scorekeeper).toContain('recordVideo && !dailyRecordingCodeRef.current');
     expect(daily).not.toContain("layout: { preset: 'single-participant' }");
+  });
+
+  test('routes Score only through signaling without taking the camera from the local recorder', () => {
+    expect(scorekeeper).toContain("if (liveModeRef.current === 'live_video' && !daily) {");
+    expect(scorekeeper).toContain("...(mode === 'score_only' ? { videoMode: 'webrtc' as const } : {})");
+    expect(scorekeeper).toContain("liveModeRef.current === 'score_only' || (recordVideo && !sharedCameraMode)");
+    expect(scorekeeper).toContain("if (isLive && liveCode && liveMode === 'score_only')");
+    expect(scorekeeper).toContain('void startRecordingRef.current?.();');
   });
 
   test('does not call Daily input updates through the unsupported native runtime', () => {
