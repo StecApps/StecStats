@@ -1,4 +1,3 @@
-import RecordingIntegrityNotice from "@/components/recording-integrity-notice";
 import { useMemo, useState } from "react";
 import {
   useListAllGames,
@@ -16,6 +15,7 @@ import {
   Activity,
   ArrowRight,
   CalendarDays,
+  ChevronDown,
   ChevronRight,
   CircleDot,
   Crosshair,
@@ -30,6 +30,7 @@ import {
   Trophy,
   Users,
   X,
+  AlertTriangle,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { PlayerTeamDetails } from "@/pages/dashboard";
@@ -41,6 +42,21 @@ export function seasonYearStart(date: string): number {
   const year = Number(date.slice(0, 4));
   const month = Number(date.slice(5, 7));
   return month >= 8 ? year : year - 1;
+}
+
+const TEAM_ACCENTS = [
+  { color: "hsl(174 58% 54%)", label: "teal" },
+  { color: "hsl(24 82% 62%)", label: "coral" },
+  { color: "hsl(82 57% 58%)", label: "lime" },
+  { color: "hsl(202 72% 62%)", label: "sky" },
+  { color: "hsl(43 82% 62%)", label: "gold" },
+  { color: "hsl(335 62% 66%)", label: "rose" },
+] as const;
+
+/** Stable color assignment: a team's accent never changes with sort or filtering. */
+export function teamAccentForId(teamId: number) {
+  const index = Math.abs(Math.trunc(teamId)) % TEAM_ACCENTS.length;
+  return TEAM_ACCENTS[index];
 }
 
 function seasonLabel(start: number): string {
@@ -55,6 +71,17 @@ function dateLabel(date: string): string {
     : new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric" }).format(parsed);
 }
 
+/** Inclusive game-date span, presented chronologically regardless of row order. */
+export function teamDateRange(games: Game[]): { startDate: string; endDate: string; label: string } {
+  const dates = games.map((game) => game.date.slice(0, 10)).sort();
+  if (dates.length === 0) return { startDate: "", endDate: "", label: "No dates" };
+  const startDate = dates[0];
+  const endDate = dates[dates.length - 1];
+  const startLabel = dateLabel(startDate);
+  const endLabel = dateLabel(endDate);
+  return { startDate, endDate, label: startDate === endDate ? startLabel : `${startLabel} – ${endLabel}` };
+}
+
 function record(games: Game[]) {
   return {
     wins: games.filter((game) => game.result === "W").length,
@@ -64,6 +91,10 @@ function record(games: Game[]) {
 
 type TeamGroup = { id: number; name: string; sport: string; games: Game[] };
 type SeasonGroup = { year: number; teams: TeamGroup[]; games: Game[] };
+
+export function teamGroupDomId(seasonYear: number, teamId: number): string {
+  return `games-season-${seasonYear}-team-${teamId}`;
+}
 
 function isSoccerGame(sport: string, lines: PlayerGameStatLine[]): boolean {
   return sport.toLowerCase() === "soccer" ||
@@ -208,6 +239,7 @@ function GameRow({ game, sport, selectedPlayerId }: {
   sport: string;
   selectedPlayerId: string;
 }) {
+  const [warningOpen, setWarningOpen] = useState(false);
   const lines = selectedPlayerId === "all"
     ? game.stats ?? []
     : (game.stats ?? []).filter((stat) => stat.playerId === Number(selectedPlayerId));
@@ -230,16 +262,20 @@ function GameRow({ game, sport, selectedPlayerId }: {
         { icon: Crosshair, label: "3PT", value: `${total("threeMade")}/${total("threeAttempted")}` },
       ];
   const hasStats = lines.length > 0;
+  const hasRecordingWarning = game.recordingStatus !== "verified" && game.recordingStatus !== "none";
+  const recordingWarning = game.recordingMessage || (game.recordingStatus === "incomplete"
+    ? "Incomplete recording — some full-game footage may be missing. Source footage and stats are retained."
+    : "Recording unverified — full-game footage and reels may be incomplete. Source footage and stats are retained.");
 
   return (
     <article
       data-testid={`row-game-${game.id}`}
-      className="group relative border-t border-border/50 bg-card/30 transition-colors hover:bg-accent/35 first:border-t-0"
+      className="group relative border-t border-border/50 bg-card/25 transition-colors hover:bg-accent/25 first:border-t-0"
     >
-      <div className="flex flex-col gap-3 px-4 py-4 sm:px-5 lg:flex-row lg:items-center lg:gap-5">
-        <div className="flex min-w-0 items-center gap-3 sm:gap-4 lg:w-[320px] lg:shrink-0 xl:w-[380px]">
+      <div className="flex flex-col gap-2 px-3 py-3 sm:px-4 lg:flex-row lg:items-center lg:gap-4">
+        <div className="flex min-w-0 items-center gap-2.5 lg:w-[300px] lg:shrink-0 xl:w-[340px]">
           <div
-            className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-md border font-display text-2xl leading-none ${
+            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded border font-display text-xl leading-none ${
               game.result === "W"
                 ? "border-primary/35 bg-primary/10 text-primary"
                 : "border-border bg-muted/45 text-muted-foreground"
@@ -250,29 +286,29 @@ function GameRow({ game, sport, selectedPlayerId }: {
           </div>
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2">
-              <h4 className="truncate font-display text-[1.45rem] leading-none tracking-wide text-foreground">
-                vs {game.opponent}
+              <h4 className="truncate font-display text-xl leading-none tracking-wide text-foreground sm:text-[1.35rem]">
+                {game.opponent}
               </h4>
               {game.videoObjectPath && (
                 <Film className="h-3.5 w-3.5 shrink-0 text-primary" aria-label="Video available" />
               )}
             </div>
-            <p className="mt-1.5 flex items-center gap-1.5 text-xs text-muted-foreground">
+            <p className="mt-1 flex items-center gap-1.5 text-[11px] text-muted-foreground">
               <CalendarDays className="h-3 w-3" aria-hidden="true" />
               {dateLabel(game.date)}
             </p>
           </div>
           <div className="shrink-0 text-right">
-            <div data-testid={`text-score-${game.id}`} className="font-display text-[1.85rem] leading-none tracking-wide tabular-nums text-foreground">
+            <div data-testid={`text-score-${game.id}`} className="font-display text-[1.55rem] leading-none tracking-wide tabular-nums text-foreground">
               {game.teamScore}<span className="mx-1 text-muted-foreground/40">:</span>{game.opponentScore}
             </div>
-            <span className="font-mono text-[9px] uppercase tracking-[0.16em] text-muted-foreground">Final</span>
+            <span className="font-mono text-[8px] uppercase tracking-[0.16em] text-muted-foreground">Final</span>
           </div>
         </div>
 
-        <div className="min-w-0 flex-1 border-t border-border/40 pt-2 lg:border-l lg:border-t-0 lg:py-0 lg:pl-5">
+        <div className="min-w-0 flex-1 border-t border-border/40 pt-2 lg:border-l lg:border-t-0 lg:py-0 lg:pl-4">
           {hasStats ? (
-            <div className="-mr-4 overflow-x-auto [scrollbar-width:thin] [scrollbar-color:hsl(var(--border))_transparent] sm:-mr-5" aria-label={selectedPlayerId === "all" ? "Combined player stats" : "Selected player stats"}>
+            <div className="-mr-3 overflow-x-auto [scrollbar-width:thin] [scrollbar-color:hsl(var(--border))_transparent] sm:-mr-4" aria-label={selectedPlayerId === "all" ? "Combined player stats" : "Selected player stats"}>
               <div className="flex w-max items-center">
                 {statItems.map((item) => <StatItem key={item.label} {...item} />)}
               </div>
@@ -286,21 +322,55 @@ function GameRow({ game, sport, selectedPlayerId }: {
           href={`/record/${game.id}${selectedPlayerId === "all" ? "" : `?playerId=${encodeURIComponent(selectedPlayerId)}`}`}
           data-testid={`link-game-${game.id}`}
           aria-label={`View ${game.opponent} game details and reels`}
-          className="inline-flex shrink-0 items-center justify-center gap-2 self-start rounded-md border border-border bg-background/50 px-3 py-2 text-xs font-semibold uppercase tracking-wider text-foreground transition-colors hover:border-primary/60 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary lg:self-auto"
+          className="inline-flex min-h-9 shrink-0 items-center justify-center gap-1.5 self-start rounded border border-border bg-background/50 px-2.5 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-foreground transition-colors hover:border-primary/60 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary lg:self-auto"
         >
-           Game Details <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+           Game Details <ArrowRight className="h-3 w-3" aria-hidden="true" />
         </Link>
       </div>
-       <div className="border-t border-border/30 px-4 py-3 sm:px-5">
-         {game.videoObjectPath ? (
-           <div className="space-y-3">
-             <GameVideoLinks game={game} playerId={selectedPlayerId} />
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-border/30 px-3 py-2 sm:px-4">
+        {game.videoObjectPath ? (
+          <div className="min-w-0 flex-1">
+            <GameVideoLinks game={game} playerId={selectedPlayerId} showRecordingNotice={false} />
+          </div>
+        ) : (
+          <p className="text-[11px] text-muted-foreground">No video recorded for this game</p>
+        )}
+        {hasRecordingWarning && (
+          <div className="relative min-w-0">
+            <button
+              type="button"
+              aria-expanded={warningOpen}
+              aria-label={warningOpen ? "Hide recording warning" : "Show recording warning"}
+              title={recordingWarning}
+              onClick={() => setWarningOpen((open) => !open)}
+              className="inline-flex max-w-full items-center gap-1 rounded border border-amber-500/35 bg-amber-500/10 px-2 py-1 text-[10px] font-semibold text-amber-200 hover:bg-amber-500/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+              data-testid={`button-recording-warning-${game.id}`}
+            >
+              <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />
+              <span className="truncate">Recording {game.recordingStatus === "incomplete" ? "incomplete" : "unverified"}</span>
+              <ChevronDown className={`h-3 w-3 shrink-0 transition-transform ${warningOpen ? "rotate-180" : ""}`} aria-hidden="true" />
+            </button>
+            {warningOpen && (
+              <p role="status" className="absolute right-0 top-full z-20 mt-1 w-[min(18rem,calc(100vw-2rem))] rounded border border-amber-500/40 bg-background p-2.5 text-xs leading-relaxed text-amber-100 shadow-xl" data-testid={`text-recording-warning-${game.id}`}>
+                {recordingWarning}
+              </p>
+            )}
+          </div>
+        )}
+        {game.videoObjectPath && (
+          <details className="ml-auto shrink-0" data-testid={`panel-film-options-${game.id}`}>
+            <summary
+              className="group flex min-h-8 cursor-pointer list-none items-center gap-1 rounded border border-border/70 px-2 py-1 font-mono text-[9px] uppercase tracking-wider text-muted-foreground hover:border-primary/50 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary [&::-webkit-details-marker]:hidden"
+              data-testid={`toggle-film-options-${game.id}`}
+            >
+              <ChevronDown className="h-3 w-3 transition-transform group-open:rotate-180" aria-hidden="true" />
+              Film options
+            </summary>
+            <div className="mt-2 rounded-md border border-border/60 bg-background/70 p-3">
               <FullFilmActions gameId={game.id} downloadTestId={`download-full-film-card-${game.id}`} />
-           </div>
-         ) : (
-           game.recordingStatus === "uncertain" ? <RecordingIntegrityNotice {...game} />
-             : <p className="text-xs text-muted-foreground">No video recorded for this game</p>
-         )}
+            </div>
+          </details>
+        )}
        </div>
     </article>
   );
@@ -330,6 +400,7 @@ export default function Games() {
   const [teamId, setTeamId] = useState("all");
   const [playerId, setPlayerId] = useState("all");
   const [search, setSearch] = useState("");
+  const [seasonOpenOverrides, setSeasonOpenOverrides] = useState<Record<number, boolean>>({});
 
   const games = gamesQuery.data ?? [];
   const teams = teamsQuery.data ?? [];
@@ -355,9 +426,20 @@ export default function Games() {
     [games, teamId, playerId, search],
   );
   const grouped = useMemo(() => groupGames(filtered, teams), [filtered, teams]);
+  const jumpGroups = useMemo(
+    () => grouped.flatMap((season) => season.teams.map((team) => ({ seasonYear: season.year, team }))),
+    [grouped],
+  );
   const tally = record(filtered);
   const filtersActive = teamId !== "all" || playerId !== "all" || search.trim() !== "";
   const resetFilters = () => { setTeamId("all"); setPlayerId("all"); setSearch(""); };
+  const jumpToTeam = (seasonYear: number, targetTeamId: number, seasonIndex: number) => {
+    const isOpen = seasonOpenOverrides[seasonYear] ?? seasonIndex === 0;
+    if (!isOpen) setSeasonOpenOverrides((current) => ({ ...current, [seasonYear]: true }));
+    window.setTimeout(() => {
+      document.getElementById(teamGroupDomId(seasonYear, targetTeamId))?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, isOpen ? 0 : 80);
+  };
 
   return (
     <div className="flex w-full min-w-0 flex-col gap-7 pb-20 md:pb-6">
@@ -458,6 +540,35 @@ export default function Games() {
               {filtersActive && <Button data-testid="button-clear-games-filters" type="button" variant="ghost" onClick={resetFilters} className="h-10 gap-1.5 text-muted-foreground"><X className="h-4 w-4" /> Clear</Button>}
             </section>
 
+            {filtered.length > 0 && jumpGroups.length > 1 && (
+              <nav aria-label="Jump to team groups" data-testid="row-jump-to" className="flex min-w-0 items-center gap-2 overflow-x-auto border-b border-border/60 pb-3 [scrollbar-width:thin]">
+                <span className="sticky left-0 z-10 shrink-0 bg-background pr-1 font-mono text-[9px] font-bold uppercase tracking-[0.16em] text-muted-foreground">Jump to</span>
+                {jumpGroups.map(({ seasonYear, team }) => {
+                  const accent = teamAccentForId(team.id);
+                  const seasonIndex = grouped.findIndex((season) => season.year === seasonYear);
+                  return (
+                    <button
+                      key={`${seasonYear}-${team.id}`}
+                      type="button"
+                      onClick={() => jumpToTeam(seasonYear, team.id, seasonIndex)}
+                      data-testid={`button-jump-team-${seasonYear}-${team.id}`}
+                      className="inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                      style={{
+                        borderColor: `color-mix(in srgb, ${accent.color} 44%, transparent)`,
+                        backgroundColor: `color-mix(in srgb, ${accent.color} 12%, transparent)`,
+                      }}
+                      aria-label={`${team.name}, ${seasonLabel(seasonYear)}, ${team.games.length} ${team.games.length === 1 ? "game" : "games"}`}
+                    >
+                      <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: accent.color }} aria-hidden="true" />
+                      <span className="max-w-36 truncate">{team.name}</span>
+                      <span className="font-mono text-[8px] text-muted-foreground">{seasonLabel(seasonYear)}</span>
+                      <span className="font-mono text-[9px] text-muted-foreground">{team.games.length}</span>
+                    </button>
+                  );
+                })}
+              </nav>
+            )}
+
             {games.length === 0 ? (
               <div data-testid="status-games-empty" className="relative overflow-hidden rounded-xl border border-dashed border-primary/30 bg-card/40 px-6 py-14 text-center">
                 <Trophy className="mx-auto mb-4 h-10 w-10 text-primary/70" strokeWidth={1.3} aria-hidden="true" />
@@ -476,22 +587,33 @@ export default function Games() {
               </div>
             ) : (
               <div className="space-y-9">
-                {grouped.map((season) => {
+                {grouped.map((season, seasonIndex) => {
                   const seasonRecord = record(season.games);
+                  const isSeasonOpen = seasonOpenOverrides[season.year] ?? seasonIndex === 0;
                   return (
                     <section key={season.year} aria-label={`${seasonLabel(season.year)} season`} data-testid={`section-season-${season.year}`}>
-                      <details className="group">
+                      <details
+                        className="group"
+                        open={isSeasonOpen}
+                        data-testid={`details-season-${season.year}`}
+                        onToggle={(event) => {
+                          const open = event.currentTarget.open;
+                          setSeasonOpenOverrides((current) => current[season.year] === open
+                            ? current
+                            : { ...current, [season.year]: open });
+                        }}
+                      >
                         <summary
                           data-testid={`toggle-season-${season.year}`}
-                          className="cursor-pointer list-none border-b border-primary/30 pb-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary [&::-webkit-details-marker]:hidden"
+                          className="cursor-pointer list-none rounded-t-lg border border-primary/25 bg-card/55 px-4 py-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:px-6 sm:py-5 [&::-webkit-details-marker]:hidden"
                         >
-                          <div className="flex flex-wrap items-end justify-between gap-2">
-                            <div className="flex items-baseline gap-3">
-                              <span className="font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-primary">Season</span>
-                              <h2 className="font-display text-4xl uppercase leading-none text-secondary">{seasonLabel(season.year)}</h2>
-                              <ChevronRight className="h-4 w-4 self-center text-primary transition-transform group-open:rotate-90" aria-hidden="true" />
+                          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+                            <div className="flex min-w-0 items-center gap-3">
+                              <span className="font-mono text-[9px] font-bold uppercase tracking-[0.22em] text-primary sm:text-[10px]">Season</span>
+                              <h2 className="font-display text-5xl uppercase leading-[0.82] tracking-wide text-secondary sm:text-6xl">{seasonLabel(season.year)}</h2>
+                              <ChevronRight className="h-4 w-4 shrink-0 text-primary transition-transform group-open:rotate-90" aria-hidden="true" />
                             </div>
-                            <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground">
+                            <span className="font-mono text-[10px] uppercase tracking-[0.13em] text-muted-foreground">
                               {season.games.length} {season.games.length === 1 ? "game" : "games"} <span className="mx-1 text-primary/60">/</span> {seasonRecord.wins}W–{seasonRecord.losses}L
                             </span>
                           </div>
@@ -501,24 +623,41 @@ export default function Games() {
                             playerName={playerId === "all" ? "All players combined" : playerOptions.find(([id]) => id === Number(playerId))?.[1] ?? "Selected player"}
                             scopeLabel={search.trim() ? "Matching games" : teamId !== "all" ? "Team season totals" : "Season totals"}
                           />
-                          <span className="mt-2 block font-mono text-[10px] uppercase tracking-widest text-primary group-open:hidden">View games ↓</span>
-                          <span className="mt-2 hidden font-mono text-[10px] uppercase tracking-widest text-primary group-open:block">Hide games ↑</span>
+                          <span className="mt-3 block font-mono text-[9px] uppercase tracking-[0.16em] text-primary group-open:hidden">Open season to view games</span>
+                          <span className="mt-3 hidden font-mono text-[9px] uppercase tracking-[0.16em] text-primary group-open:block">Games shown · tap to collapse</span>
                         </summary>
-                        <div className="space-y-5 pt-4">
+                        <div className="space-y-7 pt-5">
                           {season.teams.map((team) => {
                             const teamRecord = record(team.games);
+                            const accent = teamAccentForId(team.id);
+                            const dateRange = teamDateRange(team.games);
                             return (
-                              <div key={team.id} className="overflow-hidden rounded-lg border border-border/70 bg-card/25">
-                                <div className="flex flex-wrap items-center justify-between gap-2 bg-muted/25 px-4 py-3 sm:px-5">
+                              <div
+                                key={team.id}
+                                id={teamGroupDomId(season.year, team.id)}
+                                data-testid={`group-season-team-${season.year}-${team.id}`}
+                                className="scroll-mt-[4.5rem] rounded-r-lg border-y border-r border-border/70 bg-card/25 md:scroll-mt-[7rem]"
+                                style={{ borderLeft: `6px solid ${accent.color}` }}
+                              >
+                                  <div
+                                  className="sticky top-14 z-20 flex min-h-[4.5rem] flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-border/50 px-3 py-2.5 shadow-lg shadow-background/15 backdrop-blur-md sm:px-5 md:top-[6.25rem] xl:top-24"
+                                  style={{ backgroundColor: `color-mix(in srgb, ${accent.color} 16%, hsl(var(--card) / 0.96))` }}
+                                >
                                   <div className="flex min-w-0 items-center gap-2.5">
-                                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded border border-primary/30 bg-primary/10 text-primary">
+                                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded border" style={{
+                                      borderColor: `color-mix(in srgb, ${accent.color} 55%, transparent)`,
+                                      backgroundColor: `color-mix(in srgb, ${accent.color} 20%, transparent)`,
+                                      color: accent.color,
+                                    }}>
                                       {team.sport.toLowerCase() === "soccer" ? <Goal className="h-4 w-4" /> : <CircleDot className="h-4 w-4" />}
                                     </span>
-                                    <h3 className="truncate font-display text-2xl uppercase leading-none tracking-wide text-foreground" data-testid={`text-season-team-${season.year}-${team.id}`}>{team.name}</h3>
-                                    <ChevronRight className="h-3.5 w-3.5 shrink-0 text-primary/60" aria-hidden="true" />
+                                    <div className="min-w-0">
+                                      <h3 className="truncate font-display text-2xl uppercase leading-none tracking-wide text-foreground sm:text-3xl" data-testid={`text-season-team-${season.year}-${team.id}`}>{team.name}</h3>
+                                      <p className="mt-1 truncate font-mono text-[9px] uppercase tracking-[0.12em] text-muted-foreground sm:text-[10px]">{dateRange.label}</p>
+                                    </div>
                                   </div>
-                                  <span className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
-                                    {team.games.length} {team.games.length === 1 ? "game" : "games"} · {teamRecord.wins}W–{teamRecord.losses}L
+                                  <span className="shrink-0 font-mono text-[9px] uppercase tracking-wider text-muted-foreground sm:text-[10px]">
+                                    {team.games.length} {team.games.length === 1 ? "game" : "games"} <span className="mx-1 text-foreground/25">·</span> <strong className="font-bold text-foreground">{teamRecord.wins}W–{teamRecord.losses}L</strong>
                                   </span>
                                 </div>
                                 <div>

@@ -10,11 +10,13 @@ export default function GameVideoLinks({
   playerId,
   inDetails = false,
   showLowlights = true,
+  showRecordingNotice = true,
 }: {
   game: VideoGame;
   playerId?: string;
   inDetails?: boolean;
   showLowlights?: boolean;
+  showRecordingNotice?: boolean;
 }) {
   const items = [
     { section: "highlights", label: "Highlights", icon: Sparkles, status: game.highlightStatus },
@@ -24,7 +26,7 @@ export default function GameVideoLinks({
 
   return (
     <div>
-    <RecordingIntegrityNotice recordingStatus={game.recordingStatus} recordingMessage={game.recordingMessage} />
+    {showRecordingNotice && <RecordingIntegrityNotice recordingStatus={game.recordingStatus} recordingMessage={game.recordingMessage} />}
     <nav aria-label="Game videos" className="flex flex-wrap gap-2">
       {items.map(({ section, label, icon: Icon, status }) => {
         const query = new URLSearchParams({ video: section });
