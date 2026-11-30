@@ -558,6 +558,32 @@ final class HoopsCameraSessionController: NSObject, AVCaptureFileOutputRecording
     }
   }
 
+  func recordingDiagnostics(promise: Promise) {
+    sessionQueue.async {
+      let recording = self.movieOutput.isRecording
+      let duration = CMTimeGetSeconds(self.movieOutput.recordedDuration)
+      let fileSize: Int64
+      if recording {
+        let attributes = try? FileManager.default.attributesOfItem(
+          atPath: self.movieOutput.outputFileURL.path
+        )
+        fileSize = (attributes?[.size] as? NSNumber)?.int64Value ?? 0
+      } else {
+        fileSize = 0
+      }
+      let safeDuration = duration.isFinite && duration > 0 ? duration : 0
+      let bitrate = safeDuration > 0
+        ? Int64((Double(fileSize) * 8 / safeDuration).rounded())
+        : 0
+      promise.resolve([
+        "isRecording": recording,
+        "fileSizeBytes": fileSize,
+        "durationSeconds": safeDuration,
+        "bitrateBitsPerSecond": bitrate
+      ])
+    }
+  }
+
   // App-owned Application Support survives cache purges. Never back up large
   // game masters to iCloud; the server attachment is their eventual backup.
   func recordingDirectory() throws -> URL {

@@ -26,6 +26,13 @@ describe('Daily local recording native capability', () => {
   test('falls back when the native module is absent', () => {
     const camera = loadCamera(null);
     expect(camera.isHoopsCameraDailyLocalRecordingAvailable()).toBe(false);
+    return expect(camera.getHoopsCameraRecordingDiagnosticsAsync()).resolves.toEqual({
+      supported: false,
+      isRecording: false,
+      fileSizeBytes: 0,
+      durationSeconds: 0,
+      bitrateBitsPerSecond: 0,
+    });
   });
 
   test('requires explicit native capability and the complete existing WebRTC bridge', () => {
@@ -42,5 +49,26 @@ describe('Daily local recording native capability', () => {
       },
     );
     expect(camera.isHoopsCameraDailyLocalRecordingAvailable()).toBe(true);
+  });
+
+  test('returns native recording state and measured bitrate when available', async () => {
+    const camera = loadCamera({
+      supportsDailyLocalRecording: true,
+      startRecordingAsync: jest.fn(),
+      stopRecordingAsync: jest.fn(),
+      getRecordingDiagnosticsAsync: jest.fn().mockResolvedValue({
+        isRecording: true,
+        fileSizeBytes: 8_000_000,
+        durationSeconds: 8,
+        bitrateBitsPerSecond: 8_000_000,
+      }),
+    });
+    await expect(camera.getHoopsCameraRecordingDiagnosticsAsync()).resolves.toEqual({
+      supported: true,
+      isRecording: true,
+      fileSizeBytes: 8_000_000,
+      durationSeconds: 8,
+      bitrateBitsPerSecond: 8_000_000,
+    });
   });
 });

@@ -88,6 +88,10 @@ public final class HoopsCameraModule: Module {
       controller.stopRecording(promise: promise)
     }
 
+    AsyncFunction("getRecordingDiagnosticsAsync") { (promise: Promise) in
+      controller.recordingDiagnostics(promise: promise)
+    }
+
     AsyncFunction("startMjpegAsync") { (promise: Promise) in
       controller.startMjpeg(promise: promise)
     }

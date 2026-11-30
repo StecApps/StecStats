@@ -82,6 +82,12 @@ type HoopsCameraNativeModule = {
   requestPermissionsAsync(): Promise<HoopsCameraPermissionStatus>;
   startRecordingAsync(muted: boolean): Promise<HoopsCameraRecording>;
   stopRecordingAsync(): Promise<HoopsCameraRecording>;
+  getRecordingDiagnosticsAsync?: () => Promise<{
+    isRecording: boolean;
+    fileSizeBytes: number;
+    durationSeconds: number;
+    bitrateBitsPerSecond: number;
+  }>;
   startMjpegAsync?: () => Promise<void>;
   stopMjpegAsync?: () => Promise<void>;
   suspendForSharingAsync(): Promise<void>;
@@ -226,6 +232,38 @@ export function startHoopsCameraRecordingAsync(muted = false): Promise<HoopsCame
 
 export function stopHoopsCameraRecordingAsync(): Promise<HoopsCameraRecording> {
   return requireHoopsCamera().stopRecordingAsync();
+}
+
+export type HoopsCameraRecordingDiagnostics = {
+  supported: boolean;
+  isRecording: boolean;
+  fileSizeBytes: number;
+  durationSeconds: number;
+  bitrateBitsPerSecond: number;
+};
+
+export async function getHoopsCameraRecordingDiagnosticsAsync(): Promise<HoopsCameraRecordingDiagnostics> {
+  const getDiagnostics = nativeModule?.getRecordingDiagnosticsAsync;
+  if (typeof getDiagnostics !== 'function') {
+    return {
+      supported: false,
+      isRecording: false,
+      fileSizeBytes: 0,
+      durationSeconds: 0,
+      bitrateBitsPerSecond: 0,
+    };
+  }
+  try {
+    return { supported: true, ...(await getDiagnostics.call(nativeModule)) };
+  } catch {
+    return {
+      supported: false,
+      isRecording: false,
+      fileSizeBytes: 0,
+      durationSeconds: 0,
+      bitrateBitsPerSecond: 0,
+    };
+  }
 }
 
 /** Only the guarded Daily local-copy adapter should use these entry points. */

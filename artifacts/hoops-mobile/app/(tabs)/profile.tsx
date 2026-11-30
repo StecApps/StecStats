@@ -29,6 +29,7 @@ import { getManageBillingLabel, openStoreSubscriptions } from '@/lib/manageBilli
 import { openContactSupport } from '@/lib/supportConfig';
 import { clearDeletedAccountDataThenSignOut } from '@/lib/accountDeletionCleanup';
 import { PUBLIC_LEGAL_LINKS } from '@/lib/legalLinks';
+import { getHoopsCameraRecordingDiagnosticsAsync, type HoopsCameraRecordingDiagnostics } from '@/modules/hoops-camera/src';
 
 const API_BASE = process.env.EXPO_PUBLIC_DOMAIN
   ? `https://${process.env.EXPO_PUBLIC_DOMAIN}`
@@ -150,6 +151,22 @@ export default function ProfileScreen() {
   const [editFirstName, setEditFirstName] = useState('');
   const [editLastName, setEditLastName] = useState('');
   const [savingName, setSavingName] = useState(false);
+  const [cameraDiagnostics, setCameraDiagnostics] = useState<HoopsCameraRecordingDiagnostics | null>(null);
+
+  useEffect(() => {
+    if (!__DEV__) return;
+    let active = true;
+    const refresh = async () => {
+      const diagnostics = await getHoopsCameraRecordingDiagnosticsAsync();
+      if (active) setCameraDiagnostics(diagnostics);
+    };
+    void refresh();
+    const timer = setInterval(() => void refresh(), 1_000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, []);
 
   // Displayed name: prefer DB-stored name, fall back to Clerk identity
   const storedFirst = meData?.firstName ?? null;
@@ -510,6 +527,28 @@ export default function ProfileScreen() {
         value={Constants.expoConfig?.version ?? '1.0.0'}
         colors={colors}
       />
+      {__DEV__ && (
+        <View
+          testID="live-local-copy-diagnostic"
+          style={{
+            backgroundColor: colors.card,
+            borderColor: colors.border,
+            borderWidth: 1,
+            borderRadius: 10,
+            padding: 12,
+            marginBottom: 12,
+          }}
+        >
+          <Text style={{ color: colors.foreground, fontFamily: 'Inter_600SemiBold', fontSize: 13 }}>
+            Developer diagnostic · Live local copy
+          </Text>
+          <Text style={{ color: colors.mutedForeground, fontFamily: 'Inter_400Regular', fontSize: 12, marginTop: 5 }}>
+            {cameraDiagnostics?.supported
+              ? `${cameraDiagnostics.isRecording ? 'Recording' : 'Not recording'} · ${(cameraDiagnostics.bitrateBitsPerSecond / 1_000_000).toFixed(2)} Mbps`
+              : 'Native recording diagnostics unavailable in this build'}
+          </Text>
+        </View>
+      )}
       <Text style={styles.brandCredit}>StecStats by Stecco LLC</Text>
 
       {/* Account */}
