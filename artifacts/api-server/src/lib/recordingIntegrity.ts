@@ -8,6 +8,32 @@ export type RecordingGame = {
   videoHalftimeGapMs?: number | null;
 };
 export type RecordingEvent = { playerId?: number | null; videoTimestampMs: number; delta: number; statField: string };
+export type LiveFilmSource = { kind: "local" | "daily"; objectPath: string };
+
+/** Prefer the local master only when its packet timeline verifies as complete. */
+export function chooseLiveFilmSource(input: {
+  localObjectPath: string | null | undefined;
+  dailyObjectPath: string | null | undefined;
+  localRecordingStatus: string | null | undefined;
+}): LiveFilmSource | null {
+  if (input.localObjectPath && input.localRecordingStatus === "verified") {
+    return { kind: "local", objectPath: input.localObjectPath };
+  }
+  if (input.dailyObjectPath) return { kind: "daily", objectPath: input.dailyObjectPath };
+  if (input.localObjectPath) return { kind: "local", objectPath: input.localObjectPath };
+  return null;
+}
+
+/** Select the timestamp that belongs to the active master film. */
+export function eventsForFilmTimeline<T extends {
+  videoTimestampMs: number;
+  dailyVideoTimestampMs?: number | null;
+}>(events: T[], useDailyTimeline: boolean): T[] {
+  if (!useDailyTimeline) return events;
+  return events.map(event => event.dailyVideoTimestampMs == null
+    ? event
+    : { ...event, videoTimestampMs: event.dailyVideoTimestampMs });
+}
 
 // Frame/cluster finalization is a bounded edge effect, not a percentage of a
 // game's length. Scaling this allowance can hide entire missing minutes.

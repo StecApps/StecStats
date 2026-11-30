@@ -3,6 +3,7 @@ import { and, eq, sql } from "drizzle-orm";
 import {
   db,
   gamesTable,
+  gameEventsTable,
   liveRecordingJobsTable,
   liveSessionsTable,
 } from "@workspace/db";
@@ -19,6 +20,15 @@ import { retainGameMasterFilm } from "./gameFilmRetention";
 import { logger } from "./logger";
 import { generateHighlight, generateLowlight, countLowlightMoments } from "./highlightGenerator";
 import { launchReelJob } from "./reelLease";
+import { assessRecordingEvents, chooseLiveFilmSource } from "./recordingIntegrity";
+import { scanVideoPackets } from "./videoPacketScan";
+import {
+  captureAndInvalidateHighlight,
+  captureAndInvalidateLowlight,
+  cleanupCapturedHighlightDerivatives,
+  cleanupCapturedLowlightDerivatives,
+} from "./highlightDerivatives";
+import { cancelHighlightGeneration, cancelLowlightJob } from "./highlightGenerator";
 
 const LEASE_MS = 5 * 60 * 1000;
 const POLL_MS = 30 * 1000;
@@ -27,6 +37,37 @@ let running = false;
 
 const highlightRunner = { generate: generateHighlight, cancelRun: () => {} };
 const lowlightRunner = { generate: generateLowlight, cancelRun: () => {} };
+
+async function inspectLocalMaster(game: {
+  id: number;
+  ownerId: number;
+  videoObjectPath: string | null;
+  expectedRecordingDurationMs: number | null;
+  videoOffsetMs: number | null;
+  videoHalf2StartMs: number | null;
+  videoHalftimeGapMs: number | null;
+}) {
+  if (!game.videoObjectPath) return { status: "missing", evidence: null as null };
+  try {
+    const file = await new ObjectStorageService().getObjectEntityFile(game.videoObjectPath);
+    const evidence = await scanVideoPackets(file.createReadStream());
+    if (!evidence) return { status: "uncertain", evidence: null as null };
+    const events = await db.query.gameEventsTable.findMany({
+      where: eq(gameEventsTable.gameId, game.id),
+    });
+    const status = assessRecordingEvents({
+      ...game,
+      videoPacketEvidence: { objectPath: game.videoObjectPath, ...evidence },
+    }, events).recordingStatus;
+    return {
+      status,
+      evidence: { objectPath: game.videoObjectPath, ...evidence },
+    };
+  } catch (error) {
+    logger.warn({ err: error, gameId: game.id }, "Uploaded local master could not be verified");
+    return { status: "uncertain", evidence: null as null };
+  }
+}
 
 export async function enqueueDailyRecordingImport(input: {
   liveSessionId: number;
@@ -100,37 +141,51 @@ async function processJob(job: NonNullable<Awaited<ReturnType<typeof claimJob>>>
     if (!rows[0]) throw new Error("Daily recording import lease was lost");
   };
   try {
-  // A native recording upload is already a durable master. If Daily never
-  // finalizes after repeated idempotent stop requests (for example after an
-  // iPad interruption), stop polling forever and keep the local master.
+  // If Daily never finalizes, only stop retrying when the local master itself
+  // has a complete packet timeline. An incomplete upload must not suppress the
+  // Daily fallback.
   if (job.attempts >= 10) {
     const localGame = await db.query.gamesTable.findFirst({
       where: and(eq(gamesTable.id, job.game_id), eq(gamesTable.ownerId, job.owner_id)),
     });
     if (localGame?.videoObjectPath) {
-      await stopDailyRecording(job.daily_room_name);
-      await scheduleVideoDurationProbe(localGame.id, localGame.videoObjectPath);
-      await db.transaction(async (tx) => {
-        await tx.update(liveSessionsTable).set({
-          dailyRecordingStatus: "local_fallback",
-        }).where(eq(liveSessionsTable.id, job.live_session_id));
-        await tx.update(liveRecordingJobsTable).set({
-          status: "complete",
-          objectPath: localGame.videoObjectPath,
-          lastError: "Daily recording did not finalize; retained uploaded local master",
-          leaseToken: null,
-          leaseExpiresAt: null,
-          updatedAt: new Date(),
-        }).where(and(
-          eq(liveRecordingJobsTable.id, job.id),
-          eq(liveRecordingJobsTable.leaseToken, job.lease_token),
-        ));
+      const local = await inspectLocalMaster(localGame);
+      const source = chooseLiveFilmSource({
+        localObjectPath: localGame.videoObjectPath,
+        dailyObjectPath: null,
+        localRecordingStatus: local.status,
       });
-      logger.warn({
-        gameId: job.game_id,
-        attempts: job.attempts,
-      }, "Daily recording abandoned after repeated finalization failures; local master retained");
-      return;
+      if (source?.kind === "local" && local.status === "verified") {
+        await stopDailyRecording(job.daily_room_name);
+        await db.update(gamesTable).set({
+          videoDurationMs: local.evidence?.durationMs ?? localGame.videoDurationMs,
+          videoPacketEvidence: local.evidence,
+        }).where(and(
+          eq(gamesTable.id, localGame.id),
+          eq(gamesTable.ownerId, job.owner_id),
+          eq(gamesTable.videoObjectPath, localGame.videoObjectPath),
+        ));
+        await db.transaction(async (tx) => {
+          await tx.update(liveSessionsTable).set({
+            dailyRecordingStatus: "local_fallback",
+          }).where(eq(liveSessionsTable.id, job.live_session_id));
+          await tx.update(liveRecordingJobsTable).set({
+            status: "complete",
+            lastError: "Daily recording did not finalize; verified local master retained",
+            leaseToken: null,
+            leaseExpiresAt: null,
+            updatedAt: new Date(),
+          }).where(and(
+            eq(liveRecordingJobsTable.id, job.id),
+            eq(liveRecordingJobsTable.leaseToken, job.lease_token),
+          ));
+        });
+        logger.warn({
+          gameId: job.game_id,
+          attempts: job.attempts,
+        }, "Daily recording abandoned after repeated finalization failures; verified local master retained");
+        return;
+      }
     }
   }
 
@@ -184,17 +239,49 @@ async function processJob(job: NonNullable<Awaited<ReturnType<typeof claimJob>>>
     where: and(eq(gamesTable.id, job.game_id), eq(gamesTable.ownerId, job.owner_id)),
   });
   if (!game) throw new Error("Game is missing or is not owned by broadcaster");
-  if (game.videoObjectPath !== objectPath) {
+  const local = await inspectLocalMaster(game);
+  const selectedSource = chooseLiveFilmSource({
+    localObjectPath: game.videoObjectPath,
+    dailyObjectPath: objectPath,
+    localRecordingStatus: local.status,
+  });
+  if (!selectedSource) throw new Error("Neither a local nor Daily master film is available");
+
+  let capturedHighlight: Awaited<ReturnType<typeof captureAndInvalidateHighlight>> = null;
+  let capturedLowlight: Awaited<ReturnType<typeof captureAndInvalidateLowlight>> = null;
+  if (game.videoObjectPath !== selectedSource.objectPath) {
+    cancelHighlightGeneration(game.id);
+    cancelLowlightJob(game.id);
     await db.transaction(async (tx) => {
-      await retainGameMasterFilm(tx, job.owner_id, game.id, objectPath);
+      await retainGameMasterFilm(tx, job.owner_id, game.id, game.videoObjectPath!);
+      capturedHighlight = await captureAndInvalidateHighlight(tx, game.id, job.owner_id);
+      capturedLowlight = await captureAndInvalidateLowlight(tx, game.id, job.owner_id);
       await tx.update(gamesTable).set({
-        videoObjectPath: objectPath,
-        videoDurationMs: null,
-        highlightStatus: "idle",
-        lowlightStatus: "idle",
+        videoObjectPath: selectedSource.objectPath,
+        videoDurationMs: selectedSource.kind === "local" ? local.evidence?.durationMs ?? null : null,
+        videoPacketEvidence: selectedSource.kind === "local" ? local.evidence : null,
+        expectedRecordingDurationMs: selectedSource.kind === "daily" && recording.duration != null
+          ? Math.round(recording.duration * 1000)
+          : game.expectedRecordingDurationMs,
+        videoOffsetMs: selectedSource.kind === "daily" ? 0 : game.videoOffsetMs,
+        videoHalf2StartMs: selectedSource.kind === "daily" ? null : game.videoHalf2StartMs,
+        videoHalftimeGapMs: selectedSource.kind === "daily" ? null : game.videoHalftimeGapMs,
       }).where(and(eq(gamesTable.id, game.id), eq(gamesTable.ownerId, job.owner_id)));
     });
-    scheduleVideoDurationProbe(game.id, objectPath);
+    await Promise.all([
+      cleanupCapturedHighlightDerivatives(capturedHighlight),
+      cleanupCapturedLowlightDerivatives(capturedLowlight),
+    ]);
+    if (selectedSource.kind === "daily") scheduleVideoDurationProbe(game.id, objectPath);
+  } else if (selectedSource.kind === "local" && local.evidence) {
+    await db.update(gamesTable).set({
+      videoDurationMs: local.evidence.durationMs,
+      videoPacketEvidence: local.evidence,
+    }).where(and(
+      eq(gamesTable.id, game.id),
+      eq(gamesTable.ownerId, job.owner_id),
+      eq(gamesTable.videoObjectPath, selectedSource.objectPath),
+    ));
   }
 
   await assertLease();
@@ -212,7 +299,11 @@ async function processJob(job: NonNullable<Awaited<ReturnType<typeof claimJob>>>
     updatedAt: new Date(),
   }).where(and(eq(liveRecordingJobsTable.id, job.id), eq(liveRecordingJobsTable.leaseToken, job.lease_token)));
 
-  logger.info({ gameId: job.game_id, objectPath }, "Daily recording imported and reel jobs queued");
+  logger.info({
+    gameId: job.game_id,
+    objectPath,
+    selectedFilm: selectedSource.kind,
+  }, "Daily recording imported and reel jobs queued");
   } finally {
     clearInterval(heartbeat);
   }
