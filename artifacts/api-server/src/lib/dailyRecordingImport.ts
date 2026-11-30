@@ -18,7 +18,12 @@ import {
 import { scheduleVideoDurationProbe } from "./videoDuration";
 import { retainGameMasterFilm } from "./gameFilmRetention";
 import { logger } from "./logger";
-import { generateHighlight, generateLowlight, countLowlightMoments } from "./highlightGenerator";
+import {
+  cancelHighlightGeneration,
+  countLowlightMoments,
+  generateHighlight,
+  generateLowlight,
+} from "./highlightGenerator";
 import { launchReelJob } from "./reelLease";
 import { assessRecordingEvents, chooseLiveFilmSource } from "./recordingIntegrity";
 import { scanVideoPackets } from "./videoPacketScan";
@@ -28,7 +33,6 @@ import {
   cleanupCapturedHighlightDerivatives,
   cleanupCapturedLowlightDerivatives,
 } from "./highlightDerivatives";
-import { cancelHighlightGeneration, cancelLowlightJob } from "./highlightGenerator";
 
 const LEASE_MS = 5 * 60 * 1000;
 const POLL_MS = 30 * 1000;
@@ -251,9 +255,10 @@ async function processJob(job: NonNullable<Awaited<ReturnType<typeof claimJob>>>
   let capturedLowlight: Awaited<ReturnType<typeof captureAndInvalidateLowlight>> = null;
   if (game.videoObjectPath !== selectedSource.objectPath) {
     cancelHighlightGeneration(game.id);
-    cancelLowlightJob(game.id);
     await db.transaction(async (tx) => {
-      await retainGameMasterFilm(tx, job.owner_id, game.id, game.videoObjectPath!);
+      if (game.videoObjectPath) {
+        await retainGameMasterFilm(tx, job.owner_id, game.id, game.videoObjectPath);
+      }
       capturedHighlight = await captureAndInvalidateHighlight(tx, game.id, job.owner_id);
       capturedLowlight = await captureAndInvalidateLowlight(tx, game.id, job.owner_id);
       await tx.update(gamesTable).set({
@@ -282,6 +287,20 @@ async function processJob(job: NonNullable<Awaited<ReturnType<typeof claimJob>>>
       eq(gamesTable.ownerId, job.owner_id),
       eq(gamesTable.videoObjectPath, selectedSource.objectPath),
     ));
+  } else if (selectedSource.kind === "daily") {
+    await db.update(gamesTable).set({
+      expectedRecordingDurationMs: recording.duration != null
+        ? Math.round(recording.duration * 1000)
+        : game.expectedRecordingDurationMs,
+      videoOffsetMs: 0,
+      videoHalf2StartMs: null,
+      videoHalftimeGapMs: null,
+    }).where(and(
+      eq(gamesTable.id, game.id),
+      eq(gamesTable.ownerId, job.owner_id),
+      eq(gamesTable.videoObjectPath, selectedSource.objectPath),
+    ));
+    scheduleVideoDurationProbe(game.id, objectPath);
   }
 
   await assertLease();

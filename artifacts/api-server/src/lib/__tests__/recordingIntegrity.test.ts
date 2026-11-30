@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { recordingAssessment, assessRecordingEvents, hasContinuousPacketEvidence, eventFilmTime, RECORDING_FINALIZATION_TOLERANCE_MS, type RecordingGame } from "../recordingIntegrity";
+import {
+  chooseLiveFilmSource,
+  eventsForFilmTimeline,
+  recordingAssessment,
+  assessRecordingEvents,
+  hasContinuousPacketEvidence,
+  eventFilmTime,
+  RECORDING_FINALIZATION_TOLERANCE_MS,
+  type RecordingGame,
+} from "../recordingIntegrity";
 
 const path = "/objects/original.webm";
 const game = (overrides: Partial<RecordingGame> = {}): RecordingGame => ({
@@ -11,6 +20,38 @@ const game = (overrides: Partial<RecordingGame> = {}): RecordingGame => ({
 const event = (ms: number, delta = 1) => ({ videoTimestampMs: ms, statField: "twoMade", delta });
 
 describe("saved recording integrity", () => {
+  it("prefers only a verified local Live master and otherwise selects Daily", () => {
+    expect(chooseLiveFilmSource({
+      localObjectPath: "/local.mp4",
+      dailyObjectPath: "/daily.mp4",
+      localRecordingStatus: "verified",
+    })).toEqual({ kind: "local", objectPath: "/local.mp4" });
+    for (const status of ["incomplete", "uncertain", "missing"]) {
+      expect(chooseLiveFilmSource({
+        localObjectPath: "/local.mp4",
+        dailyObjectPath: "/daily.mp4",
+        localRecordingStatus: status,
+      })).toEqual({ kind: "daily", objectPath: "/daily.mp4" });
+    }
+  });
+
+  it("uses the selected film timeline across paused local segments", () => {
+    const events = [
+      { videoTimestampMs: 25_000, dailyVideoTimestampMs: 25_000, statField: "twoMade" },
+      // Local time excludes the pause; Daily's continuous film includes it.
+      { videoTimestampMs: 75_000, dailyVideoTimestampMs: 195_000, statField: "threeMade" },
+    ];
+    expect(eventsForFilmTimeline(events, false).map(event => event.videoTimestampMs))
+      .toEqual([25_000, 75_000]);
+    expect(eventsForFilmTimeline(events, true).map(event => event.videoTimestampMs))
+      .toEqual([25_000, 195_000]);
+  });
+
+  it("keeps legacy Daily-only game timestamps unchanged without alternate timestamps", () => {
+    const legacyDailyEvents = [{ videoTimestampMs: 72_000, statField: "twoMade" }];
+    expect(eventsForFilmTimeline(legacyDailyEvents, true)).toEqual(legacyDailyEvents);
+  });
+
   it("flags the short Warriors-style recording without changing stats or footage", () => {
     const source = game();
     const events = [event(3_530_000)];
