@@ -2071,6 +2071,7 @@ function isTimestampOnFilm(
  */
 export async function getHighlightCoverage(game: {
   id: number;
+  ownerId: number;
   videoDurationMs: number | null;
   videoOffsetMs: number | null;
   videoHalf2StartMs: number | null;
@@ -2094,6 +2095,7 @@ export async function getHighlightCoverage(game: {
  */
 export async function getLowlightCoverage(game: {
   id: number;
+  ownerId: number;
   videoDurationMs: number | null;
   videoOffsetMs: number | null;
   videoHalf2StartMs: number | null;

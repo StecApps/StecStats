@@ -365,6 +365,8 @@ export const listTeamGamesResponseStatsItemYellowCardsDefault = 0;
 export const listTeamGamesResponseStatsItemRedCardsDefault = 0;
 export const listTeamGamesResponseEventsItemVideoTimestampMsMin = 0;
 
+export const listTeamGamesResponseEventsItemDailyVideoTimestampMsMin = 0;
+
 
 
 export const ListTeamGamesResponseItem = zod.object({
@@ -418,7 +420,8 @@ export const ListTeamGamesResponseItem = zod.object({
   "playerId": zod.number(),
   "statField": zod.string(),
   "delta": zod.number(),
-  "videoTimestampMs": zod.number().min(listTeamGamesResponseEventsItemVideoTimestampMsMin)
+  "videoTimestampMs": zod.number().min(listTeamGamesResponseEventsItemVideoTimestampMsMin),
+  "dailyVideoTimestampMs": zod.number().min(listTeamGamesResponseEventsItemDailyVideoTimestampMsMin).nullish().describe('Timestamp on the uninterrupted Daily fallback recording; absent for games without a separate Daily film.')
 }))
 })
 export const ListTeamGamesResponse = zod.array(ListTeamGamesResponseItem)
@@ -437,6 +440,8 @@ export const listAllGamesResponseStatsItemSavesDefault = 0;
 export const listAllGamesResponseStatsItemYellowCardsDefault = 0;
 export const listAllGamesResponseStatsItemRedCardsDefault = 0;
 export const listAllGamesResponseEventsItemVideoTimestampMsMin = 0;
+
+export const listAllGamesResponseEventsItemDailyVideoTimestampMsMin = 0;
 
 
 
@@ -491,7 +496,8 @@ export const ListAllGamesResponseItem = zod.object({
   "playerId": zod.number(),
   "statField": zod.string(),
   "delta": zod.number(),
-  "videoTimestampMs": zod.number().min(listAllGamesResponseEventsItemVideoTimestampMsMin)
+  "videoTimestampMs": zod.number().min(listAllGamesResponseEventsItemVideoTimestampMsMin),
+  "dailyVideoTimestampMs": zod.number().min(listAllGamesResponseEventsItemDailyVideoTimestampMsMin).nullish().describe('Timestamp on the uninterrupted Daily fallback recording; absent for games without a separate Daily film.')
 }))
 })
 export const ListAllGamesResponse = zod.array(ListAllGamesResponseItem)
@@ -550,6 +556,8 @@ export const createGameBodyStatsItemRedCardsMin = 0;
 
 export const createGameBodyEventsItemVideoTimestampMsMin = 0;
 
+export const createGameBodyEventsItemDailyVideoTimestampMsMin = 0;
+
 
 
 export const CreateGameBody = zod.object({
@@ -586,7 +594,8 @@ export const CreateGameBody = zod.object({
   "playerId": zod.number(),
   "statField": zod.string(),
   "delta": zod.number(),
-  "videoTimestampMs": zod.number().min(createGameBodyEventsItemVideoTimestampMsMin)
+  "videoTimestampMs": zod.number().min(createGameBodyEventsItemVideoTimestampMsMin),
+  "dailyVideoTimestampMs": zod.number().min(createGameBodyEventsItemDailyVideoTimestampMsMin).nullish().describe('Timestamp on the uninterrupted Daily fallback recording; absent for games without a separate Daily film.')
 }))
 })
 
@@ -600,6 +609,8 @@ export const createGameResponseStatsItemSavesDefault = 0;
 export const createGameResponseStatsItemYellowCardsDefault = 0;
 export const createGameResponseStatsItemRedCardsDefault = 0;
 export const createGameResponseEventsItemVideoTimestampMsMin = 0;
+
+export const createGameResponseEventsItemDailyVideoTimestampMsMin = 0;
 
 
 
@@ -654,7 +665,8 @@ export const CreateGameResponse = zod.object({
   "playerId": zod.number(),
   "statField": zod.string(),
   "delta": zod.number(),
-  "videoTimestampMs": zod.number().min(createGameResponseEventsItemVideoTimestampMsMin)
+  "videoTimestampMs": zod.number().min(createGameResponseEventsItemVideoTimestampMsMin),
+  "dailyVideoTimestampMs": zod.number().min(createGameResponseEventsItemDailyVideoTimestampMsMin).nullish().describe('Timestamp on the uninterrupted Daily fallback recording; absent for games without a separate Daily film.')
 }))
 })
 
@@ -768,6 +780,8 @@ export const getGameResponseStatsItemYellowCardsDefault = 0;
 export const getGameResponseStatsItemRedCardsDefault = 0;
 export const getGameResponseEventsItemVideoTimestampMsMin = 0;
 
+export const getGameResponseEventsItemDailyVideoTimestampMsMin = 0;
+
 
 
 export const GetGameResponse = zod.object({
@@ -821,7 +835,8 @@ export const GetGameResponse = zod.object({
   "playerId": zod.number(),
   "statField": zod.string(),
   "delta": zod.number(),
-  "videoTimestampMs": zod.number().min(getGameResponseEventsItemVideoTimestampMsMin)
+  "videoTimestampMs": zod.number().min(getGameResponseEventsItemVideoTimestampMsMin),
+  "dailyVideoTimestampMs": zod.number().min(getGameResponseEventsItemDailyVideoTimestampMsMin).nullish().describe('Timestamp on the uninterrupted Daily fallback recording; absent for games without a separate Daily film.')
 }))
 })
 
@@ -883,6 +898,8 @@ export const updateGameBodyStatsItemRedCardsMin = 0;
 
 export const updateGameBodyEventsItemVideoTimestampMsMin = 0;
 
+export const updateGameBodyEventsItemDailyVideoTimestampMsMin = 0;
+
 
 
 export const UpdateGameBody = zod.object({
@@ -919,7 +936,8 @@ export const UpdateGameBody = zod.object({
   "playerId": zod.number(),
   "statField": zod.string(),
   "delta": zod.number(),
-  "videoTimestampMs": zod.number().min(updateGameBodyEventsItemVideoTimestampMsMin)
+  "videoTimestampMs": zod.number().min(updateGameBodyEventsItemVideoTimestampMsMin),
+  "dailyVideoTimestampMs": zod.number().min(updateGameBodyEventsItemDailyVideoTimestampMsMin).nullish().describe('Timestamp on the uninterrupted Daily fallback recording; absent for games without a separate Daily film.')
 }))
 })
 
@@ -933,6 +951,8 @@ export const updateGameResponseStatsItemSavesDefault = 0;
 export const updateGameResponseStatsItemYellowCardsDefault = 0;
 export const updateGameResponseStatsItemRedCardsDefault = 0;
 export const updateGameResponseEventsItemVideoTimestampMsMin = 0;
+
+export const updateGameResponseEventsItemDailyVideoTimestampMsMin = 0;
 
 
 
@@ -987,7 +1007,8 @@ export const UpdateGameResponse = zod.object({
   "playerId": zod.number(),
   "statField": zod.string(),
   "delta": zod.number(),
-  "videoTimestampMs": zod.number().min(updateGameResponseEventsItemVideoTimestampMsMin)
+  "videoTimestampMs": zod.number().min(updateGameResponseEventsItemVideoTimestampMsMin),
+  "dailyVideoTimestampMs": zod.number().min(updateGameResponseEventsItemDailyVideoTimestampMsMin).nullish().describe('Timestamp on the uninterrupted Daily fallback recording; absent for games without a separate Daily film.')
 }))
 })
 
@@ -1296,6 +1317,8 @@ export const mergeGamesResponseStatsItemYellowCardsDefault = 0;
 export const mergeGamesResponseStatsItemRedCardsDefault = 0;
 export const mergeGamesResponseEventsItemVideoTimestampMsMin = 0;
 
+export const mergeGamesResponseEventsItemDailyVideoTimestampMsMin = 0;
+
 
 
 export const MergeGamesResponse = zod.object({
@@ -1349,7 +1372,8 @@ export const MergeGamesResponse = zod.object({
   "playerId": zod.number(),
   "statField": zod.string(),
   "delta": zod.number(),
-  "videoTimestampMs": zod.number().min(mergeGamesResponseEventsItemVideoTimestampMsMin)
+  "videoTimestampMs": zod.number().min(mergeGamesResponseEventsItemVideoTimestampMsMin),
+  "dailyVideoTimestampMs": zod.number().min(mergeGamesResponseEventsItemDailyVideoTimestampMsMin).nullish().describe('Timestamp on the uninterrupted Daily fallback recording; absent for games without a separate Daily film.')
 }))
 })
 

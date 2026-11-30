@@ -12,4 +12,9 @@ export interface GameEvent {
   delta: number;
   /** @minimum 0 */
   videoTimestampMs: number;
+  /**
+     * Timestamp on the uninterrupted Daily fallback recording; absent for games without a separate Daily film.
+     * @minimum 0
+     */
+  dailyVideoTimestampMs?: number | null;
 }
