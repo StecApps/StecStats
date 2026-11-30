@@ -17,7 +17,11 @@ const relay = fs.readFileSync(
 describe('Daily cloud recording migration guards', () => {
   test('uses Daily as the camera owner for Live', () => {
     expect(scorekeeper).toContain('startDailyBroadcast');
-    expect(scorekeeper).toContain('if (dailyLiveRef.current) return;');
+    expect(scorekeeper).toContain('if (dailyLiveRef.current && !dailyLocalCopyActiveRef.current) return;');
+    expect(scorekeeper).toContain('if (recordVideo && sharedCameraMode && isDailyLocalCopySupported())');
+    expect(scorekeeper).toContain('sharedVideo?.track');
+    expect(scorekeeper).toContain('await startDailyBroadcast(');
+    expect(scorekeeper).toContain('receiveDailyNetworkQuality,\n          );');
     expect(scorekeeper).toContain('dailyLiveRef.current || dailyLive');
     expect(scorekeeper).toContain('recordVideo && !dailyLive && !cameraReady');
     expect(scorekeeper).toContain('<DailyMediaView');
@@ -57,8 +61,12 @@ describe('Daily cloud recording migration guards', () => {
     expect(relay).toContain('/youtube/start');
     expect(scorekeeper).toContain("if (liveModeRef.current === 'live_video') {");
     expect(scorekeeper).toContain(
-      'await startDailyBroadcast(\n          daily!,\n          setDailyLocalVideoTrack,\n          cameraFacing,\n          receiveDailyNetworkQuality,\n        );',
+      'await startDailyBroadcast(\n            daily!,\n            setDailyLocalVideoTrack,\n            cameraFacing,\n            receiveDailyNetworkQuality,\n            sharedVideo?.track,\n          );',
     );
+    expect(scorekeeper).toContain(
+      'await startDailyBroadcast(\n            daily!,\n            setDailyLocalVideoTrack,\n            cameraFacing,\n            receiveDailyNetworkQuality,\n          );',
+    );
+    expect(scorekeeper).toContain('if (!sharedVideo) throw error;');
     expect(scorekeeper).toContain('await stopLiveBroadcast(code)');
     expect(scorekeeper).toContain('startOptionalYoutubeRelay(API_BASE, code, getToken)');
     expect(scorekeeper).toContain('if (daily!.youtubeRelayAvailable)');

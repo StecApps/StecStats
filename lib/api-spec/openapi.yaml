@@ -1748,3 +1748,8 @@ components:
         statField: { type: string }
         delta: { type: integer }
         videoTimestampMs: { type: integer, minimum: 0 }
+        dailyVideoTimestampMs:
+          type: integer
+          nullable: true
+          minimum: 0
+          description: Timestamp on the uninterrupted Daily fallback recording; absent for games without a separate Daily film.

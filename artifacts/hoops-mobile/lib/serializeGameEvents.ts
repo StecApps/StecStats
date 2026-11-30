@@ -6,6 +6,12 @@ export function serializeGameEvents(events: GameEvent[]): GameEvent[] {
     if (!Number.isFinite(event.videoTimestampMs)) {
       throw new Error('A play has an invalid video timestamp. The game remains on this device for recovery.');
     }
-    return { ...event, videoTimestampMs: Math.max(0, Math.round(event.videoTimestampMs)) };
+    return {
+      ...event,
+      videoTimestampMs: Math.max(0, Math.round(event.videoTimestampMs)),
+      ...(event.dailyVideoTimestampMs == null
+        ? {}
+        : { dailyVideoTimestampMs: Math.max(0, Math.round(event.dailyVideoTimestampMs)) }),
+    };
   });
 }

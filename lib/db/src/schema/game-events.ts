@@ -15,6 +15,9 @@ export const gameEventsTable = pgTable("game_events", {
   statField: text("stat_field").notNull(),
   delta: integer("delta").notNull(),
   videoTimestampMs: integer("video_timestamp_ms").notNull(),
+  // Alternate timestamp on the uninterrupted Daily fallback film. Local
+  // recordings compact pause gaps, while Daily continues recording through them.
+  dailyVideoTimestampMs: integer("daily_video_timestamp_ms"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 });
 

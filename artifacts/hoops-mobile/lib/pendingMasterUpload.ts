@@ -45,6 +45,8 @@ export interface PendingUpload {
   opponentScore: number;
   stats: Record<number, StatLine>;
   events: GameEvent[];
+  liveSessionCode?: string;
+  expectedRecordingDurationMs?: number;
   /** Stable across relaunches so creating the game is idempotent. */
   clientId: string;
   /** Persisted as soon as metadata creation is acknowledged. */
@@ -174,6 +176,10 @@ function gamePayload(pending: PendingUpload, videoObjectPath?: string) {
     opponentScore: pending.opponentScore,
     stats,
     events: serializeGameEvents(pending.events),
+    ...(pending.liveSessionCode ? { liveSessionCode: pending.liveSessionCode } : {}),
+    ...(pending.expectedRecordingDurationMs != null
+      ? { expectedRecordingDurationMs: pending.expectedRecordingDurationMs }
+      : {}),
     ...(videoObjectPath ? { videoObjectPath } : {}),
   };
 }

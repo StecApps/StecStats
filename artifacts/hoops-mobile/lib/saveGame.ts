@@ -11,7 +11,11 @@ export interface StatLine {
 }
 
 export interface GameEvent {
-  playerId: number; statField: string; delta: number; videoTimestampMs: number;
+  playerId: number;
+  statField: string;
+  delta: number;
+  videoTimestampMs: number;
+  dailyVideoTimestampMs?: number | null;
 }
 
 export interface SaveGameDeps {
@@ -27,6 +31,8 @@ export interface SaveGameDeps {
   events: GameEvent[];
   /** Daily live session to associate server-side recording after this POST. */
   liveSessionCode?: string;
+  /** Expected duration of the selected phone recording, excluding paused gaps. */
+  expectedRecordingDurationMs?: number;
   /** Bound mutateAsync from useCreateGame(). */
   createGameMutateAsync: (args: { data: object }) => Promise<{ id: number }>;
   /** Bound invalidateQueries from useQueryClient(). */
@@ -90,6 +96,7 @@ export async function saveGame(
     date,
     events,
     liveSessionCode,
+    expectedRecordingDurationMs,
     clientId,
     createGameMutateAsync,
     invalidateQueries,
@@ -121,6 +128,9 @@ export async function saveGame(
         events: serializeGameEvents(events),
         ...(liveSessionCode ? { liveSessionCode } : {}),
         ...(videoObjectPath ? { videoObjectPath } : {}),
+        ...(expectedRecordingDurationMs != null
+          ? { expectedRecordingDurationMs }
+          : {}),
       },
     });
     if (videoObjectPath && deps.onVideoAttached) {

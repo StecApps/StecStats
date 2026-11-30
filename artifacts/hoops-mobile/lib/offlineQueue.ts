@@ -51,6 +51,7 @@ export interface QueuedGame {
   events: GameEvent[];
   /** Daily recording session to associate when this queued game syncs. */
   liveSessionCode?: string;
+  expectedRecordingDurationMs?: number;
   queuedAt: string;
 }
 

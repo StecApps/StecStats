@@ -854,14 +854,16 @@ export default function ScorekeeperScreen() {
         }
         dailySharedVideoRef.current = sharedVideo;
         dailyLocalCopyActiveRef.current = !!sharedVideo;
-        dailyLocalCopyUsedRef.current = !!sharedVideo;
+        dailyLocalCopyUsedRef.current = false;
         setDailyLocalCopyActive(!!sharedVideo);
         dailyLiveRef.current = true;
         if (sharedVideo && recordVideo) {
           // Start the local movie while HoopsCameraView is still mounted.
           // Daily and AVFoundation then consume the same native capture session.
           void startRecordingRef.current?.();
-          if (!(await waitForLocalCopyStart())) {
+          if (await waitForLocalCopyStart()) {
+            dailyLocalCopyUsedRef.current = true;
+          } else {
             console.warn('[Daily] Local full-quality recording did not start; the Daily cloud copy remains active.');
             dailyLocalCopyActiveRef.current = false;
             setDailyLocalCopyActive(false);
@@ -2550,15 +2552,29 @@ export default function ScorekeeperScreen() {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
   }
 
-  function eventVideoTimestampMs() {
+  function eventVideoTimestampFields() {
     // Stats-only games retain the game-clock timestamp for compatibility even
     // though no reel will consume it. Recorded games use only finalized/in-
     // progress movie time so every tagged play maps onto the uploaded video.
-    return Math.round(dailyLiveRef.current && !dailyLocalCopyUsedRef.current
+    const localTimestampMs = Math.round(dailyLiveRef.current && !dailyLocalCopyUsedRef.current
       ? dailyRecordingElapsedMs()
       : recordVideo
       ? readVideoTimelineMs(videoTimelineClockRef.current)
       : running ? Date.now() - startRef.current : seconds * 1000);
+    return {
+      videoTimestampMs: localTimestampMs,
+      ...(dailyLiveRef.current && dailyLocalCopyUsedRef.current
+        ? { dailyVideoTimestampMs: Math.round(dailyRecordingElapsedMs()) }
+        : {}),
+    };
+  }
+
+  function expectedRecordingDurationMs(): number | undefined {
+    const durationMs =
+      dailyRecordingCodeRef.current && !dailyLocalCopyUsedRef.current
+        ? dailyRecordingElapsedMs()
+        : readVideoTimelineMs(videoTimelineClockRef.current);
+    return durationMs > 0 ? Math.round(durationMs) : undefined;
   }
 
   // ─── Shooting stat handlers ────────────────────────────────────────────────
@@ -2570,7 +2586,7 @@ export default function ScorekeeperScreen() {
   ) {
     if (!selectedPlayerId) return;
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    const ts = eventVideoTimestampMs();
+    const timestamps = eventVideoTimestampFields();
     setStats((prev) => {
       const line = prev[selectedPlayerId] ?? defaultLine();
       const made = line[madeKey] as number;
@@ -2589,7 +2605,7 @@ export default function ScorekeeperScreen() {
       return { ...prev, [selectedPlayerId]: { ...line, [madeKey]: nextMade, [attKey]: nextAtt } };
     });
     if (action === 'make') {
-      setEvents((prev) => [...prev, { playerId: selectedPlayerId, statField, delta: 1, videoTimestampMs: ts }]);
+      setEvents((prev) => [...prev, { playerId: selectedPlayerId, statField, delta: 1, ...timestamps }]);
       if (isLive && liveCode) {
         const playerName = (players as any[])?.find((p: any) => p.id === selectedPlayerId)?.name ?? 'Player';
         broadcastWsSend({ type: 'stat-event', code: liveCode, playerName, label: STAT_LABELS[statField] ?? statField });
@@ -2597,7 +2613,7 @@ export default function ScorekeeperScreen() {
     } else if (action === 'miss') {
       // Log the *attempted* field so the lowlight generator can identify missed shots.
       // It pairs each attempted event with nearby make events; unmatched ones = true misses.
-      setEvents((prev) => [...prev, { playerId: selectedPlayerId, statField: attKey as string, delta: 1, videoTimestampMs: ts }]);
+      setEvents((prev) => [...prev, { playerId: selectedPlayerId, statField: attKey as string, delta: 1, ...timestamps }]);
     } else if (action === 'undoMake' || action === 'undoMiss') {
       const line = stats[selectedPlayerId] ?? defaultLine();
       const allowed = action === 'undoMake'
@@ -2611,14 +2627,14 @@ export default function ScorekeeperScreen() {
   function handleCount(field: keyof StatLine, delta: 1 | -1) {
     if (!selectedPlayerId) return;
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    const ts = eventVideoTimestampMs();
+    const timestamps = eventVideoTimestampFields();
     setStats((prev) => {
       const line = prev[selectedPlayerId] ?? defaultLine();
       const current = line[field] as number;
       return { ...prev, [selectedPlayerId]: { ...line, [field]: Math.max(0, current + delta) } };
     });
     if (delta === 1) {
-      setEvents((prev) => [...prev, { playerId: selectedPlayerId, statField: field as string, delta: 1, videoTimestampMs: ts }]);
+      setEvents((prev) => [...prev, { playerId: selectedPlayerId, statField: field as string, delta: 1, ...timestamps }]);
       if (isLive && liveCode) {
         const playerName = (players as any[])?.find((p: any) => p.id === selectedPlayerId)?.name ?? 'Player';
         broadcastWsSend({ type: 'stat-event', code: liveCode, playerName, label: STAT_LABELS[field as string] ?? String(field) });
@@ -3249,6 +3265,8 @@ export default function ScorekeeperScreen() {
             stats,
             events,
             clientId,
+            liveSessionCode: dailyRecordingCodeRef.current ?? undefined,
+            expectedRecordingDurationMs: expectedRecordingDurationMs(),
             savedAt: new Date().toISOString(), capturing: false, uploadedPaths,
           });
           pendingMasterClientIdRef.current = clientId;
@@ -3394,9 +3412,8 @@ export default function ScorekeeperScreen() {
       opponentScore,
       stats: statLines,
       events: serializeGameEvents(events),
-      liveSessionCode: dailyLocalCopyUsedRef.current && recordedUrisRef.current.length > 0
-        ? undefined
-        : dailyRecordingCodeRef.current ?? undefined,
+      liveSessionCode: dailyRecordingCodeRef.current ?? undefined,
+      expectedRecordingDurationMs: expectedRecordingDurationMs(),
       queuedAt: new Date().toISOString(),
     });
     await clearDraft();
@@ -3417,10 +3434,7 @@ export default function ScorekeeperScreen() {
     // this exact game and PATCH attaches the master rather than making a twin.
     const saveClientId = existingClientId ?? pendingMasterClientIdRef.current ?? generateClientId();
     pendingMasterClientIdRef.current = saveClientId;
-    const liveSessionCode =
-      videoObjectPath && dailyLocalCopyUsedRef.current && recordedUrisRef.current.length > 0
-        ? undefined
-        : dailyRecordingCodeRef.current ?? undefined;
+    const liveSessionCode = dailyRecordingCodeRef.current ?? undefined;
 
     // ── Offline path: queue locally and navigate back ─────────────────────
     // Only available for stats-only saves (no video) — video upload requires
@@ -3456,6 +3470,7 @@ export default function ScorekeeperScreen() {
       date: date as string,
       events,
       liveSessionCode,
+      expectedRecordingDurationMs: expectedRecordingDurationMs(),
       // Pass the stable ID so the server can store it and detect replays.
       clientId: saveClientId,
       createGameMutateAsync: (args) => createGame.mutateAsync(args as any),
