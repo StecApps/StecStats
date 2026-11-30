@@ -2,14 +2,209 @@ diff --git a/ios/RCTWebRTC/VideoCaptureController.h b/ios/RCTWebRTC/VideoCapture
 index 04bbbbce98589d84e481e8190ba7f5daab8b3ada..4989b46d1d7fe80a8523e7cc0c53309fd7294e04 100644
 --- a/ios/RCTWebRTC/VideoCaptureController.h
 +++ b/ios/RCTWebRTC/VideoCaptureController.h
-@@ -17,6 +17,7 @@
+@@ -17,5 +17,6 @@
  - (void)applyConstraints:(NSDictionary *)constraints error:(NSError **)outError;
  -(NSString *)switchCamera;
  -(NSString *)facingMode;
 +- (CGFloat)setNormalizedZoom:(CGFloat)normalizedZoom error:(NSError **)outError;
  
  @end
- #endif
+diff --git a/android/src/main/java/com/oney/WebRTCModule/GetUserMediaImpl.java b/android/src/main/java/com/oney/WebRTCModule/GetUserMediaImpl.java
+index 3b0fdc2..b0ce9df 100644
+--- a/android/src/main/java/com/oney/WebRTCModule/GetUserMediaImpl.java
++++ b/android/src/main/java/com/oney/WebRTCModule/GetUserMediaImpl.java
+@@ -174,2 +174,13 @@
+         return private_ == null ? null : private_.track;
+     }
++
++    /**
++     * Register a VideoTrack whose frames are supplied by HoopsCamera's native
++     * camera session rather than by react-native-webrtc's own camera capturer.
++     */
++    VideoTrack createHoopsCameraVideoTrack(String id, VideoSource source) {
++        VideoTrack track = webRTCModule.mFactory.createVideoTrack(id, source);
++        track.setEnabled(true);
++        tracks.put(id, new TrackPrivate(track, source, null, null));
++        return track;
++    }
+diff --git a/android/src/main/java/com/oney/WebRTCModule/WebRTCModule.java b/android/src/main/java/com/oney/WebRTCModule/WebRTCModule.java
+index 30dce82..f078904 100644
+--- a/android/src/main/java/com/oney/WebRTCModule/WebRTCModule.java
++++ b/android/src/main/java/com/oney/WebRTCModule/WebRTCModule.java
+@@ -35,5 +35,6 @@ import java.util.Objects;
+ import java.util.concurrent.Callable;
+ import java.util.concurrent.ExecutionException;
++import java.util.concurrent.atomic.AtomicLong;
+ 
+ @ReactModule(name = "WebRTCModule")
+ public class WebRTCModule extends ReactContextBaseJavaModule {
+@@ -49,4 +50,16 @@ public class WebRTCModule extends ReactContextBaseJavaModule {
+     private final GetUserMediaImpl getUserMediaImpl;
+     private final DailyWebRTCDevicesManager dailyWebRTCDevicesManager;
++
++    // Single active HoopsCamera source: the native camera module owns the
++    // camera session and calls the static frame entry points below.
++    private static volatile WebRTCModule hoopsCameraFrameTarget;
++    private final Object hoopsCameraLock = new Object();
++    private final AtomicLong hoopsCameraFrameCount = new AtomicLong(0);
++    private VideoSource hoopsCameraVideoSource;
++    private VideoTrack hoopsCameraVideoTrack;
++    private MediaStream hoopsCameraVideoStream;
++    private String hoopsCameraTrackId;
++    private String hoopsCameraStreamId;
++    private boolean hoopsCameraCaptureStarted;
+ 
+     public WebRTCModule(ReactApplicationContext reactContext) {
+@@ -129,3 +129,149 @@ public class WebRTCModule extends ReactContextBaseJavaModule {
+     public String getName() {
+         return "WebRTCModule";
+     }
++
++    /**
++     * Camera modules call this after their shared camera session starts or
++     * stops. It keeps the WebRTC source lifecycle aligned with actual capture.
++     */
++    public static boolean setHoopsCameraVideoCaptureStarted(boolean started) {
++        WebRTCModule target = hoopsCameraFrameTarget;
++        return target != null && target.setExternalCaptureStarted(started);
++    }
++
++    private boolean setExternalCaptureStarted(boolean started) {
++        synchronized (hoopsCameraLock) {
++            if (hoopsCameraVideoSource == null || hoopsCameraCaptureStarted == started) {
++                return false;
++            }
++            hoopsCameraCaptureStarted = started;
++            if (started) {
++                hoopsCameraVideoSource.getCapturerObserver().onCapturerStarted(true);
++            } else {
++                hoopsCameraVideoSource.getCapturerObserver().onCapturerStopped();
++            }
++            return true;
++        }
++    }
++
++    /**
++     * Camera modules submit owned WebRTC frames here. The caller retains
++     * ownership and must release its frame after this method returns.
++     */
++    public static boolean submitHoopsCameraVideoFrame(VideoFrame frame) {
++        WebRTCModule target = hoopsCameraFrameTarget;
++        return target != null && target.forwardHoopsCameraVideoFrame(frame);
++    }
++
++    private boolean forwardHoopsCameraVideoFrame(VideoFrame frame) {
++        if (frame == null) {
++            return false;
++        }
++        synchronized (hoopsCameraLock) {
++            if (!hoopsCameraCaptureStarted || hoopsCameraVideoSource == null ||
++                    hoopsCameraVideoTrack == null || !hoopsCameraVideoTrack.enabled()) {
++                return false;
++            }
++            frame.retain();
++            try {
++                hoopsCameraVideoSource.getCapturerObserver().onFrameCaptured(frame);
++                hoopsCameraFrameCount.incrementAndGet();
++                return true;
++            } finally {
++                frame.release();
++            }
++        }
++    }
++
++    @ReactMethod
++    public void createHoopsCameraVideoStreamNative(Promise promise) {
++        ThreadUtils.runOnExecutor(() -> {
++            synchronized (hoopsCameraLock) {
++                if (hoopsCameraVideoTrack != null && hoopsCameraVideoStream != null) {
++                    promise.resolve(hoopsCameraVideoStreamInfo(hoopsCameraStreamId, hoopsCameraTrackId));
++                    return;
++                }
++                try {
++                    hoopsCameraTrackId = UUID.randomUUID().toString();
++                    hoopsCameraStreamId = UUID.randomUUID().toString();
++                    hoopsCameraVideoSource = mFactory.createVideoSource(false);
++                    hoopsCameraVideoTrack = getUserMediaImpl.createHoopsCameraVideoTrack(
++                            hoopsCameraTrackId, hoopsCameraVideoSource);
++                    hoopsCameraVideoStream = mFactory.createLocalMediaStream(hoopsCameraStreamId);
++                    hoopsCameraVideoStream.addTrack(hoopsCameraVideoTrack);
++                    hoopsCameraFrameCount.set(0);
++                    hoopsCameraCaptureStarted = false;
++                    hoopsCameraFrameTarget = this;
++                    localStreams.put(hoopsCameraStreamId, hoopsCameraVideoStream);
++                    promise.resolve(hoopsCameraVideoStreamInfo(hoopsCameraStreamId, hoopsCameraTrackId));
++                } catch (Exception error) {
++                    clearHoopsCameraVideoState();
++                    promise.reject("ERR_HOOPS_CAMERA_TRACK", "Could not create the native video track.", error);
++                }
++            }
++        });
++    }
++
++    private WritableMap hoopsCameraVideoStreamInfo(String streamId, String trackId) {
++        WritableMap track = Arguments.createMap();
++        track.putBoolean("enabled", true);
++        track.putString("id", trackId);
++        track.putString("kind", "video");
++        track.putString("readyState", "live");
++        track.putBoolean("remote", false);
++        track.putMap("constraints", Arguments.createMap());
++        track.putInt("peerConnectionId", -1);
++        track.putMap("settings", Arguments.createMap());
++        WritableMap info = Arguments.createMap();
++        info.putString("streamId", streamId);
++        info.putMap("track", track);
++        return info;
++    }
++
++    @ReactMethod
++    public void getHoopsCameraVideoStreamStatsNative(Promise promise) {
++        ThreadUtils.runOnExecutor(() -> {
++            WritableMap stats = Arguments.createMap();
++            stats.putDouble("frameCount", hoopsCameraFrameCount.get());
++            promise.resolve(stats);
++        });
++    }
++
++    @ReactMethod
++    public void releaseHoopsCameraVideoStreamNative(Promise promise) {
++        ThreadUtils.runOnExecutor(() -> {
++            synchronized (hoopsCameraLock) {
++                clearHoopsCameraVideoState();
++                promise.resolve(null);
++            }
++        });
++    }
++
++    private void clearHoopsCameraVideoState() {
++        if (hoopsCameraFrameTarget == this) {
++            hoopsCameraFrameTarget = null;
++        }
++        if (hoopsCameraCaptureStarted && hoopsCameraVideoSource != null) {
++            hoopsCameraVideoSource.getCapturerObserver().onCapturerStopped();
++        }
++        hoopsCameraCaptureStarted = false;
++        if (hoopsCameraVideoStream != null) {
++            if (hoopsCameraVideoTrack != null) {
++                hoopsCameraVideoStream.removeTrack(hoopsCameraVideoTrack);
++            }
++            localStreams.remove(hoopsCameraStreamId);
++            hoopsCameraVideoStream.dispose();
++        }
++        if (hoopsCameraVideoTrack != null) {
++            hoopsCameraVideoTrack.setEnabled(false);
++            getUserMediaImpl.disposeTrack(hoopsCameraTrackId);
++        } else if (hoopsCameraVideoSource != null) {
++            hoopsCameraVideoSource.dispose();
++        }
++        hoopsCameraVideoTrack = null;
++        hoopsCameraVideoSource = null;
++        hoopsCameraVideoStream = null;
++        hoopsCameraTrackId = null;
++        hoopsCameraStreamId = null;
++        hoopsCameraFrameCount.set(0);
++    }
 diff --git a/ios/RCTWebRTC/VideoCaptureController.m b/ios/RCTWebRTC/VideoCaptureController.m
 index 532276a2aedc6be5d2fcfc1476d952ef24d6a7a2..2e49f579af5747ddca0669146bf4eab9fa8fc34b 100644
 --- a/ios/RCTWebRTC/VideoCaptureController.m

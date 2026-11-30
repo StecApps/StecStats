@@ -35,6 +35,16 @@ describe('Daily local recording native capability', () => {
     });
   });
 
+  test('does not enable local recording when only the Android WebRTC frame bridge exists', () => {
+    const camera = loadCamera(null, {
+      createHoopsCameraVideoStreamNative: jest.fn(),
+      getHoopsCameraVideoStreamStatsNative: jest.fn(),
+      releaseHoopsCameraVideoStreamNative: jest.fn(),
+    });
+    expect(camera.isHoopsCameraWebRTCAvailable()).toBe(true);
+    expect(camera.isHoopsCameraDailyLocalRecordingAvailable()).toBe(false);
+  });
+
   test('requires explicit native capability and the complete existing WebRTC bridge', () => {
     const camera = loadCamera(
       {

@@ -13,6 +13,7 @@
 - [Phone-landscape CSS targeting](phone-landscape-css.md) — target phone landscape by short viewport HEIGHT + pointer:coarse, not `max-md` width; landscape phones are wider than 768px.
 - [Dev vs prod database are separate](dev-vs-prod-db.md) — imports into dev don't reach the published site; POST payload to the production /api/import URL to backfill live data.
 - [Canvas camera pipeline](camera-canvas-pipeline.md) — recording draws camera into an offscreen canvas for iOS digital zoom + camera switch; hardware gimbals (DJI) can't be integrated.
+- [Android Live camera capability gate](android-live-camera-gate.md) — keep Android local-copy capability off until both the WebRTC frame bridge and shared camera/recorder are present.
 - [Live stream restart resilience](live-stream-restart-resilience.md) — persisted session codes + client auto-reconnect let a broadcast survive an api-server restart mid-game.
 - [broadcaster-left vs stream-ended are different signals](broadcaster-left-vs-stream-ended.md) — WS drop should reconnect; intentional stop shows final score; conflating them kicks viewers.
 - [Drizzle schema not pushed in sandbox](drizzle-schema-not-pushed.md) — fresh env may reference tables never pushed; run `drizzle-kit push` before assuming a query bug.

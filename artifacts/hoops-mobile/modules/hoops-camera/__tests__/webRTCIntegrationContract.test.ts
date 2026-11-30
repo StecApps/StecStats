@@ -51,4 +51,24 @@ describe('HoopsCamera WebRTC integration contract', () => {
     expect(patch).toContain('createHoopsCameraVideoStream');
     expect(patch).not.toContain('RTCCameraVideoCapturer alloc');
   });
+
+  it('defines Android external-frame track creation, accounting, and release without enabling Android capability', () => {
+    const androidPatch = readFileSync(
+      join(__dirname, '..', '..', '..', '..', '..', 'patches', '@daily-co__react-native-webrtc@124.0.6-daily.1.patch'),
+      'utf8',
+    );
+    const moduleConfig = readFileSync(join(__dirname, '..', 'expo-module.config.json'), 'utf8');
+
+    expect(androidPatch).toContain('VideoTrack createHoopsCameraVideoTrack(String id, VideoSource source)');
+    expect(androidPatch).toContain('setHoopsCameraVideoCaptureStarted(boolean started)');
+    expect(androidPatch).toContain('submitHoopsCameraVideoFrame(VideoFrame frame)');
+    expect(androidPatch).toContain('getCapturerObserver().onFrameCaptured(frame)');
+    expect(androidPatch).toContain('frame.retain()');
+    expect(androidPatch).toContain('frame.release()');
+    expect(androidPatch).toContain('hoopsCameraFrameCount.incrementAndGet()');
+    expect(androidPatch).toContain('getHoopsCameraVideoStreamStatsNative');
+    expect(androidPatch).toContain('releaseHoopsCameraVideoStreamNative');
+    expect(androidPatch).toContain('getUserMediaImpl.disposeTrack(hoopsCameraTrackId)');
+    expect(moduleConfig).not.toContain('"android"');
+  });
 });

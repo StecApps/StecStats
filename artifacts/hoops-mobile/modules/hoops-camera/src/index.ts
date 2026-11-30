@@ -149,13 +149,11 @@ export function isHoopsCameraMjpegAvailable(): boolean {
 }
 
 function getHoopsCameraWebRTCNativeModule(): HoopsCameraWebRTCNativeModule | null {
-  if (nativeModule === null) {
-    return null;
-  }
-
   try {
     // Keep this lookup lazy: importing react-native-webrtc itself throws when a
-    // development client was built without its native module.
+    // development client was built without its native module. The bridge is a
+    // separate native dependency from HoopsCamera, so feature-gate its use
+    // independently from the camera module capability.
     const { NativeModules } = require('react-native') as {
       NativeModules?: { WebRTCModule?: Partial<HoopsCameraWebRTCNativeModule> };
     };
@@ -329,7 +327,7 @@ export async function createHoopsCameraLiveVideoAsync(): Promise<HoopsCameraLive
   const webRTCModule = getHoopsCameraWebRTCNativeModule();
   if (webRTCModule === null) {
     throw new Error(
-      'HoopsCamera WebRTC integration is unavailable. Use an iOS development client with the patched react-native-webrtc module.',
+      'HoopsCamera WebRTC integration is unavailable. Use a native build with the patched react-native-webrtc module.',
     );
   }
 
