@@ -52,8 +52,26 @@ type DailyModule = {
 
 type CameraFacing = 'front' | 'back';
 
-export function dailyLiveVideoOptions(cameraFacing: CameraFacing) {
-  return {
+export type DailyLiveVideoOptions = {
+  inputSettings: {
+    video: {
+      settings: {
+        facingMode: 'user' | 'environment';
+        width: number;
+        height: number;
+        frameRate: number;
+      };
+    };
+  };
+  sendSettings: { video: 'quality-optimized' };
+  videoSource?: unknown;
+};
+
+export function dailyLiveVideoOptions(
+  cameraFacing: CameraFacing,
+  sharedVideoTrack?: unknown,
+): DailyLiveVideoOptions {
+  const options: DailyLiveVideoOptions = {
     inputSettings: {
       video: { settings: {
         facingMode: cameraFacing === 'back' ? 'environment' : 'user',
@@ -69,6 +87,11 @@ export function dailyLiveVideoOptions(cameraFacing: CameraFacing) {
     // supports without hard-coding a bitrate that can stall a weak uplink.
     sendSettings: { video: 'quality-optimized' },
   };
+  // Daily's videoSource accepts a MediaStreamTrack directly. HoopsCamera's
+  // patched WebRTC track is backed by the same AVCaptureSession that writes
+  // the local movie, so this does not open Daily's second camera capturer.
+  if (sharedVideoTrack) options.videoSource = sharedVideoTrack;
+  return options;
 }
 
 let activeCall: DailyCall | null = null;
@@ -212,6 +235,7 @@ export async function startDailyBroadcast(
   onLocalVideoTrack?: (track: unknown | null) => void,
   cameraFacing: CameraFacing = 'back',
   onNetworkQuality?: (quality: unknown) => void,
+  sharedVideoTrack?: unknown,
 ): Promise<void> {
   if (activeCall || callStarting || callStopping || callStopPromise) return;
   if (!credentials.url || !credentials.token) {
@@ -221,7 +245,9 @@ export async function startDailyBroadcast(
   callStarting = true;
   let call: DailyCall | null = null;
   try {
-    call = getDailyModule().createCallObject(dailyLiveVideoOptions(cameraFacing));
+    call = getDailyModule().createCallObject(
+      dailyLiveVideoOptions(cameraFacing, sharedVideoTrack),
+    );
     activeCall = call;
     activeRoomName = credentials.roomName ?? credentials.url.split('/').pop() ?? '';
     recordingId = undefined;

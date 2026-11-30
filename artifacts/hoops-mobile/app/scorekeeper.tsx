@@ -124,12 +124,18 @@ import {
   createHoopsCameraLiveVideoAsync,
   waitForHoopsCameraLiveVideoFramesAsync,
   releaseHoopsCameraLiveVideoAsync,
+  type HoopsCameraLiveVideo,
   startHoopsCameraMjpegAsync,
   stopHoopsCameraMjpegAsync,
   suspendHoopsCameraForSharingAsync,
   resumeHoopsCameraAfterSharingAsync,
   addHoopsCameraListener,
 } from '@/modules/hoops-camera/src';
+import {
+  beginLiveLocalCopyIfAvailable,
+  endLiveLocalCopyIfAvailable,
+  isDailyLocalCopySupported,
+} from '@/lib/liveLocalRecordingCapability';
 import {
   BITRATE_LADDER,
   initialBitrateState,
@@ -533,6 +539,12 @@ export default function ScorekeeperScreen() {
         // unexpected navigation away from the scorekeeper.
         try {
           if (dailyLiveRef.current) {
+            if (dailyLocalCopyActiveRef.current && recordingStartedRef.current) {
+              recordingDesiredRef.current = false;
+              recordingTerminalIntentRef.current = true;
+              await settleRecordingForSave();
+              await clipWritesRef.current;
+            }
             await stopLiveBroadcast(liveCodeRef.current ?? '');
           } else if (recordingStartedRef.current) {
             recordingDesiredRef.current = false;
@@ -660,7 +672,11 @@ export default function ScorekeeperScreen() {
   const [showLiveModePicker, setShowLiveModePicker] = useState(false);
   const [dailyLive, setDailyLive] = useState(false);
   const [dailyLocalVideoTrack, setDailyLocalVideoTrack] = useState<any>(null);
+  const [dailyLocalCopyActive, setDailyLocalCopyActive] = useState(false);
   const dailyLiveRef = useRef(false);
+  const dailyLocalCopyActiveRef = useRef(false);
+  const dailyLocalCopyUsedRef = useRef(false);
+  const dailySharedVideoRef = useRef<HoopsCameraLiveVideo | null>(null);
   const dailyCredentialsRef = useRef<DailyRoomCredentials | null>(null);
   const dailyRecordingRef = useRef<DailyRecordingResult | null>(null);
   const dailyRecordingCodeRef = useRef<string | null>(null);
@@ -760,6 +776,28 @@ export default function ScorekeeperScreen() {
     if (weak !== null) dailyQualityWeakRef.current = weak;
   }
 
+  async function releaseDailySharedVideo(): Promise<void> {
+    if (!dailySharedVideoRef.current) return;
+    dailySharedVideoRef.current = null;
+    await releaseHoopsCameraLiveVideoAsync().catch((error) => {
+      console.warn('[Daily] Could not release the shared camera track:', error);
+    });
+  }
+
+  async function waitForLocalCopyStart(timeoutMs = 5_000): Promise<boolean> {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      if (nativeRecordingActiveRef.current) return true;
+      if (
+        !recordingStartPendingRef.current &&
+        !recordingStartedRef.current &&
+        recordingPromiseRef.current === null
+      ) return false;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    return nativeRecordingActiveRef.current;
+  }
+
   async function activateLiveBroadcast(code: string, daily?: DailyRoomCredentials) {
     if (isLive) return;
     if (recordingStartedRef.current || isRecording) {
@@ -781,13 +819,54 @@ export default function ScorekeeperScreen() {
         weakConnectionStateRef.current = initialWeakConnectionState();
         dailyQualityWeakRef.current = null;
         setShowWeakConnectionWarning(false);
-        await startDailyBroadcast(
-          daily!,
-          setDailyLocalVideoTrack,
-          cameraFacing,
-          receiveDailyNetworkQuality,
-        );
+        let sharedVideo: HoopsCameraLiveVideo | null = null;
+        if (recordVideo && sharedCameraMode && isDailyLocalCopySupported()) {
+          try {
+            sharedVideo = await createHoopsCameraLiveVideoAsync();
+            await waitForHoopsCameraLiveVideoFramesAsync();
+          } catch (error) {
+            console.warn('[Daily] Shared camera input unavailable; using Daily camera capture:', error);
+            await releaseHoopsCameraLiveVideoAsync().catch(() => undefined);
+            sharedVideo = null;
+          }
+        }
+        try {
+          await startDailyBroadcast(
+            daily!,
+            setDailyLocalVideoTrack,
+            cameraFacing,
+            receiveDailyNetworkQuality,
+            sharedVideo?.track,
+          );
+        } catch (error) {
+          if (!sharedVideo) throw error;
+          // Keep Live available if this Daily native runtime rejects an
+          // externally-owned track. The old Daily camera path remains intact.
+          console.warn('[Daily] Shared camera track was rejected; retrying with Daily capture:', error);
+          await releaseHoopsCameraLiveVideoAsync().catch(() => undefined);
+          sharedVideo = null;
+          await startDailyBroadcast(
+            daily!,
+            setDailyLocalVideoTrack,
+            cameraFacing,
+            receiveDailyNetworkQuality,
+          );
+        }
+        dailySharedVideoRef.current = sharedVideo;
+        dailyLocalCopyActiveRef.current = !!sharedVideo;
+        dailyLocalCopyUsedRef.current = !!sharedVideo;
+        setDailyLocalCopyActive(!!sharedVideo);
         dailyLiveRef.current = true;
+        if (sharedVideo && recordVideo) {
+          // Start the local movie while HoopsCameraView is still mounted.
+          // Daily and AVFoundation then consume the same native capture session.
+          void startRecordingRef.current?.();
+          if (!(await waitForLocalCopyStart())) {
+            console.warn('[Daily] Local full-quality recording did not start; the Daily cloud copy remains active.');
+            dailyLocalCopyActiveRef.current = false;
+            setDailyLocalCopyActive(false);
+          }
+        }
         setDailyLive(true);
         await setDailyCameraZoom(cameraZoom).catch((error) => {
           showCameraNotice(error instanceof Error ? error.message : 'Could not restore the camera zoom.');
@@ -817,6 +896,10 @@ export default function ScorekeeperScreen() {
       youtubeLiveDistributedRef.current = false;
       dailyLiveRef.current = false;
       setDailyLive(false);
+      dailyLocalCopyActiveRef.current = false;
+      dailyLocalCopyUsedRef.current = false;
+      setDailyLocalCopyActive(false);
+      await releaseDailySharedVideo();
       dailyRecordingRef.current = null;
       dailyRecordingCodeRef.current = null;
       setDailyProcessing(false);
@@ -1472,6 +1555,7 @@ export default function ScorekeeperScreen() {
         setDailyProcessing(true);
         dailyRecordingCodeRef.current = code;
         dailyRecordingRef.current = await stopDailyBroadcast().catch(() => null);
+        await releaseDailySharedVideo();
         dailyLiveRef.current = false;
         setDailyLive(false);
       }
@@ -1898,7 +1982,9 @@ export default function ScorekeeperScreen() {
   // interruption gaps not represented by saved video segments.
   useEffect(() => {
     const update = () => setRecordingElapsedSeconds(Math.floor(
-      (dailyLiveRef.current ? dailyRecordingElapsedMs() : readVideoTimelineMs(videoTimelineClockRef.current)) / 1000,
+      (dailyLiveRef.current && !dailyLocalCopyUsedRef.current
+        ? dailyRecordingElapsedMs()
+        : readVideoTimelineMs(videoTimelineClockRef.current)) / 1000,
     ));
     update();
     const timer = setInterval(update, 1000);
@@ -1917,7 +2003,9 @@ export default function ScorekeeperScreen() {
     // watchdog is feedback only: it must never settle
     // recordingPromiseRef with an invented/undefined URI.
     const completion = recordingCompletionRef.current;
-    const stopRequest = stopHoopsCameraRecordingAsync();
+    const stopRequest = dailyLocalCopyActiveRef.current
+      ? endLiveLocalCopyIfAvailable()
+      : stopHoopsCameraRecordingAsync();
     stopRequest
       .then((recording) => {
         if (recording?.uri) completion?.resolve(recording);
@@ -2028,7 +2116,7 @@ export default function ScorekeeperScreen() {
   }
 
   async function startRecording() {
-    if (dailyLiveRef.current) return;
+    if (dailyLiveRef.current && !dailyLocalCopyActiveRef.current) return;
     if (
       recordingStartPendingRef.current ||
       recordingTerminalIntentRef.current ||
@@ -2101,7 +2189,15 @@ export default function ScorekeeperScreen() {
         recordingPromiseRef.current = completion;
         // The native start promise intentionally remains pending until
         // stopRecordingAsync has finalized the movie.
-        void startHoopsCameraRecordingAsync(micMuted)
+        const localCopy = dailyLocalCopyActiveRef.current
+          ? beginLiveLocalCopyIfAvailable(micMuted)
+          : null;
+        if (dailyLocalCopyActiveRef.current && !localCopy?.supported) {
+          throw new Error('Daily local recording is unavailable in this native build.');
+        }
+        void (localCopy?.supported
+          ? localCopy.completion
+          : startHoopsCameraRecordingAsync(micMuted))
           .then(resolveCompletion)
           .catch(rejectCompletion);
       } else {
@@ -2174,7 +2270,7 @@ export default function ScorekeeperScreen() {
 
   async function pauseRecordingVideo() {
     if (
-      dailyLiveRef.current ||
+      (dailyLiveRef.current && !dailyLocalCopyActiveRef.current) ||
       videoPausedRef.current ||
       recordingStartPendingRef.current ||
       (!recordingStartedRef.current && !recordingPromiseRef.current)
@@ -2214,7 +2310,11 @@ export default function ScorekeeperScreen() {
   }
 
   function resumeRecordingVideo() {
-    if (!videoPausedRef.current || dailyLiveRef.current || recordingTerminalIntentRef.current) return;
+    if (
+      !videoPausedRef.current ||
+      (dailyLiveRef.current && !dailyLocalCopyActiveRef.current) ||
+      recordingTerminalIntentRef.current
+    ) return;
     videoPausedRef.current = false;
     setIsVideoPaused(false);
     if (cameraReadyRef.current) {
@@ -2454,7 +2554,7 @@ export default function ScorekeeperScreen() {
     // Stats-only games retain the game-clock timestamp for compatibility even
     // though no reel will consume it. Recorded games use only finalized/in-
     // progress movie time so every tagged play maps onto the uploaded video.
-    return Math.round(dailyLiveRef.current
+    return Math.round(dailyLiveRef.current && !dailyLocalCopyUsedRef.current
       ? dailyRecordingElapsedMs()
       : recordVideo
       ? readVideoTimelineMs(videoTimelineClockRef.current)
@@ -2814,6 +2914,12 @@ export default function ScorekeeperScreen() {
     } else if (recordVideo && (recordingStartedRef.current || recordingPromiseRef.current)) {
       await settleRecordingForSave().catch(() => undefined);
     }
+    if (dailyLocalCopyActiveRef.current && (recordingStartedRef.current || recordingPromiseRef.current)) {
+      recordingDesiredRef.current = false;
+      recordingTerminalIntentRef.current = true;
+      await settleRecordingForSave().catch(() => undefined);
+      await clipWritesRef.current;
+    }
     await clearDraft();
     router.replace('/(tabs)/record' as any);
   }
@@ -2989,11 +3095,20 @@ export default function ScorekeeperScreen() {
     if (dailyLiveRef.current) {
       setDailyProcessing(true);
       dailyRecordingCodeRef.current = liveCodeRef.current;
+      if (dailyLocalCopyActiveRef.current) {
+        // Finalize the local segment before the shared capture session is
+        // released. Its normal recording journal remains authoritative.
+        await settleRecordingForSave();
+        await clipWritesRef.current;
+      }
       // Daily is stopped before stats are persisted. The recording remains in
       // Daily Cloud; doSaveGame attaches it after the game row is committed.
       dailyRecordingRef.current = await stopDailyBroadcast().catch(() => null);
+      await releaseDailySharedVideo();
       dailyLiveRef.current = false;
       setDailyLive(false);
+      dailyLocalCopyActiveRef.current = false;
+      setDailyLocalCopyActive(false);
     } else if (recordVideo) {
       // Remove all CPU/GPU-heavy Live media before AVFoundation writes the
       // movie trailer, but retain the signaling socket for the final result.
@@ -3104,10 +3219,10 @@ export default function ScorekeeperScreen() {
     try {
       let videoObjectPath: string | null = null;
       let pendingClientId: string | undefined;
-      // Daily owns the master during a Daily Live session. There will be no
-      // local URI to upload; save the game with its live session code so the
-      // server can attach the finalized cloud recording.
-      if (recordVideo && !dailyRecordingCodeRef.current) {
+      // On newer iOS builds, upload the same-session local master first.
+      // When no local clip is available, the Daily recording remains the
+      // fallback attached through liveSessionCode.
+      if (recordVideo && (!dailyRecordingCodeRef.current || recordedUrisRef.current.length > 0)) {
         if (recordedUrisRef.current.length === 0) {
           showNoVideoAlert(recordingStartedRef.current, setSaving, doSaveGame);
           return;
@@ -3279,7 +3394,9 @@ export default function ScorekeeperScreen() {
       opponentScore,
       stats: statLines,
       events: serializeGameEvents(events),
-      liveSessionCode: dailyRecordingCodeRef.current ?? undefined,
+      liveSessionCode: dailyLocalCopyUsedRef.current && recordedUrisRef.current.length > 0
+        ? undefined
+        : dailyRecordingCodeRef.current ?? undefined,
       queuedAt: new Date().toISOString(),
     });
     await clearDraft();
@@ -3300,7 +3417,10 @@ export default function ScorekeeperScreen() {
     // this exact game and PATCH attaches the master rather than making a twin.
     const saveClientId = existingClientId ?? pendingMasterClientIdRef.current ?? generateClientId();
     pendingMasterClientIdRef.current = saveClientId;
-    const liveSessionCode = dailyRecordingCodeRef.current ?? undefined;
+    const liveSessionCode =
+      videoObjectPath && dailyLocalCopyUsedRef.current && recordedUrisRef.current.length > 0
+        ? undefined
+        : dailyRecordingCodeRef.current ?? undefined;
 
     // ── Offline path: queue locally and navigate back ─────────────────────
     // Only available for stats-only saves (no video) — video upload requires
@@ -3381,6 +3501,9 @@ export default function ScorekeeperScreen() {
         dailyRecordingRef.current = null;
         dailyRecordingCodeRef.current = null;
         dailyCredentialsRef.current = null;
+        dailyLocalCopyActiveRef.current = false;
+        dailyLocalCopyUsedRef.current = false;
+        setDailyLocalCopyActive(false);
         setDailyProcessing(false);
       },
       setSaving,
@@ -3550,7 +3673,7 @@ export default function ScorekeeperScreen() {
         </TouchableOpacity>
       </View>
 
-      {recordVideo && !dailyLive && (isRecording || isVideoPaused) && (
+      {recordVideo && (!dailyLive || dailyLocalCopyActive) && (isRecording || isVideoPaused) && (
         <View style={[styles.videoCaptureRow, isVideoPaused && styles.videoPausedState]}>
           <View style={styles.videoCaptureState}>
             <Ionicons
@@ -3703,6 +3826,10 @@ export default function ScorekeeperScreen() {
           accessibilityLabel="Flip camera"
           onPress={() => {
             if (dailyLive) {
+              if (dailyLocalCopyActiveRef.current) {
+                toggleCameraFacing();
+                return;
+              }
               void cycleDailyCamera()
                 .then((facing) => {
                   if (facing) setCameraFacing(facing);

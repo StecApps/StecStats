@@ -14,7 +14,10 @@ public final class HoopsCameraModule: Module {
       [
         "frameQueueCapacity": 1,
         "recordingHasPriority": true,
-        "supportsWebRTCFrameSink": true
+        "supportsWebRTCFrameSink": true,
+        // This capability is present only in native builds that can use the
+        // existing HoopsCamera session as Daily's videoSource and local movie.
+        "supportsDailyLocalRecording": true
       ]
     }
 

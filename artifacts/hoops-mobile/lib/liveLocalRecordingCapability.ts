@@ -38,7 +38,9 @@ export function beginLiveLocalCopyIfAvailable(muted: boolean): DailyLocalCopySta
   };
 }
 
-export async function endLiveLocalCopyIfAvailable(): Promise<HoopsCameraRecording | null> {
-  if (!isDailyLocalCopySupported()) return null;
+export async function endLiveLocalCopyIfAvailable(): Promise<HoopsCameraRecording> {
+  if (!isDailyLocalCopySupported()) {
+    throw new Error('Daily local recording is unavailable in this native build.');
+  }
   return stopHoopsCameraDailyLocalCopyRecordingAsync();
 }
