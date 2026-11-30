@@ -44,7 +44,6 @@ const lowlightRunner = { generate: generateLowlight, cancelRun: () => {} };
 
 async function inspectLocalMaster(game: {
   id: number;
-  ownerId: number;
   videoObjectPath: string | null;
   expectedRecordingDurationMs: number | null;
   videoOffsetMs: number | null;

@@ -49,10 +49,10 @@ const objectStorageService = new ObjectStorageService();
 
 async function usesDailyFilmTimeline(
   gameId: number,
-  ownerId: number,
+  ownerId: number | null,
   videoObjectPath: string | null,
 ): Promise<boolean> {
-  if (!videoObjectPath) return false;
+  if (!videoObjectPath || ownerId == null) return false;
   const job = await db.query.liveRecordingJobsTable.findFirst({
     where: and(
       eq(liveRecordingJobsTable.gameId, gameId),
@@ -2071,7 +2071,7 @@ function isTimestampOnFilm(
  */
 export async function getHighlightCoverage(game: {
   id: number;
-  ownerId: number;
+  ownerId: number | null;
   videoDurationMs: number | null;
   videoOffsetMs: number | null;
   videoHalf2StartMs: number | null;
@@ -2095,7 +2095,7 @@ export async function getHighlightCoverage(game: {
  */
 export async function getLowlightCoverage(game: {
   id: number;
-  ownerId: number;
+  ownerId: number | null;
   videoDurationMs: number | null;
   videoOffsetMs: number | null;
   videoHalf2StartMs: number | null;
