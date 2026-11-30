@@ -1,7 +1,10 @@
 {
-  "platforms": ["apple"],
+  "platforms": ["apple", "android"],
   "apple": {
     "modules": ["HoopsCameraModule"],
     "swiftModuleName": "HoopsCamera"
+  },
+  "android": {
+    "modules": ["expo.modules.hoopscamera.HoopsCameraModule"]
   }
 }
