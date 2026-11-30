@@ -23,7 +23,6 @@ import android.util.Size
 import android.view.Surface
 import android.view.TextureView
 import android.view.ViewGroup
-import android.widget.FrameLayout
 import androidx.core.content.ContextCompat
 import expo.modules.interfaces.permissions.Permissions
 import expo.modules.kotlin.Promise
@@ -61,6 +60,12 @@ class HoopsCameraModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("HoopsCamera")
     Events("onStateChange", "onError", "onRecordingFinished", "onLifecycleResume", "onMjpegFrame")
+
+    OnCreate {
+      HoopsCameraEventSink.dispatch = { eventName, payload ->
+        sendEvent(eventName, payload)
+      }
+    }
 
     Constants {
       mapOf(
@@ -153,6 +158,7 @@ class HoopsCameraModule : Module() {
     }
     OnDestroy {
       controller.release()
+      HoopsCameraEventSink.dispatch = null
     }
   }
 }
@@ -233,6 +239,7 @@ private class AndroidHoopsCameraController(private val context: Context) {
   private var recorderSurface: Surface? = null
   private var recorderFile: File? = null
   private var startPromise: Promise? = null
+  private var pendingStartPromise: Promise? = null
   private var stopPromise: Promise? = null
   private var recording = false
   private var recordingStartedAt = 0L
@@ -286,11 +293,13 @@ private class AndroidHoopsCameraController(private val context: Context) {
         Log.w(TAG, "Camera2 disconnected; local Live copy is unavailable.")
         device.close()
         if (camera === device) camera = null
+        failPendingStart("ERR_HOOPS_CAMERA_DISCONNECTED", "Camera2 disconnected before local recording could start.")
       }
       override fun onError(device: CameraDevice, error: Int) {
         Log.e(TAG, "Camera2 failed with code $error; Daily should use its own camera.")
         device.close()
         if (camera === device) camera = null
+        failPendingStart("ERR_HOOPS_CAMERA_OPEN", "Camera2 failed to open (code $error).")
       }
     }, handler)
   }
@@ -311,9 +320,19 @@ private class AndroidHoopsCameraController(private val context: Context) {
       ?: Size(VIDEO_WIDTH, VIDEO_HEIGHT)
   }
 
-  private fun configureSession(includeRecorder: Boolean, onReady: () -> Unit = {}) {
-    val device = camera ?: return
-    val preview = previewSurface ?: return
+  private fun configureSession(
+    includeRecorder: Boolean,
+    onReady: () -> Unit = {},
+    onFailure: (Throwable) -> Unit = {}
+  ) {
+    val device = camera ?: run {
+      onFailure(IllegalStateException("Camera2 is not open."))
+      return
+    }
+    val preview = previewSurface ?: run {
+      onFailure(IllegalStateException("Camera preview is not attached."))
+      return
+    }
     try {
       if (imageReader == null) {
         imageReader = ImageReader.newInstance(previewSize.width, previewSize.height, ImageFormat.YUV_420_888, 2).apply {
@@ -341,21 +360,29 @@ private class AndroidHoopsCameraController(private val context: Context) {
               applyZoom(this)
             }
             configured.setRepeatingRequest(request.build(), null, handler)
-            AndroidWebRTCFrameBridge.setCaptureStarted(true)
+            if (!AndroidWebRTCFrameBridge.setCaptureStarted(true)) {
+              throw IllegalStateException("The patched WebRTC external-frame bridge is unavailable.")
+            }
             onReady()
           } catch (error: Throwable) {
             Log.e(TAG, "Camera2 could not start repeating capture.", error)
             emitError("camera-session-failed", error.message ?: "Camera capture could not start.")
+            onFailure(error)
           }
         }
         override fun onConfigureFailed(failed: CameraCaptureSession) {
-          Log.e(TAG, "Camera2 rejected preview + YUV + recorder output combination; falling back to Daily camera.")
-          emitError("camera-output-combination-unsupported", "This device cannot share Camera2 outputs for Live and recording.")
+          val error = IllegalStateException(
+            "Camera2 rejected the preview, WebRTC frame, and MediaRecorder output combination."
+          )
+          Log.e(TAG, "${error.message} Falling back to Daily's own camera.", error)
+          emitError("camera-output-combination-unsupported", error.message ?: "Camera output combination is unsupported.")
+          onFailure(error)
         }
       }, handler)
     } catch (error: Throwable) {
       Log.e(TAG, "Camera2 session setup failed; falling back to Daily camera.", error)
       emitError("camera-session-failed", error.message ?: "Camera session could not be configured.")
+      onFailure(error)
     }
   }
 
@@ -413,61 +440,75 @@ private class AndroidHoopsCameraController(private val context: Context) {
     val file = File(dir, "hoops-recording-${System.currentTimeMillis()}-${UUID.randomUUID()}.mp4")
     val output = if (Build.VERSION.SDK_INT >= 31) MediaRecorder(context) else @Suppress("DEPRECATION") MediaRecorder()
     try {
-      output.setAudioSource(MediaRecorder.AudioSource.MIC)
+      if (!isMuted) output.setAudioSource(MediaRecorder.AudioSource.MIC)
       output.setVideoSource(MediaRecorder.VideoSource.SURFACE)
       output.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
       output.setOutputFile(file.absolutePath)
       output.setVideoEncoder(MediaRecorder.VideoEncoder.H264)
-      output.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+      if (!isMuted) output.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
       output.setVideoSize(previewSize.width, previewSize.height)
       output.setVideoFrameRate(VIDEO_FPS)
       output.setVideoEncodingBitRate(VIDEO_BITRATE)
-      output.setAudioEncodingBitRate(128_000)
-      output.setAudioSamplingRate(44_100)
+      if (!isMuted) {
+        output.setAudioEncodingBitRate(128_000)
+        output.setAudioSamplingRate(44_100)
+      }
       output.setOrientationHint(if (previewSize.width >= previewSize.height) 0 else 90)
       output.prepare()
       recorder = output
       recorderSurface = output.surface
       recorderFile = file
       muted = isMuted
+      startPromise = promise
+      pendingStartPromise = promise
       configureSession(includeRecorder = true) {
         try {
           output.start()
           recording = true
           recordingStartedAt = System.currentTimeMillis()
-          startPromise = promise
-          emitState("recording", true)
+          pendingStartPromise = null
+          emitState("recording", true, recordingStartedAt)
         } catch (error: Throwable) {
           Log.e(TAG, "MediaRecorder could not start with the shared Camera2 session.", error)
-          cleanupRecorder()
-          emitError("recording-start-failed", error.message ?: "Local recording could not start.")
-          promise.reject("ERR_HOOPS_CAMERA_RECORDING", error.message ?: "Local recording could not start.", error)
+          failRecordingStart(promise, "ERR_HOOPS_CAMERA_RECORDING", error)
         }
+      } onFailure@{ error ->
+        failRecordingStart(promise, "ERR_HOOPS_CAMERA_OUTPUT_COMBINATION", error)
       }
     } catch (error: Throwable) {
       Log.e(TAG, "Device rejected simultaneous Camera2 stream and MediaRecorder outputs; Daily should use its own camera.", error)
-      cleanupRecorder()
-      emitError("camera-output-combination-unsupported", error.message ?: "This device cannot record and stream from one camera.")
-      promise.reject("ERR_HOOPS_CAMERA_OUTPUT_COMBINATION", error.message ?: "This device cannot share camera outputs.", error)
+      failRecordingStart(promise, "ERR_HOOPS_CAMERA_OUTPUT_COMBINATION", error)
     }
   }
 
   fun stopRecording(promise: Promise) {
+    stopRecordingInternal(promise)
+  }
+
+  private fun stopRecordingInternal(promise: Promise?) {
     if (!recording) {
-      promise.reject("ERR_HOOPS_CAMERA_NOT_RECORDING", "Camera is not recording.", null)
+      promise?.reject("ERR_HOOPS_CAMERA_NOT_RECORDING", "Camera is not recording.", null)
       return
     }
     stopPromise = promise
     try {
       recorder?.stop()
       recording = false
-      emitState("paused", false)
+      val stoppedAt = System.currentTimeMillis()
+      emitState("paused", false, stoppedAt)
       val result = recorderFile?.takeIf { it.exists() && it.length() > 0 }
         ?: throw IllegalStateException("MediaRecorder produced an empty file.")
       val uri = "file://${result.absolutePath}"
-      startPromise?.resolve(mapOf("uri" to uri))
-      stopPromise?.resolve(mapOf("uri" to uri))
-      emitEvent("onRecordingFinished", mapOf("uri" to uri, "usable" to true, "fileSizeBytes" to result.length(), "durationSeconds" to ((System.currentTimeMillis() - recordingStartedAt) / 1000.0)))
+      val recordingResult = mapOf("uri" to uri)
+      startPromise?.resolve(recordingResult)
+      stopPromise?.resolve(recordingResult)
+      emitEvent("onRecordingFinished", mapOf(
+        "uri" to uri,
+        "usable" to true,
+        "fileSizeBytes" to result.length(),
+        "durationSeconds" to ((stoppedAt - recordingStartedAt) / 1000.0),
+        "timestampMs" to stoppedAt
+      ))
     } catch (error: Throwable) {
       emitError("recording-finalize-failed", error.message ?: "Local recording could not be finalized.")
       startPromise?.reject("ERR_HOOPS_CAMERA_RECORDING", error.message ?: "Local recording failed.", error)
@@ -511,20 +552,44 @@ private class AndroidHoopsCameraController(private val context: Context) {
   fun suspendCapture() { suspended = true; closeCamera() }
   fun resumeCapture() { suspended = false; previewTexture?.let { attachPreview(it, previewSize.width, previewSize.height, facing, zoom) {} } }
   fun stopForLifecycle() {
-    if (recording) stopRecording(NoopPromise)
+    if (recording) stopRecordingInternal(null)
     closeCamera()
   }
   fun resumeFromLifecycle() { resumeCapture() }
   fun detachPreview() { if (!recording) closeCamera() }
-  fun release() { if (recording) stopRecording(NoopPromise); closeCamera(); handlerThread.quitSafely(); if (shared === this) shared = null }
+  fun release() { if (recording) stopRecordingInternal(null); closeCamera(); handlerThread.quitSafely(); if (shared === this) shared = null }
 
-  private fun cleanupRecorder() {
+  private fun failPendingStart(code: String, message: String) {
+    val promise = pendingStartPromise ?: return
+    failRecordingStart(promise, code, IllegalStateException(message))
+  }
+
+  private fun failRecordingStart(promise: Promise, code: String, error: Throwable) {
+    if (pendingStartPromise !== promise) return
+    pendingStartPromise = null
+    startPromise = null
+    recording = false
+    Log.e(TAG, "${error.message ?: "Shared local recording failed."} Daily should continue with its own camera.", error)
+    emitError("recording-start-failed", error.message ?: "Local recording could not start.")
+    cleanupRecorder(deleteIncompleteFile = true)
+    promise.reject(code, error.message ?: "Local recording could not start.", error)
+    // Restore the preview/WebRTC-only session when the added recorder surface
+    // was rejected. JavaScript can then replace the Daily track with Daily's
+    // built-in camera capture without leaving this Camera2 session wedged.
+    configureSession(includeRecorder = false)
+  }
+
+  private fun cleanupRecorder(deleteIncompleteFile: Boolean = false) {
+    val incomplete = recorderFile
     try { recorder?.reset() } catch (_: Throwable) {}
     try { recorder?.release() } catch (_: Throwable) {}
     recorder = null
     recorderSurface?.release()
     recorderSurface = null
     recorderFile = null
+    if (deleteIncompleteFile) {
+      try { incomplete?.delete() } catch (_: Throwable) {}
+    }
   }
 
   private fun closeCamera() {
@@ -540,7 +605,8 @@ private class AndroidHoopsCameraController(private val context: Context) {
   }
 
   private fun emitError(code: String, message: String) = emitEvent("onError", mapOf("code" to code, "message" to message, "recoverable" to true))
-  private fun emitState(state: String, isRecording: Boolean) = emitEvent("onStateChange", mapOf("state" to state, "isRecording" to isRecording))
+  private fun emitState(state: String, isRecording: Boolean, timestampMs: Long = System.currentTimeMillis()) =
+    emitEvent("onStateChange", mapOf("state" to state, "isRecording" to isRecording, "timestampMs" to timestampMs))
   private fun emitEvent(name: String, payload: Map<String, Any?>) { HoopsCameraEventSink.dispatch?.invoke(name, payload) }
 }
 
@@ -572,11 +638,4 @@ private object AndroidWebRTCFrameBridge {
     Log.w(TAG, "WebRTC external-frame bridge rejected a camera frame.", error)
     false
   }
-}
-
-private object NoopPromise : Promise {
-  override fun resolve(value: Any?) = Unit
-  override fun reject(code: String, message: String, cause: Throwable?) = Unit
-  override fun reject(cause: Throwable) = Unit
-  override fun reject(code: String, message: String) = Unit
 }
