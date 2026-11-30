@@ -3,7 +3,7 @@ import {
   startHoopsCameraDailyLocalCopyRecordingAsync,
   stopHoopsCameraDailyLocalCopyRecordingAsync,
   type HoopsCameraRecording,
-} from '@workspace/hoops-camera';
+} from '@/modules/hoops-camera/src';
 
 /**
  * Release guard contract marker. Keep all Daily-specific native recorder
