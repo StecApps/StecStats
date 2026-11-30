@@ -46,6 +46,60 @@ function appConfigForOtaRuntime(app, runtimeVersion = EXPECTED_RUNTIME) {
   };
 }
 
+function walkSourceFiles(directory) {
+  if (!fs.existsSync(directory)) return [];
+  return fs.readdirSync(directory, { withFileTypes: true }).flatMap(entry => {
+    if (entry.name === 'node_modules' || entry.name === '.git') return [];
+    const file = path.join(directory, entry.name);
+    if (entry.isDirectory()) return walkSourceFiles(file);
+    return /\.(?:[cm]?js|tsx?)$/.test(entry.name) ? [file] : [];
+  });
+}
+
+/**
+ * Refuse OTA preparation if Daily-local native recorder calls escape the
+ * optional-capability wrapper. Old installed binaries must keep using Daily's
+ * existing cloud recording when the new native constant is absent.
+ */
+function assertLiveLocalRecordingOtaSafety(mobileRoot = MOBILE_ROOT) {
+  const facadePath = path.join(mobileRoot, 'modules/hoops-camera/src/index.ts');
+  const adapterPath = path.join(mobileRoot, 'lib/liveLocalRecordingCapability.ts');
+  const facade = fs.readFileSync(facadePath, 'utf8');
+  const adapter = fs.readFileSync(adapterPath, 'utf8');
+  const requiredFacadeTokens = [
+    'supportsDailyLocalRecording',
+    'nativeModule?.supportsDailyLocalRecording === true',
+    'getHoopsCameraWebRTCNativeModule() !== null',
+  ];
+  const missingFacadeTokens = requiredFacadeTokens.filter(token => !facade.includes(token));
+  const requiredAdapterTokens = [
+    "LIVE_LOCAL_COPY_OTA_FALLBACK = 'daily-cloud-fallback-v1'",
+    'if (!isDailyLocalCopySupported())',
+    'reason: \'native-capability-missing\'',
+    'startHoopsCameraDailyLocalCopyRecordingAsync(muted)',
+  ];
+  const missingAdapterTokens = requiredAdapterTokens.filter(token => !adapter.includes(token));
+  if (missingFacadeTokens.length || missingAdapterTokens.length) {
+    throw new Error(
+      'Production guard stopped: Daily local-copy OTA capability fallback is missing or incomplete.',
+    );
+  }
+
+  const guardedFiles = new Set([facadePath, adapterPath]);
+  const unguardedUses = walkSourceFiles(path.join(mobileRoot, 'app'))
+    .concat(walkSourceFiles(path.join(mobileRoot, 'lib')))
+    .filter(file => !guardedFiles.has(file))
+    .filter(file => /startHoopsCameraDailyLocalCopyRecordingAsync|stopHoopsCameraDailyLocalCopyRecordingAsync/.test(
+      fs.readFileSync(file, 'utf8'),
+    ));
+  if (unguardedUses.length) {
+    throw new Error(
+      `Production guard stopped: unguarded Daily local-copy native calls found in ${unguardedUses.map(file => path.relative(mobileRoot, file)).join(', ')}.`,
+    );
+  }
+  return true;
+}
+
 // Matches EAS's production-environment loader: nonempty remote values override
 // the inherited process, which already contains build.production.env.
 function resolveProductionEnvironment({ shell, eas, app, variables }) {
@@ -134,8 +188,10 @@ function findDotenvFiles(root = MOBILE_ROOT) {
 async function prepareProductionUpdate({
   shell = process.env, fetchImpl = fetch,
   readVariables = readProductionVariables, probe = verifyProductionProxy,
+  validateNativeSafety = assertLiveLocalRecordingOtaSafety,
   log = console.log,
 } = {}) {
+  validateNativeSafety();
   let eas, app;
   try {
     eas = JSON.parse(fs.readFileSync(path.join(MOBILE_ROOT, 'eas.json'), 'utf8'));
@@ -171,6 +227,6 @@ if (require.main === module) {
 module.exports = {
   MOBILE_ROOT, EXPECTED_RUNTIME, REQUIRED, KEY, keyKind,
   appConfigForOtaRuntime,
-  assertProductionEnvironment, resolveProductionEnvironment,
+  assertProductionEnvironment, assertLiveLocalRecordingOtaSafety, resolveProductionEnvironment,
   readProductionVariables, verifyProductionProxy, findDotenvFiles, prepareProductionUpdate,
 };

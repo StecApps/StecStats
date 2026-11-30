@@ -76,6 +76,8 @@ export type HoopsCameraViewProps = ViewProps & {
 };
 
 type HoopsCameraNativeModule = {
+  /** False or absent in store binaries that predate Daily/local capture sharing. */
+  supportsDailyLocalRecording?: boolean;
   getPermissionStatusAsync(): Promise<HoopsCameraPermissionStatus>;
   requestPermissionsAsync(): Promise<HoopsCameraPermissionStatus>;
   startRecordingAsync(muted: boolean): Promise<HoopsCameraRecording>;
@@ -170,6 +172,18 @@ export function isHoopsCameraWebRTCAvailable(): boolean {
   return getHoopsCameraWebRTCNativeModule() !== null;
 }
 
+/**
+ * Daily local-copy recording is deliberately a separate capability from the
+ * older HoopsCamera + WebRTC path. Current store binaries omit the native
+ * capability flag, so OTA JavaScript safely retains Daily's cloud-only flow.
+ */
+export function isHoopsCameraDailyLocalRecordingAvailable(): boolean {
+  return nativeModule?.supportsDailyLocalRecording === true &&
+    typeof nativeModule.startRecordingAsync === 'function' &&
+    typeof nativeModule.stopRecordingAsync === 'function' &&
+    getHoopsCameraWebRTCNativeModule() !== null;
+}
+
 export const HoopsCameraView: ComponentType<HoopsCameraViewProps> | null =
   nativeModule === null
     ? null
@@ -211,6 +225,21 @@ export function startHoopsCameraRecordingAsync(muted = false): Promise<HoopsCame
 }
 
 export function stopHoopsCameraRecordingAsync(): Promise<HoopsCameraRecording> {
+  return requireHoopsCamera().stopRecordingAsync();
+}
+
+/** Only the guarded Daily local-copy adapter should use these entry points. */
+export function startHoopsCameraDailyLocalCopyRecordingAsync(muted = false): Promise<HoopsCameraRecording> {
+  if (!isHoopsCameraDailyLocalRecordingAvailable()) {
+    return Promise.reject(new Error('Daily local recording is unavailable in this native build.'));
+  }
+  return requireHoopsCamera().startRecordingAsync(muted);
+}
+
+export function stopHoopsCameraDailyLocalCopyRecordingAsync(): Promise<HoopsCameraRecording> {
+  if (!isHoopsCameraDailyLocalRecordingAvailable()) {
+    return Promise.reject(new Error('Daily local recording is unavailable in this native build.'));
+  }
   return requireHoopsCamera().stopRecordingAsync();
 }
 

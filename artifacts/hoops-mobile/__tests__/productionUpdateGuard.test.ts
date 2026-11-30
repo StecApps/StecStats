@@ -25,6 +25,41 @@ describe('production update environment guard', () => {
     expect(mobileApp.expo.runtimeVersion).toBe(`1.0.0-daily-${mobileApp.expo.ios.buildNumber}`);
     expect(guard.appConfigForOtaRuntime(mobileApp).expo.runtimeVersion).toBe(guard.EXPECTED_RUNTIME);
   });
+  test('production release refuses to proceed if the Daily local-copy OTA fallback contract is missing', async () => {
+    const validateNativeSafety = jest.fn(() => {
+      throw new Error('Production guard stopped: Daily local-copy OTA capability fallback is missing or incomplete.');
+    });
+    const readVariables = jest.fn();
+    await expect(guard.prepareProductionUpdate({ validateNativeSafety, readVariables }))
+      .rejects.toThrow('Daily local-copy OTA capability fallback');
+    expect(validateNativeSafety).toHaveBeenCalledTimes(1);
+    expect(readVariables).not.toHaveBeenCalled();
+  });
+  test('native local-copy calls are allowed only inside the capability adapter', () => {
+    expect(guard.assertLiveLocalRecordingOtaSafety()).toBe(true);
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'live-copy-ota-guard-'));
+    try {
+      fs.mkdirSync(path.join(directory, 'modules/hoops-camera/src'), { recursive: true });
+      fs.mkdirSync(path.join(directory, 'lib'), { recursive: true });
+      fs.mkdirSync(path.join(directory, 'app'), { recursive: true });
+      fs.writeFileSync(path.join(directory, 'modules/hoops-camera/src/index.ts'), [
+        'supportsDailyLocalRecording',
+        'nativeModule?.supportsDailyLocalRecording === true',
+        'getHoopsCameraWebRTCNativeModule() !== null',
+      ].join('\\n'));
+      fs.writeFileSync(path.join(directory, 'lib/liveLocalRecordingCapability.ts'), [
+        "LIVE_LOCAL_COPY_OTA_FALLBACK = 'daily-cloud-fallback-v1'",
+        'if (!isDailyLocalCopySupported())',
+        "reason: 'native-capability-missing'",
+        'startHoopsCameraDailyLocalCopyRecordingAsync(muted)',
+      ].join('\\n'));
+      fs.writeFileSync(path.join(directory, 'app/scorekeeper.tsx'), 'startHoopsCameraDailyLocalCopyRecordingAsync(true)');
+      expect(() => guard.assertLiveLocalRecordingOtaSafety(directory))
+        .toThrow('unguarded Daily local-copy native calls');
+    } finally {
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+  });
   test('production settings win over dev shell values; EAS provides the key', () => {
     const result = resolve({ shell: { APP_ENV: 'development', EXPO_PUBLIC_DOMAIN: 'dev.example.test', EXPO_PUBLIC_CLERK_PROXY_URL: 'https://dev.example.test', [KEY]: 'pk_test_fixture', NODE_OPTIONS: '--not-a-real-flag' } });
     expect(result.env.APP_ENV).toBe('production');
