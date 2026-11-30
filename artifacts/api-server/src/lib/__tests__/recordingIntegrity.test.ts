@@ -33,6 +33,11 @@ describe("saved recording integrity", () => {
         localRecordingStatus: status,
       })).toEqual({ kind: "daily", objectPath: "/daily.mp4" });
     }
+    expect(chooseLiveFilmSource({
+      localObjectPath: "/local.mp4",
+      dailyObjectPath: null,
+      localRecordingStatus: "incomplete",
+    })).toBeNull();
   });
 
   it("uses the selected film timeline across paused local segments", () => {

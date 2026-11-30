@@ -20,7 +20,6 @@ export function chooseLiveFilmSource(input: {
     return { kind: "local", objectPath: input.localObjectPath };
   }
   if (input.dailyObjectPath) return { kind: "daily", objectPath: input.dailyObjectPath };
-  if (input.localObjectPath) return { kind: "local", objectPath: input.localObjectPath };
   return null;
 }
 

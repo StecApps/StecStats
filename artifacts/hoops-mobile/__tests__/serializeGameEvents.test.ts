@@ -14,6 +14,20 @@ test('retains existing integer timestamps and all other event fields', () => {
   const event = { playerId: 7, statField: 'rebounds', delta: 1, videoTimestampMs: 1500 };
   expect(serializeGameEvents([event])).toEqual([event]);
 });
+test('retains and normalizes the alternate Daily-film timestamp', () => {
+  const event = {
+    playerId: 7,
+    statField: 'threeMade',
+    delta: 1,
+    videoTimestampMs: 1500.4,
+    dailyVideoTimestampMs: 195000.6,
+  };
+  expect(serializeGameEvents([event])).toEqual([{
+    ...event,
+    videoTimestampMs: 1500,
+    dailyVideoTimestampMs: 195001,
+  }]);
+});
 test.each([NaN, Infinity])('invalid timestamps fail explicitly instead of dropping tagged plays', timestamp => {
   expect(() => serializeGameEvents([
     { playerId: 5, statField: 'ftMade', delta: 1, videoTimestampMs: timestamp },
