@@ -3315,9 +3315,10 @@ export async function generateHighlight(gameId: number, musicTrackPath: string |
       where: eq(gameEventsTable.gameId, gameId),
       orderBy: (e, { asc }) => [asc(e.videoTimestampMs)],
     });
-    const eligible = events.filter(
+    const dailyTimeline = await usesDailyFilmTimeline(game.id, game.ownerId, game.videoObjectPath);
+    const eligible = eventsForFilmTimeline(events.filter(
       (e) => e.delta > 0 && HIGHLIGHT_FIELDS.has(e.statField),
-    );
+    ), dailyTimeline);
     if (eligible.length === 0) {
       throw new HighlightError("No qualifying highlight moments in this game");
     }
@@ -3630,7 +3631,13 @@ export async function generateLowlight(gameId: number, musicTrackPath: string | 
       where: eq(gameEventsTable.gameId, gameId),
       orderBy: (e, { asc }) => [asc(e.videoTimestampMs)],
     });
-    const eligible = events.filter((e) => isTrueLowlight(e, events));
+    const dailyTimeline = await usesDailyFilmTimeline(game.id, game.ownerId, game.videoObjectPath);
+    const eligibleRaw = events.filter((e) => isTrueLowlight(e, events));
+    const eligibleIds = new Set(eligibleRaw.map(e => e.id));
+    const eligible = eventsForFilmTimeline(
+      events.filter(e => eligibleIds.has(e.id)),
+      dailyTimeline,
+    );
     if (eligible.length === 0) {
       throw new HighlightError("No lowlight moments tagged in this game");
     }
@@ -4025,11 +4032,23 @@ export async function generateTeamHighlight(teamId: number): Promise<void> {
       where: inArray(gameEventsTable.gameId, gameIds),
       orderBy: (e, { asc }) => [asc(e.videoTimestampMs)],
     });
+    const dailyJobs = await db.query.liveRecordingJobsTable.findMany({
+      where: and(
+        inArray(liveRecordingJobsTable.gameId, gameIds),
+        eq(liveRecordingJobsTable.ownerId, team.ownerId),
+      ),
+      columns: { gameId: true, objectPath: true },
+    });
+    const gameById = new Map(videoGames.map(game => [game.id, game]));
+    const dailyTimelineGameIds = new Set(dailyJobs
+      .filter(job => job.objectPath != null
+        && gameById.get(job.gameId)?.videoObjectPath === job.objectPath)
+      .map(job => job.gameId));
     const eventsByGame = new Map<number, typeof allEvents>();
     for (const e of allEvents) {
       if (e.delta <= 0 || !HIGHLIGHT_FIELDS.has(e.statField)) continue;
       const list = eventsByGame.get(e.gameId) ?? [];
-      list.push(e);
+      list.push(eventsForFilmTimeline([e], dailyTimelineGameIds.has(e.gameId))[0]!);
       eventsByGame.set(e.gameId, list);
     }
 
