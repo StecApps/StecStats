@@ -1,4 +1,12 @@
-import { assessRecordingEvents, hasContinuousPacketEvidence, HIGHLIGHT_FIELDS, LOWLIGHT_FIELDS, isTrueLowlight, type RecordingGame } from "./recordingIntegrity";
+import {
+  assessRecordingEvents,
+  eventsForFilmTimeline,
+  hasContinuousPacketEvidence,
+  HIGHLIGHT_FIELDS,
+  LOWLIGHT_FIELDS,
+  isTrueLowlight,
+  type RecordingGame,
+} from "./recordingIntegrity";
 export { HIGHLIGHT_FIELDS, LOWLIGHT_FIELDS } from "./recordingIntegrity";
 import { spawn } from "child_process";
 import { promises as fs, createWriteStream } from "fs";
@@ -14,6 +22,7 @@ import {
   db,
   gamesTable,
   gameEventsTable,
+  liveRecordingJobsTable,
   playersTable,
   teamsTable,
   usersTable,
@@ -37,6 +46,23 @@ import { planProxyChunkBuild } from "./reelChunkPlan";
 import { nativeHighlightClipArgs, NATIVE_HIGHLIGHT_PROBE_ENTRIES, validateNativeHighlightClip } from "./nativeHighlightClip";
 
 const objectStorageService = new ObjectStorageService();
+
+async function usesDailyFilmTimeline(
+  gameId: number,
+  ownerId: number,
+  videoObjectPath: string | null,
+): Promise<boolean> {
+  if (!videoObjectPath) return false;
+  const job = await db.query.liveRecordingJobsTable.findFirst({
+    where: and(
+      eq(liveRecordingJobsTable.gameId, gameId),
+      eq(liveRecordingJobsTable.ownerId, ownerId),
+      eq(liveRecordingJobsTable.objectPath, videoObjectPath),
+    ),
+    columns: { id: true },
+  });
+  return !!job;
+}
 
 const DIRECT_MASTER_MAX_DURATION_MS = 5 * 60 * 1000;
 const DIRECT_MASTER_MAX_SIZE_BYTES = 120 * 1024 * 1024;
@@ -2053,12 +2079,14 @@ export async function getHighlightCoverage(game: {
   const events = await db.query.gameEventsTable.findMany({
     where: eq(gameEventsTable.gameId, game.id),
   });
-  const eligible = events.filter((e) => e.delta > 0 && HIGHLIGHT_FIELDS.has(e.statField));
+  const dailyTimeline = await usesDailyFilmTimeline(game.id, game.ownerId, game.videoObjectPath);
+  const timelineEvents = eventsForFilmTimeline(events, dailyTimeline);
+  const eligible = timelineEvents.filter((e) => e.delta > 0 && HIGHLIGHT_FIELDS.has(e.statField));
   const onFilmMoments =
     hasContinuousPacketEvidence(game) && game.videoDurationMs != null && game.videoDurationMs > 0
       ? eligible.filter((e) => isTimestampOnFilm(e.videoTimestampMs ?? 0, game)).length
       : null;
-  return { eligibleMoments: eligible.length, onFilmMoments, ...assessRecordingEvents(game, events) };
+  return { eligibleMoments: eligible.length, onFilmMoments, ...assessRecordingEvents(game, timelineEvents) };
 }
 
 /**
@@ -2074,12 +2102,16 @@ export async function getLowlightCoverage(game: {
   const events = await db.query.gameEventsTable.findMany({
     where: eq(gameEventsTable.gameId, game.id),
   });
-  const eligible = events.filter((e) => isTrueLowlight(e, events));
+  const dailyTimeline = await usesDailyFilmTimeline(game.id, game.ownerId, game.videoObjectPath);
+  const timelineEvents = eventsForFilmTimeline(events, dailyTimeline);
+  const eligibleRaw = events.filter((e) => isTrueLowlight(e, events));
+  const eligibleIds = new Set(eligibleRaw.map(e => e.id));
+  const eligible = timelineEvents.filter(e => eligibleIds.has(e.id));
   const onFilmMoments =
     hasContinuousPacketEvidence(game) && game.videoDurationMs != null && game.videoDurationMs > 0
       ? eligible.filter((e) => isTimestampOnFilm(e.videoTimestampMs ?? 0, game)).length
       : null;
-  return { eligibleMoments: eligible.length, onFilmMoments, ...assessRecordingEvents(game, events) };
+  return { eligibleMoments: eligible.length, onFilmMoments, ...assessRecordingEvents(game, timelineEvents) };
 }
 
 /**
