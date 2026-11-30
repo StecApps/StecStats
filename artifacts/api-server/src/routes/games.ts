@@ -40,7 +40,7 @@ import { normalizeGameEventTimestamps } from "../middlewares/normalizeGameEventT
 import { getEntitlementsForUser, getEntitlements, isPro } from "../lib/entitlements";
 import { registerFilmRoutes } from "./film";
 import { scheduleVideoDurationProbe } from "../lib/videoDuration";
-import { assessRecordingEvents } from "../lib/recordingIntegrity";
+import { assessRecordingEvents, eventsForFilmTimeline } from "../lib/recordingIntegrity";
 import { retainGameMasterFilm } from "../lib/gameFilmRetention";
 import { reelInputsChanged } from "../lib/reelInputs";
 import { queueUploadedGameReels } from "../lib/autoGameReels";
@@ -476,12 +476,23 @@ async function serializeGame(gameId: number, ownerId: number) {
     where: eq(gameEventsTable.gameId, gameId),
     orderBy: (events, { asc }) => [asc(events.videoTimestampMs)],
   });
+  const dailyJob = game.videoObjectPath
+    ? await db.query.liveRecordingJobsTable.findFirst({
+        where: and(
+          eq(liveRecordingJobsTable.gameId, gameId),
+          eq(liveRecordingJobsTable.ownerId, ownerId),
+          eq(liveRecordingJobsTable.objectPath, game.videoObjectPath),
+        ),
+        columns: { id: true },
+      })
+    : null;
+  const assessmentEvents = eventsForFilmTimeline(eventRows, !!dailyJob);
 
   if (game.videoObjectPath && game.videoPacketEvidence?.objectPath !== game.videoObjectPath) {
     scheduleVideoDurationProbe(game.id, game.videoObjectPath);
   }
   return {
-    ...assessRecordingEvents(game, eventRows),
+    ...assessRecordingEvents(game, assessmentEvents),
     expectedRecordingDurationMs: game.expectedRecordingDurationMs ?? null,
     id: game.id,
     teamId: game.teamId,
@@ -530,6 +541,9 @@ async function serializeGame(gameId: number, ownerId: number) {
       statField: event.statField,
       delta: event.delta,
       videoTimestampMs: event.videoTimestampMs,
+      ...(event.dailyVideoTimestampMs == null
+        ? {}
+        : { dailyVideoTimestampMs: event.dailyVideoTimestampMs }),
     })),
   };
 }
