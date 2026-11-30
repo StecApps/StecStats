@@ -52,12 +52,16 @@ describe('HoopsCamera WebRTC integration contract', () => {
     expect(patch).not.toContain('RTCCameraVideoCapturer alloc');
   });
 
-  it('defines Android external-frame track creation, accounting, and release without enabling Android capability', () => {
+  it('keeps the Android draft parked and unregistered until it is compiled and device-tested', () => {
     const androidPatch = readFileSync(
       join(__dirname, '..', '..', '..', '..', '..', 'patches', '@daily-co__react-native-webrtc@124.0.6-daily.1.patch'),
       'utf8',
     );
     const moduleConfig = readFileSync(join(__dirname, '..', 'expo-module.config.json'), 'utf8');
+    const androidModule = readFileSync(
+      join(__dirname, '..', 'android', 'src', 'main', 'java', 'expo', 'modules', 'hoopscamera', 'HoopsCameraModule.kt'),
+      'utf8',
+    );
 
     expect(androidPatch).toContain('VideoTrack createHoopsCameraVideoTrack(String id, VideoSource source)');
     expect(androidPatch).toContain('setHoopsCameraVideoCaptureStarted(boolean started)');
@@ -69,6 +73,12 @@ describe('HoopsCamera WebRTC integration contract', () => {
     expect(androidPatch).toContain('getHoopsCameraVideoStreamStatsNative');
     expect(androidPatch).toContain('releaseHoopsCameraVideoStreamNative');
     expect(androidPatch).toContain('getUserMediaImpl.disposeTrack(hoopsCameraTrackId)');
-    expect(moduleConfig).not.toContain('"android"');
+    const parsedConfig = JSON.parse(moduleConfig) as { platforms: string[]; android?: unknown };
+    expect(parsedConfig.platforms).toEqual(['apple']);
+    expect(parsedConfig).not.toHaveProperty('android');
+    expect(androidModule).toContain('PARKED ANDROID DRAFT — NOT REGISTERED OR BUILT');
+    expect(androidModule).toContain('"supportsDailyLocalRecording" to false');
+    expect(androidModule).toContain('onFailure = { error ->');
+    expect(androidModule).not.toContain('} onFailure@{ error ->');
   });
 });

@@ -1,3 +1,8 @@
+/*
+ * PARKED ANDROID DRAFT — NOT REGISTERED OR BUILT.
+ * expo-module.config.json intentionally excludes Android until this native
+ * implementation can be compiled and verified on a real device.
+ */
 package expo.modules.hoopscamera
 
 import android.Manifest
@@ -461,20 +466,24 @@ private class AndroidHoopsCameraController(private val context: Context) {
       muted = isMuted
       startPromise = promise
       pendingStartPromise = promise
-      configureSession(includeRecorder = true) {
-        try {
-          output.start()
-          recording = true
-          recordingStartedAt = System.currentTimeMillis()
-          pendingStartPromise = null
-          emitState("recording", true, recordingStartedAt)
-        } catch (error: Throwable) {
-          Log.e(TAG, "MediaRecorder could not start with the shared Camera2 session.", error)
-          failRecordingStart(promise, "ERR_HOOPS_CAMERA_RECORDING", error)
+      configureSession(
+        includeRecorder = true,
+        onReady = {
+          try {
+            output.start()
+            recording = true
+            recordingStartedAt = System.currentTimeMillis()
+            pendingStartPromise = null
+            emitState("recording", true, recordingStartedAt)
+          } catch (error: Throwable) {
+            Log.e(TAG, "MediaRecorder could not start with the shared Camera2 session.", error)
+            failRecordingStart(promise, "ERR_HOOPS_CAMERA_RECORDING", error)
+          }
+        },
+        onFailure = { error ->
+          failRecordingStart(promise, "ERR_HOOPS_CAMERA_OUTPUT_COMBINATION", error)
         }
-      } onFailure@{ error ->
-        failRecordingStart(promise, "ERR_HOOPS_CAMERA_OUTPUT_COMBINATION", error)
-      }
+      )
     } catch (error: Throwable) {
       Log.e(TAG, "Device rejected simultaneous Camera2 stream and MediaRecorder outputs; Daily should use its own camera.", error)
       failRecordingStart(promise, "ERR_HOOPS_CAMERA_OUTPUT_COMBINATION", error)
