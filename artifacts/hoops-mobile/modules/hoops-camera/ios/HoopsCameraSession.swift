@@ -565,7 +565,7 @@ final class HoopsCameraSessionController: NSObject, AVCaptureFileOutputRecording
       let fileSize: Int64
       if recording {
         let attributes = try? FileManager.default.attributesOfItem(
-          atPath: self.movieOutput.outputFileURL.path
+          atPath: self.movieOutput.outputFileURL?.path ?? ""
         )
         fileSize = (attributes?[.size] as? NSNumber)?.int64Value ?? 0
       } else {
