@@ -1037,7 +1037,7 @@ function VideoPlaybackSection({ game, colors }: { game: any; colors: any }) {
           style={videoStyle.video}
           contentFit="contain"
           allowsFullscreen
-          allowsPictureInPicture
+          allowsPictureInPicture={false}
           nativeControls
         />
       </ZoomableVideo>
@@ -1603,7 +1603,7 @@ function LowlightSection({ gameId, colors }: { gameId: number; colors: any }) {
                 style={{ flex: 1 }}
                 contentFit="cover"
                 fullscreenOptions={{ enable: !usesAppFullscreen, autoExitOnRotate: false }}
-                allowsPictureInPicture
+                allowsPictureInPicture={false}
                 nativeControls
               />}
               {usesAppFullscreen && !fullscreenVisible && (
@@ -1667,7 +1667,7 @@ function LowlightSection({ gameId, colors }: { gameId: number; colors: any }) {
                 contentFit="contain"
                 fullscreenOptions={{ enable: false }}
                 nativeControls
-                allowsPictureInPicture
+                allowsPictureInPicture={false}
               />
               <View style={videoStyle.segmentedModalHeader}>
                 <TouchableOpacity
@@ -2419,7 +2419,7 @@ function HighlightSection({ gameId, colors }: { gameId: number; colors: any }) {
             style={{ flex: 1 }}
             contentFit="cover"
             fullscreenOptions={{ enable: !usesAppFullscreen, autoExitOnRotate: false }}
-            allowsPictureInPicture
+            allowsPictureInPicture={false}
             nativeControls
             onFirstFrameRender={() => {
               playbackStartedRef.current = true;
@@ -2519,7 +2519,7 @@ function HighlightSection({ gameId, colors }: { gameId: number; colors: any }) {
                 contentFit="contain"
                 fullscreenOptions={{ enable: false }}
                 nativeControls
-                allowsPictureInPicture
+                allowsPictureInPicture={false}
               />
               <View style={videoStyle.segmentedModalHeader}>
                 <TouchableOpacity

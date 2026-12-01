@@ -103,7 +103,7 @@
         "expo-video",
         {
           "supportsBackgroundPlayback": false,
-          "supportsPictureInPicture": true
+          "supportsPictureInPicture": false
         }
       ],
       "./plugins/withSwiftConcurrencyFix",

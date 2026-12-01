@@ -5,6 +5,13 @@ const gameScreen = fs.readFileSync(
   path.resolve(__dirname, '../app/game/[id].tsx'),
   'utf8',
 );
+const appConfig = JSON.parse(
+  fs.readFileSync(path.resolve(__dirname, '../app.json'), 'utf8'),
+) as {
+  expo: {
+    plugins: Array<string | [string, Record<string, unknown>]>;
+  };
+};
 
 describe('saved-video playback caching', () => {
   test('keeps progressive game media in Expo Video native cache', () => {
@@ -73,7 +80,19 @@ describe('saved-video playback caching', () => {
 
   test('shows a paused full-frame player with native playback controls', () => {
     expect(gameScreen).toContain('contentFit="contain"');
-    expect(gameScreen).toMatch(/allowsPictureInPicture\s+nativeControls/);
+    expect(gameScreen.match(/allowsPictureInPicture=\{false\}/g)).toHaveLength(5);
+    expect(gameScreen).not.toMatch(/allowsPictureInPicture\s*=\s*\{?true\}?/);
+    expect(gameScreen).not.toContain('startPictureInPicture');
+  });
+
+  test('disables Picture in Picture and background playback in the Expo Video plugin', () => {
+    const videoPlugin = appConfig.expo.plugins.find(
+      (plugin): plugin is [string, Record<string, unknown>] =>
+        Array.isArray(plugin) && plugin[0] === 'expo-video',
+    );
+
+    expect(videoPlugin?.[1].supportsPictureInPicture).toBe(false);
+    expect(videoPlugin?.[1].supportsBackgroundPlayback).toBe(false);
   });
 
   test('shares highlight clips without requiring YouTube', () => {
