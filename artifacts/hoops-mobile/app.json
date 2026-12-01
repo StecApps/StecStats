@@ -30,7 +30,7 @@
         ],
         "ITSAppUsesNonExemptEncryption": false
       },
-      "buildNumber": "20260967"
+      "buildNumber": "20260968"
     },
     "android": {
       "adaptiveIcon": {
@@ -133,7 +133,7 @@
       "enabled": true,
       "checkAutomatically": "ON_LOAD"
     },
-    "runtimeVersion": "1.0.0-daily-20260967",
+    "runtimeVersion": "1.0.0-daily-20260968",
     "extra": {
       "router": {
         "origin": "https://replit.com/"
