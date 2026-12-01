@@ -455,6 +455,30 @@ test('concatSegmentsWithTimeout: returns videoObjectPath on success before the t
   expect(alertSpy).not.toHaveBeenCalled();
 });
 
+test('concatSegmentsWithTimeout: sends optional game and Live session correlation IDs', async () => {
+  let requestOptions: RequestInit | undefined;
+  (global as any).fetch = jest.fn((_url: string, options: RequestInit) => {
+    requestOptions = options;
+    return Promise.resolve({
+      ok: true,
+      json: () => Promise.resolve({ videoObjectPath: 'recordings/merged.mp4' }),
+    });
+  });
+
+  const deps = makeConcatDeps({
+    gameId: 84,
+    liveSessionCode: 'live-session-code',
+    clientId: 'phone-game-client-id',
+  });
+  await concatSegmentsWithTimeout(deps);
+  expect(JSON.parse(String(requestOptions?.body))).toEqual({
+    segmentPaths: ['recordings/clip1.mp4', 'recordings/clip2.mp4'],
+    gameId: 84,
+    liveSessionCode: 'live-session-code',
+    clientId: 'phone-game-client-id',
+  });
+});
+
 test('concatSegmentsWithTimeout: throws when the server returns a non-OK response', async () => {
   (global as any).fetch = jest.fn().mockResolvedValue({
     ok: false,

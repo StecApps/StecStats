@@ -30,6 +30,11 @@ import { openContactSupport } from '@/lib/supportConfig';
 import { clearDeletedAccountDataThenSignOut } from '@/lib/accountDeletionCleanup';
 import { PUBLIC_LEGAL_LINKS } from '@/lib/legalLinks';
 import { getHoopsCameraRecordingDiagnosticsAsync, type HoopsCameraRecordingDiagnostics } from '@/modules/hoops-camera/src';
+import {
+  isLiveLocalCopyDiagnosticAccount,
+  loadLiveLocalCopyDiagnostic,
+  type LiveLocalCopyDiagnostic,
+} from '@/lib/liveLocalCopyDiagnostics';
 
 const API_BASE = process.env.EXPO_PUBLIC_DOMAIN
   ? `https://${process.env.EXPO_PUBLIC_DOMAIN}`
@@ -152,21 +157,39 @@ export default function ProfileScreen() {
   const [editLastName, setEditLastName] = useState('');
   const [savingName, setSavingName] = useState(false);
   const [cameraDiagnostics, setCameraDiagnostics] = useState<HoopsCameraRecordingDiagnostics | null>(null);
+  const [liveCopyDiagnostic, setLiveCopyDiagnostic] = useState<LiveLocalCopyDiagnostic | null>(null);
+  const showLiveCopyDiagnostic = isLiveLocalCopyDiagnosticAccount(user?.primaryEmailAddress?.emailAddress);
+  const localCopyRecording = cameraDiagnostics?.supported
+    ? cameraDiagnostics.isRecording
+    : liveCopyDiagnostic?.localCopyRecording ?? false;
+  const estimatedLocalCopyBitrate = cameraDiagnostics?.supported && cameraDiagnostics.isRecording
+    ? cameraDiagnostics.bitrateBitsPerSecond
+    : liveCopyDiagnostic?.bitrateEstimateBitsPerSecond ?? cameraDiagnostics?.bitrateBitsPerSecond ?? 0;
 
   useEffect(() => {
-    if (!__DEV__) return;
+    if (!showLiveCopyDiagnostic) {
+      setCameraDiagnostics(null);
+      setLiveCopyDiagnostic(null);
+      return;
+    }
     let active = true;
     const refresh = async () => {
-      const diagnostics = await getHoopsCameraRecordingDiagnosticsAsync();
-      if (active) setCameraDiagnostics(diagnostics);
+      const [diagnostics, savedDiagnostic] = await Promise.all([
+        getHoopsCameraRecordingDiagnosticsAsync(),
+        loadLiveLocalCopyDiagnostic().catch(() => null),
+      ]);
+      if (active) {
+        setCameraDiagnostics(diagnostics);
+        setLiveCopyDiagnostic(savedDiagnostic);
+      }
     };
     void refresh();
-    const timer = setInterval(() => void refresh(), 1_000);
+    const timer = setInterval(() => void refresh(), 5_000);
     return () => {
       active = false;
       clearInterval(timer);
     };
-  }, []);
+  }, [showLiveCopyDiagnostic]);
 
   // Displayed name: prefer DB-stored name, fall back to Clerk identity
   const storedFirst = meData?.firstName ?? null;
@@ -527,7 +550,7 @@ export default function ProfileScreen() {
         value={Constants.expoConfig?.version ?? '1.0.0'}
         colors={colors}
       />
-      {__DEV__ && (
+      {showLiveCopyDiagnostic && (
         <View
           testID="live-local-copy-diagnostic"
           style={{
@@ -540,13 +563,28 @@ export default function ProfileScreen() {
           }}
         >
           <Text style={{ color: colors.foreground, fontFamily: 'Inter_600SemiBold', fontSize: 13 }}>
-            Developer diagnostic · Live local copy
+            Live local copy diagnostic
           </Text>
           <Text style={{ color: colors.mutedForeground, fontFamily: 'Inter_400Regular', fontSize: 12, marginTop: 5 }}>
-            {cameraDiagnostics?.supported
-              ? `${cameraDiagnostics.isRecording ? 'Recording' : 'Not recording'} · ${(cameraDiagnostics.bitrateBitsPerSecond / 1_000_000).toFixed(2)} Mbps`
+            {cameraDiagnostics?.supported || liveCopyDiagnostic
+              ? `Recording ${localCopyRecording ? 'yes' : 'no'} · ${(estimatedLocalCopyBitrate / 1_000_000).toFixed(2)} Mbps est.`
               : 'Native recording diagnostics unavailable in this build'}
           </Text>
+          {liveCopyDiagnostic && (
+            <>
+              <Text style={{ color: colors.mutedForeground, fontFamily: 'Inter_400Regular', fontSize: 12, marginTop: 3 }}>
+                Live input: {liveCopyDiagnostic.cameraInput === 'shared-camera-track' ? 'shared camera track' : 'Daily camera fallback'}
+              </Text>
+              <Text style={{ color: colors.mutedForeground, fontFamily: 'Inter_400Regular', fontSize: 12, marginTop: 3 }}>
+                Camera interruptions {liveCopyDiagnostic.interruptions} · restarts {liveCopyDiagnostic.restarts}
+                {liveCopyDiagnostic.cameraInput === 'daily-camera' ? ' · native camera counters unavailable' : ''}
+              </Text>
+              <Text style={{ color: colors.mutedForeground, fontFamily: 'Inter_400Regular', fontSize: 11, marginTop: 3 }}>
+                Session {liveCopyDiagnostic.sessionCode} · {liveCopyDiagnostic.liveActive ? 'Live' : 'ended'}
+                {liveCopyDiagnostic.fallbackReason ? ` · ${liveCopyDiagnostic.fallbackReason}` : ''}
+              </Text>
+            </>
+          )}
         </View>
       )}
       <Text style={styles.brandCredit}>StecStats by Stecco LLC</Text>

@@ -47,7 +47,7 @@ import {
   PermissionsAndroid,
   ToastAndroid,
 } from 'react-native';
-import { useAuth } from '@clerk/expo';
+import { useAuth, useUser } from '@clerk/expo';
 import { useLocalSearchParams, useRouter, useFocusEffect } from 'expo-router';
 import { showNoVideoAlert } from '@/lib/noVideoAlert';
 import { uploadVideoFile, UPLOAD_CANCELLED_MSG } from '@/lib/uploadVideoFile';
@@ -130,6 +130,7 @@ import {
   suspendHoopsCameraForSharingAsync,
   resumeHoopsCameraAfterSharingAsync,
   addHoopsCameraListener,
+  getHoopsCameraRecordingDiagnosticsAsync,
 } from '@/modules/hoops-camera/src';
 import {
   beginLiveLocalCopyIfAvailable,
@@ -141,6 +142,13 @@ import {
   initialBitrateState,
   nextBitrateState,
 } from '@/lib/adaptiveBitrate';
+import {
+  applyCameraLifecycleDiagnosticEvent,
+  createLiveLocalCopyDiagnostic,
+  isLiveLocalCopyDiagnosticAccount,
+  saveLiveLocalCopyDiagnostic,
+  type LiveLocalCopyDiagnostic,
+} from '@/lib/liveLocalCopyDiagnostics';
 import {
   dailyRecordingElapsedMs,
   cycleDailyCamera,
@@ -272,6 +280,8 @@ export default function ScorekeeperScreen() {
   const recordVideo = recordVideoParam === 'true';
 
   const { getToken } = useAuth();
+  const { user } = useUser();
+  const showLiveCopyDiagnostic = isLiveLocalCopyDiagnosticAccount(user?.primaryEmailAddress?.emailAddress);
 
   const colors = useColors();
   const insets = useSafeAreaInsets();
@@ -673,6 +683,8 @@ export default function ScorekeeperScreen() {
   const [dailyLive, setDailyLive] = useState(false);
   const [dailyLocalVideoTrack, setDailyLocalVideoTrack] = useState<any>(null);
   const [dailyLocalCopyActive, setDailyLocalCopyActive] = useState(false);
+  const [liveLocalCopyDiagnostic, setLiveLocalCopyDiagnostic] = useState<LiveLocalCopyDiagnostic | null>(null);
+  const liveLocalCopyDiagnosticRef = useRef<LiveLocalCopyDiagnostic | null>(null);
   const dailyLiveRef = useRef(false);
   const dailyLocalCopyActiveRef = useRef(false);
   const dailyLocalCopyUsedRef = useRef(false);
@@ -694,9 +706,71 @@ export default function ScorekeeperScreen() {
   const cameraNoticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const sharePresentationAnchorRef = useRef<View>(null);
   const pendingShareRef = useRef<{ code: string; anchor?: number } | null>(null);
+
+  function persistLiveLocalCopyDiagnostic(next: LiveLocalCopyDiagnostic | null) {
+    liveLocalCopyDiagnosticRef.current = next;
+    setLiveLocalCopyDiagnostic(next);
+    if (next) {
+      void saveLiveLocalCopyDiagnostic(next).catch((error) => {
+        console.warn('[LiveLocalCopyDiagnostic] Could not save diagnostic snapshot:', error instanceof Error ? error.message : String(error));
+      });
+    }
+  }
+
+  function updateLiveLocalCopyDiagnostic(patch: Partial<LiveLocalCopyDiagnostic>) {
+    const current = liveLocalCopyDiagnosticRef.current;
+    if (!current) return;
+    persistLiveLocalCopyDiagnostic({ ...current, ...patch, updatedAt: Date.now() });
+  }
+
+  function applyLiveCameraDiagnosticEvent(event: { kind: 'state'; state: string; reason?: string } | { kind: 'error'; reason?: string; recoverable: boolean }) {
+    const next = applyCameraLifecycleDiagnosticEvent(liveLocalCopyDiagnosticRef.current, event);
+    if (next && next !== liveLocalCopyDiagnosticRef.current) persistLiveLocalCopyDiagnostic(next);
+  }
+
+  function beginLiveLocalCopyDiagnostic(
+    code: string,
+    cameraInput: 'shared-camera-track' | 'daily-camera',
+    localCopyStatus: 'not-requested' | 'starting' | 'recording' | 'paused' | 'failed' | 'stopped',
+    fallbackReason?: string,
+  ) {
+    persistLiveLocalCopyDiagnostic(createLiveLocalCopyDiagnostic({
+      sessionCode: code,
+      cameraInput,
+      localCopyStatus,
+      ...(fallbackReason ? { fallbackReason: fallbackReason.slice(0, 180) } : {}),
+    }));
+  }
   // A timed-out POST may still have committed server-side. Reuse this ID on
   // retries so the server returns that same session instead of creating a
   // second invite link.
+  useEffect(() => {
+    if (!dailyLive || !dailyLocalCopyActive || !showLiveCopyDiagnostic) return;
+    let active = true;
+    const sample = async () => {
+      const diagnostics = await getHoopsCameraRecordingDiagnosticsAsync();
+      if (!active || !diagnostics.supported) return;
+      const current = liveLocalCopyDiagnosticRef.current;
+      if (!current || current.cameraInput !== 'shared-camera-track') return;
+      const localCopyStatus = diagnostics.isRecording
+        ? 'recording'
+        : current.localCopyStatus === 'recording'
+          ? 'paused'
+          : current.localCopyStatus;
+      updateLiveLocalCopyDiagnostic({
+        localCopyRecording: diagnostics.isRecording,
+        localCopyStatus,
+        bitrateEstimateBitsPerSecond: diagnostics.bitrateBitsPerSecond,
+      });
+    };
+    void sample();
+    // Camera session changes are counted from native state events, not polling.
+    const timer = setInterval(() => void sample(), 15_000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [dailyLive, dailyLocalCopyActive, showLiveCopyDiagnostic]);
   const liveStartRequestIdRef = useRef<string | null>(null);
   // Pulsing animation for the LIVE badge
   const livePulse = useRef(new Animated.Value(1)).current;
@@ -820,15 +894,26 @@ export default function ScorekeeperScreen() {
         dailyQualityWeakRef.current = null;
         setShowWeakConnectionWarning(false);
         let sharedVideo: HoopsCameraLiveVideo | null = null;
+        let fallbackReason: string | undefined;
+        beginLiveLocalCopyDiagnostic(
+          code,
+          'daily-camera',
+          recordVideo ? 'starting' : 'not-requested',
+        );
         if (recordVideo && sharedCameraMode && isDailyLocalCopySupported()) {
           try {
             sharedVideo = await createHoopsCameraLiveVideoAsync();
             await waitForHoopsCameraLiveVideoFramesAsync();
           } catch (error) {
             console.warn('[Daily] Shared camera input unavailable; using Daily camera capture:', error);
+            fallbackReason = error instanceof Error ? error.message : String(error);
             await releaseHoopsCameraLiveVideoAsync().catch(() => undefined);
             sharedVideo = null;
           }
+        } else if (recordVideo) {
+          fallbackReason = !sharedCameraMode
+            ? 'shared camera mode unavailable'
+            : 'native local-copy capability missing';
         }
         try {
           await startDailyBroadcast(
@@ -843,6 +928,7 @@ export default function ScorekeeperScreen() {
           // Keep Live available if this Daily native runtime rejects an
           // externally-owned track. The old Daily camera path remains intact.
           console.warn('[Daily] Shared camera track was rejected; retrying with Daily capture:', error);
+          fallbackReason = error instanceof Error ? error.message : String(error);
           await releaseHoopsCameraLiveVideoAsync().catch(() => undefined);
           sharedVideo = null;
           await startDailyBroadcast(
@@ -856,6 +942,16 @@ export default function ScorekeeperScreen() {
         dailyLocalCopyActiveRef.current = !!sharedVideo;
         dailyLocalCopyUsedRef.current = false;
         setDailyLocalCopyActive(!!sharedVideo);
+        updateLiveLocalCopyDiagnostic({
+          cameraInput: sharedVideo ? 'shared-camera-track' : 'daily-camera',
+          localCopyStatus: sharedVideo && recordVideo
+            ? 'starting'
+            : recordVideo
+              ? 'failed'
+              : 'not-requested',
+          localCopyRecording: false,
+          ...(fallbackReason ? { fallbackReason: fallbackReason.slice(0, 180) } : {}),
+        });
         dailyLiveRef.current = true;
         if (sharedVideo && recordVideo) {
           // Start the local movie while HoopsCameraView is still mounted.
@@ -863,10 +959,20 @@ export default function ScorekeeperScreen() {
           void startRecordingRef.current?.();
           if (await waitForLocalCopyStart()) {
             dailyLocalCopyUsedRef.current = true;
+            updateLiveLocalCopyDiagnostic({
+              localCopyStatus: 'recording',
+              localCopyRecording: true,
+              fallbackReason: undefined,
+            });
           } else {
             console.warn('[Daily] Local full-quality recording did not start; the Daily cloud copy remains active.');
             dailyLocalCopyActiveRef.current = false;
             setDailyLocalCopyActive(false);
+            updateLiveLocalCopyDiagnostic({
+              localCopyStatus: 'failed',
+              localCopyRecording: false,
+              fallbackReason: 'local full-quality recording did not start',
+            });
           }
         }
         setDailyLive(true);
@@ -901,6 +1007,12 @@ export default function ScorekeeperScreen() {
       dailyLocalCopyActiveRef.current = false;
       dailyLocalCopyUsedRef.current = false;
       setDailyLocalCopyActive(false);
+      updateLiveLocalCopyDiagnostic({
+        liveActive: false,
+        localCopyRecording: false,
+        localCopyStatus: 'failed',
+        fallbackReason: error instanceof Error ? error.message.slice(0, 180) : 'Live video could not start',
+      });
       await releaseDailySharedVideo();
       dailyRecordingRef.current = null;
       dailyRecordingCodeRef.current = null;
@@ -1558,6 +1670,18 @@ export default function ScorekeeperScreen() {
         dailyRecordingCodeRef.current = code;
         dailyRecordingRef.current = await stopDailyBroadcast().catch(() => null);
         await releaseDailySharedVideo();
+        const diagnostic = liveLocalCopyDiagnosticRef.current;
+        updateLiveLocalCopyDiagnostic({
+          liveActive: false,
+          localCopyRecording: !!dailyLocalCopyActiveRef.current && nativeRecordingActiveRef.current,
+          localCopyStatus: diagnostic?.localCopyStatus === 'failed'
+            ? 'failed'
+            : diagnostic?.localCopyStatus === 'not-requested'
+              ? 'not-requested'
+              : nativeRecordingActiveRef.current
+                ? 'recording'
+                : 'stopped',
+        });
         dailyLiveRef.current = false;
         setDailyLive(false);
       }
@@ -2357,6 +2481,11 @@ export default function ScorekeeperScreen() {
       void startRecordingRef.current?.();
     };
     const stateSubscription = addHoopsCameraListener('onStateChange', (event) => {
+      applyLiveCameraDiagnosticEvent({
+        kind: 'state',
+        state: event.state,
+        reason: event.reason,
+      });
       broadcastClientDiagnostic('camera-state', {
         state: event.state,
         reason: event.reason ?? '',
@@ -2405,6 +2534,13 @@ export default function ScorekeeperScreen() {
       pendingRecordRef.current = false;
       stopVideoTimelineSegment(videoTimelineClockRef.current, event.timestampMs);
       setIsRecording(false);
+    });
+    const errorSubscription = addHoopsCameraListener('onError', (event) => {
+      applyLiveCameraDiagnosticEvent({
+        kind: 'error',
+        reason: `${event.code}: ${event.message}`,
+        recoverable: event.recoverable,
+      });
     });
     const finishedSubscription = addHoopsCameraListener('onRecordingFinished', (event) => {
       const diagnosticDetails = {
@@ -2476,6 +2612,7 @@ export default function ScorekeeperScreen() {
     return () => {
       clearRecordingRecoveryWatchdog();
       stateSubscription.remove();
+      errorSubscription.remove();
       finishedSubscription.remove();
       resumeSubscription.remove();
     };
@@ -3003,11 +3140,18 @@ export default function ScorekeeperScreen() {
     setSaving(true);
     setUploadProgress(92);
     try {
+      const clientId = pendingMasterClientIdRef.current ?? undefined;
+      const pending = clientId
+        ? (await loadPendingMasterUploads()).find((item) => item.clientId === clientId)
+        : undefined;
       const authToken = await getToken();
       const result = await concatSegmentsWithTimeout({
         apiBase: API_BASE,
         token: authToken,
         segmentPaths,
+        ...(clientId ? { clientId } : {}),
+        ...(pending?.gameId ? { gameId: pending.gameId } : {}),
+        ...(dailyRecordingCodeRef.current ? { liveSessionCode: dailyRecordingCodeRef.current } : {}),
         onRetry: () => {
           freshToken.cancelled = true;
           pendingMergeRetryRef.current = segmentPaths;
@@ -3028,6 +3172,12 @@ export default function ScorekeeperScreen() {
       await doSaveGame(result.videoObjectPath);
     } catch (err: any) {
       setUploadProgress(null);
+      console.warn('[RecordingConcat] Foreground merge failed', {
+        clientId: pendingMasterClientIdRef.current ?? undefined,
+        liveSessionCode: dailyRecordingCodeRef.current ?? undefined,
+        pathCount: segmentPaths.length,
+        reason: err instanceof Error ? err.message : String(err),
+      });
       Alert.alert('Video merge failed', err?.message ?? 'Could not merge clips. Save without video?', [
         { text: 'Cancel', style: 'cancel', onPress: () => setSaving(false) },
         { text: 'Save without video', onPress: () => doSaveGame(null) },
@@ -3209,6 +3359,7 @@ export default function ScorekeeperScreen() {
             teamId: Number(teamId), teamName: teamName as string,
             opponent: opponent as string, date: date as string,
             teamScore, opponentScore, stats, events, clientId,
+            liveSessionCode: dailyRecordingCodeRef.current ?? undefined,
             savedAt: new Date().toISOString(), capturing: false,
           });
           pendingMasterClientIdRef.current = clientId;
@@ -3244,9 +3395,11 @@ export default function ScorekeeperScreen() {
           return;
         }
 
+        let previousGameId: number | undefined;
         try {
           const uris = recordedUrisRef.current;
           const previous = (await loadPendingMasterUploads()).find((item) => item.clientId === pendingMasterClientIdRef.current);
+          previousGameId = previous?.gameId;
           const uploadedPaths: string[] = [...(previous?.uploadedPaths ?? [])];
 
           // Persist video URIs + game data now — before any bytes are sent.
@@ -3265,6 +3418,7 @@ export default function ScorekeeperScreen() {
             stats,
             events,
             clientId,
+            ...(previous?.gameId ? { gameId: previous.gameId } : {}),
             liveSessionCode: dailyRecordingCodeRef.current ?? undefined,
             expectedRecordingDurationMs: expectedRecordingDurationMs(),
             savedAt: new Date().toISOString(), capturing: false, uploadedPaths,
@@ -3308,6 +3462,11 @@ export default function ScorekeeperScreen() {
               uploadXhrRef,
               attemptToken,
               onUploadStall,
+              {
+                clientId,
+                ...(previous?.gameId ? { gameId: previous.gameId } : {}),
+                ...(dailyRecordingCodeRef.current ? { liveSessionCode: dailyRecordingCodeRef.current } : {}),
+              },
             );
             if (attemptToken.cancelled) return;
             uploadedPaths.push(p);
@@ -3330,6 +3489,9 @@ export default function ScorekeeperScreen() {
               apiBase: API_BASE,
               token,
               segmentPaths: uploadedPaths,
+              clientId,
+              ...(previous?.gameId ? { gameId: previous.gameId } : {}),
+              ...(dailyRecordingCodeRef.current ? { liveSessionCode: dailyRecordingCodeRef.current } : {}),
               onRetry: () => {
                 // Can't call handleSave() here — the closure sees saving===true
                 // and returns immediately.  Store the paths so the useEffect
@@ -3361,6 +3523,13 @@ export default function ScorekeeperScreen() {
           // Silently return if the coach deliberately cancelled — handleCancelUpload
           // already reset state and showed the "save without video" prompt.
           if (attemptToken.cancelled) return;
+          console.warn('[RecordingUpload] Foreground local master transfer failed', {
+            clientId: pendingClientId,
+            gameId: previousGameId,
+            liveSessionCode: dailyRecordingCodeRef.current ?? undefined,
+            segmentCount: recordedUrisRef.current.length,
+            reason: uploadErr instanceof Error ? uploadErr.message : String(uploadErr),
+          });
           setUploadProgress(null);
           setSaving(false);
           if (uploadScreenDetachedRef.current) {
@@ -4610,6 +4779,23 @@ export default function ScorekeeperScreen() {
             <Text style={styles.zoomBadgeText}>{(1 + cameraZoom * 4).toFixed(1)}×</Text>
           </Animated.View>
         )}
+        {isLive && dailyLive && showLiveCopyDiagnostic && liveLocalCopyDiagnostic && (
+          <View
+            testID="live-local-copy-live-readout"
+            pointerEvents="none"
+            style={styles.liveLocalCopyDiagnostic}
+          >
+            <Text style={styles.liveLocalCopyDiagnosticText}>
+              LOCAL COPY {liveLocalCopyDiagnostic.localCopyRecording ? 'YES' : 'NO'} · {(liveLocalCopyDiagnostic.bitrateEstimateBitsPerSecond / 1_000_000).toFixed(2)} Mbps est.
+            </Text>
+            <Text style={styles.liveLocalCopyDiagnosticText}>
+              {liveLocalCopyDiagnostic.cameraInput === 'shared-camera-track' ? 'Shared track' : 'Daily camera fallback'}
+              {liveLocalCopyDiagnostic.cameraInput === 'shared-camera-track'
+                ? ` · interruptions ${liveLocalCopyDiagnostic.interruptions} / restarts ${liveLocalCopyDiagnostic.restarts}`
+                : ' · native camera counters unavailable'}
+            </Text>
+          </View>
+        )}
         {cameraNotice && (
           <View pointerEvents="none" style={styles.cameraNotice}>
             <Ionicons name="shield-checkmark" size={16} color="#fff" />
@@ -4945,6 +5131,22 @@ function makeStyles(colors: any, insets: any, layout: CourtsideLayout) {
       right: (splitLandscape ? 0 : insets.right) + 8,
       alignItems: 'flex-end',
       gap: 4,
+    },
+    liveLocalCopyDiagnostic: {
+      position: 'absolute',
+      top: insets.top + 8,
+      left: insets.left + 8,
+      maxWidth: 230,
+      borderRadius: 7,
+      paddingHorizontal: 7,
+      paddingVertical: 5,
+      backgroundColor: 'rgba(0,0,0,0.72)',
+    },
+    liveLocalCopyDiagnosticText: {
+      color: '#fff',
+      fontSize: 9,
+      lineHeight: 13,
+      fontFamily: 'Inter_600SemiBold',
     },
     recBadge: {
       flexDirection: 'row',

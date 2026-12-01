@@ -19,9 +19,13 @@ let finish: (value: { status: number }) => void;
 let progress: (event: { totalBytesSent: number; totalBytesExpectedToSend: number }) => void;
 const cancel = jest.fn().mockResolvedValue(undefined);
 const request = jest.fn().mockResolvedValue({ uploadURL: 'https://storage.test/put', objectPath: '/objects/master' });
-async function start(onProgress = jest.fn(), onStall = jest.fn()) {
+async function start(
+  onProgress = jest.fn(),
+  onStall = jest.fn(),
+  context?: { gameId?: number; liveSessionCode?: string; clientId?: string },
+) {
   const ref: { current: { abort(): void } | null } = { current: null };
-  const promise = uploadVideoFile('file:///game.mov', request, onProgress, ref, undefined, onStall);
+  const promise = uploadVideoFile('file:///game.mov', request, onProgress, ref, undefined, onStall, context);
   await jest.advanceTimersByTimeAsync(0);
   return { promise, ref };
 }
@@ -49,6 +53,20 @@ test('3 GB file is handed directly to native binary/background upload without fe
   finish({ status: 200 });
   await expect(promise).resolves.toBe('/objects/master');
   fetchSpy.mockRestore();
+});
+test('upload URL request includes optional game and Live session correlation IDs', async () => {
+  const { promise } = await start(jest.fn(), jest.fn(), {
+    gameId: 84,
+    liveSessionCode: 'live-session-code',
+    clientId: 'phone-game-client-id',
+  });
+  expect(request).toHaveBeenCalledWith(expect.objectContaining({
+    gameId: 84,
+    liveSessionCode: 'live-session-code',
+    clientId: 'phone-game-client-id',
+  }));
+  finish({ status: 200 });
+  await promise;
 });
 test('only real byte events advance progress, and 100% requires successful response', async () => {
   const report = jest.fn();

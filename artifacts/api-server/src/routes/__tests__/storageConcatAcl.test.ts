@@ -17,7 +17,7 @@ import type { EventEmitter } from "events";
 // ---------------------------------------------------------------------------
 // Test fixtures — hoisted so mock factories can reference them
 // ---------------------------------------------------------------------------
-const { COACH_A, COACH_B, SEG_A1, SEG_A2, currentUser } = vi.hoisted(() => {
+const { COACH_A, COACH_B, SEG_A1, SEG_A2, currentUser, requestLogger } = vi.hoisted(() => {
   const COACH_A = { id: 1, clerkUserId: "clerk_coach_a", email: "coach-a@example.com" };
   const COACH_B = { id: 2, clerkUserId: "clerk_coach_b", email: "coach-b@example.com" };
 
@@ -26,7 +26,8 @@ const { COACH_A, COACH_B, SEG_A1, SEG_A2, currentUser } = vi.hoisted(() => {
   const SEG_A2 = "/objects/private/coach-a-half2.mp4";
 
   const currentUser = { value: COACH_A as typeof COACH_A };
-  return { COACH_A, COACH_B, SEG_A1, SEG_A2, currentUser };
+  const requestLogger = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() };
+  return { COACH_A, COACH_B, SEG_A1, SEG_A2, currentUser, requestLogger };
 });
 
 // ---------------------------------------------------------------------------
@@ -169,7 +170,7 @@ beforeAll(async () => {
   app.use(express.json());
 
   app.use((req: express.Request, _res: express.Response, next: express.NextFunction) => {
-    (req as any).log = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() };
+    (req as any).log = requestLogger;
     next();
   });
 
@@ -188,6 +189,7 @@ afterAll(async () => {
 
 beforeEach(() => {
   currentUser.value = COACH_A;
+  vi.clearAllMocks();
 });
 
 // ---------------------------------------------------------------------------
@@ -197,11 +199,11 @@ function concatEndpoint() {
   return `${baseUrl}/api/storage/concat-segments`;
 }
 
-async function postConcat(segmentPaths: string[]) {
+async function postConcat(segmentPaths: string[], correlation: Record<string, unknown> = {}) {
   return fetch(concatEndpoint(), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ segmentPaths }),
+    body: JSON.stringify({ segmentPaths, ...correlation }),
   });
 }
 
@@ -253,6 +255,40 @@ describe("Storage ACL — POST /api/storage/concat-segments", () => {
 
     const res = await postConcat([SEG_A1]); // only 1 segment
     expect(res.status).toBe(400);
+  });
+
+  it("logs exact rejection, path size, owner and optional upload correlation IDs", async () => {
+    const res = await postConcat([SEG_A1], {
+      gameId: 84,
+      liveSessionCode: "live-session-code",
+      clientId: "phone-game-client-id",
+    });
+    expect(res.status).toBe(400);
+
+    const failure = requestLogger.warn.mock.calls.find(
+      ([fields]) => (fields as { reason?: string }).reason === "segmentPaths must be an array with at least 2 paths",
+    );
+    expect(failure).toBeDefined();
+    const fields = failure![0] as {
+      userId: number;
+      gameId: number;
+      liveSessionCode: string;
+      clientId: string;
+      pathCount: number;
+      segmentSizes: Array<{ path: string; storedSizeBytes: number | null }>;
+      reason: string;
+    };
+    expect(fields).toMatchObject({
+      userId: COACH_A.id,
+      gameId: 84,
+      liveSessionCode: "live-session-code",
+      clientId: "phone-game-client-id",
+      pathCount: 1,
+      reason: "segmentPaths must be an array with at least 2 paths",
+    });
+    expect(fields.segmentSizes).toEqual([
+      { index: 0, path: SEG_A1, storedSizeBytes: 10_000_000, lookup: "ok" },
+    ]);
   });
 
   it("returns 403 for an orphaned path whose game row was deleted (no DB match, ACL fallback denies)", async () => {

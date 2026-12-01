@@ -93,10 +93,14 @@ export async function concatSegmentsWithTimeout(deps: ConcatDeps): Promise<Conca
   clearTimeout(timer);
 
   if (!res.ok) {
-    const responseText = await res.text().catch(() => '');
+    const responseText = typeof res.text === 'function'
+      ? await res.text().catch(() => '')
+      : '';
     let exactReason = responseText || `Concat failed (${res.status})`;
     try {
-      const errBody = JSON.parse(responseText) as { error?: unknown };
+      const errBody = responseText
+        ? JSON.parse(responseText) as { error?: unknown }
+        : await res.json().catch(() => ({})) as { error?: unknown };
       if (typeof errBody.error === 'string') exactReason = errBody.error;
     } catch {
       // Keep the raw server body; it is the most useful local diagnostic.
