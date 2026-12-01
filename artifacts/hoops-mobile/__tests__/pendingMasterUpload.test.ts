@@ -242,7 +242,15 @@ test.each(['cellular', 'wi-fi'])('retries over usable %s and attaches the master
   (global as any).fetch = fetchMock;
 
   await expect(syncPendingMasterUpload(pending, deps())).resolves.toEqual({ gameId: 77 });
-  expect(upload).toHaveBeenCalledWith('file:///master.mp4', expect.any(Function), expect.any(Function));
+  expect(upload).toHaveBeenCalledWith(
+    'file:///master.mp4',
+    expect.any(Function),
+    expect.any(Function),
+    undefined,
+    undefined,
+    undefined,
+    { clientId: 'stable-game-id', gameId: 77 },
+  );
   expect(fetchMock.mock.calls[1][0]).toContain('/api/games/77/video');
   expect(fetchMock.mock.calls[1][1].method).toBe('PATCH');
   expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({ videoObjectPath: 'objects/master.mp4' });
