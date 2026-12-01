@@ -1,6 +1,6 @@
 import { assessRecordingEvents } from "../lib/recordingIntegrity";
 import { Router, type IRouter } from "express";
-import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import {
   db,
   teamsTable,
@@ -56,6 +56,24 @@ const teamHighlightInFlight = new Set<number>();
 const STALE_PROCESSING_MS = 140 * 60 * 1000;
 // Hard watchdog for a single season-highlight job (mirrors highlights.ts).
 const MAX_JOB_MS = 130 * 60 * 1000;
+
+function selectGameEventsForGames(gameIds: number[]) {
+  return db
+    .select({
+      gameId: gameEventsTable.gameId,
+      playerId: gameEventsTable.playerId,
+      statField: gameEventsTable.statField,
+      delta: gameEventsTable.delta,
+      videoTimestampMs: gameEventsTable.videoTimestampMs,
+      // Read the additive field through the row's JSON representation so
+      // older databases without this column keep serving game lists. Once the
+      // nullable column exists, PostgreSQL returns its stored value here.
+      dailyVideoTimestampMs: sql<number | null>`(to_jsonb(${gameEventsTable}) ->> 'daily_video_timestamp_ms')::integer`,
+    })
+    .from(gameEventsTable)
+    .where(inArray(gameEventsTable.gameId, gameIds))
+    .orderBy(asc(gameEventsTable.videoTimestampMs));
+}
 
 function normalizeHighlightStatus(raw: string | null): "idle" | "processing" | "ready" | "failed" {
   if (raw === "processing" || raw === "ready" || raw === "failed") return raw;
@@ -200,12 +218,7 @@ router.get("/teams/:teamId/games", requireAuth, async (req, res) => {
     statsByGame.set(row.stat.gameId, list);
   }
 
-  const eventRows = gameIds.length
-    ? await db.query.gameEventsTable.findMany({
-        where: inArray(gameEventsTable.gameId, gameIds),
-        orderBy: (events, { asc }) => [asc(events.videoTimestampMs)],
-      })
-    : [];
+  const eventRows = gameIds.length ? await selectGameEventsForGames(gameIds) : [];
 
   const eventsByGame = new Map<number, typeof eventRows>();
   for (const event of eventRows) {
@@ -263,6 +276,7 @@ router.get("/teams/:teamId/games", requireAuth, async (req, res) => {
       statField: event.statField,
       delta: event.delta,
       videoTimestampMs: event.videoTimestampMs,
+      dailyVideoTimestampMs: event.dailyVideoTimestampMs,
     })),
   }));
 
@@ -325,12 +339,7 @@ router.get("/games", requireAuth, async (req, res) => {
     statsByGame.set(row.stat.gameId, list);
   }
 
-  const eventRows = gameIds.length
-    ? await db.query.gameEventsTable.findMany({
-        where: inArray(gameEventsTable.gameId, gameIds),
-        orderBy: (events, { asc }) => [asc(events.videoTimestampMs)],
-      })
-    : [];
+  const eventRows = gameIds.length ? await selectGameEventsForGames(gameIds) : [];
 
   const eventsByGame = new Map<number, typeof eventRows>();
   for (const event of eventRows) {
@@ -390,6 +399,7 @@ router.get("/games", requireAuth, async (req, res) => {
         statField: event.statField,
         delta: event.delta,
         videoTimestampMs: event.videoTimestampMs,
+        dailyVideoTimestampMs: event.dailyVideoTimestampMs,
       })),
     };
   });

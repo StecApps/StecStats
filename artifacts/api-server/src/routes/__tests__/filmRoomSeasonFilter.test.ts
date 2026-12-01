@@ -187,6 +187,7 @@ vi.mock("@workspace/db", () => {
   const GAMES_T = "gamesTable";
   const TEAMS_T = "teamsTable";
   const PGS_T   = "playerGameStatsTable";
+  const EVENTS_T = "gameEventsTable";
 
   const TEAM_ROW = {
     id: TEAM_ID,
@@ -239,6 +240,12 @@ vi.mock("@workspace/db", () => {
               return Promise.resolve([]);
             }
 
+            if (fromTable === EVENTS_T) {
+              return {
+                orderBy: vi.fn().mockResolvedValue([]),
+              };
+            }
+
             // 3 & 4. Games query: check for season-start cutoff in WHERE.
             //
             // GET /api/games has NO season filter → whereStr won't contain
@@ -272,7 +279,7 @@ vi.mock("@workspace/db", () => {
     gamesTable:           GAMES_T,
     playerGameStatsTable: PGS_T,
     playersTable:         "playersTable",
-    gameEventsTable:      "gameEventsTable",
+    gameEventsTable:      EVENTS_T,
   };
 });
 
