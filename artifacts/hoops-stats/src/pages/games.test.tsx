@@ -67,7 +67,15 @@ beforeEach(() => {
 
 describe("All Games archive helpers", () => {
   it("assigns one stable accent to each team ID from a fixed six-color set", () => {
-    const accents = Array.from({ length: 6 }, (_, offset) => teamAccentForId(offset + 1));
+    const accents = Array.from({ length: 6 }, (_, offset) => teamAccentForId(offset));
+    expect(accents).toEqual([
+      { color: "hsl(205 80% 62%)", label: "sky" },
+      { color: "hsl(265 65% 70%)", label: "violet" },
+      { color: "hsl(43 85% 60%)", label: "gold" },
+      { color: "hsl(345 70% 65%)", label: "rose" },
+      { color: "hsl(230 70% 70%)", label: "indigo" },
+      { color: "hsl(220 12% 74%)", label: "silver" },
+    ]);
     expect(new Set(accents.map((accent) => accent.color)).size).toBe(6);
     expect(teamAccentForId(37)).toEqual(teamAccentForId(37));
     expect(teamAccentForId(37)).toEqual(teamAccentForId(1));

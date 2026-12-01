@@ -45,12 +45,12 @@ export function seasonYearStart(date: string): number {
 }
 
 const TEAM_ACCENTS = [
-  { color: "hsl(174 58% 54%)", label: "teal" },
-  { color: "hsl(24 82% 62%)", label: "coral" },
-  { color: "hsl(82 57% 58%)", label: "lime" },
-  { color: "hsl(202 72% 62%)", label: "sky" },
-  { color: "hsl(43 82% 62%)", label: "gold" },
-  { color: "hsl(335 62% 66%)", label: "rose" },
+  { color: "hsl(205 80% 62%)", label: "sky" },
+  { color: "hsl(265 65% 70%)", label: "violet" },
+  { color: "hsl(43 85% 60%)", label: "gold" },
+  { color: "hsl(345 70% 65%)", label: "rose" },
+  { color: "hsl(230 70% 70%)", label: "indigo" },
+  { color: "hsl(220 12% 74%)", label: "silver" },
 ] as const;
 
 /** Stable color assignment: a team's accent never changes with sort or filtering. */
