@@ -3,7 +3,8 @@ const path = require('node:path');
 const { decodePublishableKeyHost } = require('./check-local-ios-release-env.js');
 
 const MOBILE_ROOT = path.resolve(__dirname, '..');
-const EXPECTED_RUNTIME = '1.0.0-daily-20260966';
+const LEGACY_RUNTIME = '1.0.0-daily-20260966';
+const RUNTIME_ENV = 'HOOPS_OTA_TARGET_RUNTIME';
 const EXPECTED_HOST = 'clerk.stecstats.stecco.org';
 const REQUIRED = {
   APP_ENV: 'production',
@@ -17,33 +18,82 @@ function keyKind(value) {
     : typeof value === 'string' && value.startsWith('pk_test_') ? 'pk_test' : 'missing/invalid';
 }
 
+function nativeRuntimeForApp(app) {
+  const buildNumber = app?.expo?.ios?.buildNumber;
+  return typeof buildNumber === 'string' && buildNumber
+    ? `1.0.0-daily-${buildNumber}`
+    : null;
+}
+
+function resolveReleaseRuntime(app, requestedRuntime) {
+  const nativeRuntime = nativeRuntimeForApp(app);
+  if (!nativeRuntime || app?.expo?.runtimeVersion !== nativeRuntime) {
+    throw new Error(
+      'Production guard stopped: app runtimeVersion must match its iOS build number.',
+    );
+  }
+  const targetRuntime = requestedRuntime || nativeRuntime;
+  if (targetRuntime !== nativeRuntime && targetRuntime !== LEGACY_RUNTIME) {
+    throw new Error(
+      `Production guard stopped: unsupported OTA runtime ${targetRuntime}. Default is ${nativeRuntime}; ${LEGACY_RUNTIME} is available only when explicitly selected.`,
+    );
+  }
+  return targetRuntime;
+}
+
 function assertProductionEnvironment(env, app) {
   const invalid = Object.entries(REQUIRED)
     .filter(([name, expected]) => env[name] !== expected).map(([name]) => name);
   if (keyKind(env[KEY]) !== 'pk_live' || decodePublishableKeyHost(env[KEY]) !== EXPECTED_HOST) invalid.push(KEY);
-  if (app?.expo?.runtimeVersion !== EXPECTED_RUNTIME) invalid.push('runtimeVersion');
+  const targetRuntime = env[RUNTIME_ENV];
+  const nativeRuntime = nativeRuntimeForApp(app);
+  const runtimeMatchesConfig = typeof targetRuntime === 'string'
+    && app?.expo?.runtimeVersion === targetRuntime
+    && (targetRuntime === nativeRuntime || targetRuntime === LEGACY_RUNTIME);
+  if (!runtimeMatchesConfig) invalid.push('runtimeVersion');
   if (invalid.length) {
-    throw new Error(`Production guard stopped: invalid ${invalid.join(', ')}. Required: APP_ENV=production, domain=stecstats.com, Clerk proxy=https://stecstats.com/api/__clerk, pk_live for ${EXPECTED_HOST}, runtime=${EXPECTED_RUNTIME}. No key values are logged.`);
+    throw new Error(`Production guard stopped: invalid ${invalid.join(', ')}. Required: APP_ENV=production, domain=stecstats.com, Clerk proxy=https://stecstats.com/api/__clerk, pk_live for ${EXPECTED_HOST}, and ${RUNTIME_ENV} matching app.json runtimeVersion. No key values are logged.`);
   }
 }
 
-function appConfigForOtaRuntime(app, runtimeVersion = EXPECTED_RUNTIME) {
-  const buildNumber = app?.expo?.ios?.buildNumber;
-  const nativeRuntime = typeof buildNumber === 'string'
-    ? `1.0.0-daily-${buildNumber}`
-    : null;
-  if (!nativeRuntime || app?.expo?.runtimeVersion !== nativeRuntime) {
-    throw new Error(
-      'Production guard stopped: future native build runtimeVersion must match its iOS build number.',
-    );
-  }
+function appConfigForOtaRuntime(app, runtimeVersion) {
+  const targetRuntime = resolveReleaseRuntime(app, runtimeVersion);
   return {
     ...app,
     expo: {
       ...app.expo,
-      runtimeVersion,
+      runtimeVersion: targetRuntime,
     },
   };
+}
+
+function parseReleaseOptions(args = []) {
+  let runtimeVersion;
+  let dryRun = false;
+  for (let index = 0; index < args.length; index += 1) {
+    const arg = args[index];
+    if (arg === '--dry-run') {
+      dryRun = true;
+      continue;
+    }
+    if (arg === '--runtime') {
+      if (runtimeVersion || !args[index + 1] || args[index + 1].startsWith('--')) {
+        throw new Error('Production guard stopped: --runtime requires one runtime value and may be used once.');
+      }
+      runtimeVersion = args[index + 1];
+      index += 1;
+      continue;
+    }
+    if (arg.startsWith('--runtime=')) {
+      if (runtimeVersion || !arg.slice('--runtime='.length)) {
+        throw new Error('Production guard stopped: --runtime requires one runtime value and may be used once.');
+      }
+      runtimeVersion = arg.slice('--runtime='.length);
+      continue;
+    }
+    throw new Error(`Production guard stopped: unsupported option ${arg}.`);
+  }
+  return { runtimeVersion, dryRun };
 }
 
 function walkSourceFiles(directory) {
@@ -102,7 +152,9 @@ function assertLiveLocalRecordingOtaSafety(mobileRoot = MOBILE_ROOT) {
 
 // Matches EAS's production-environment loader: nonempty remote values override
 // the inherited process, which already contains build.production.env.
-function resolveProductionEnvironment({ shell, eas, app, variables }) {
+function resolveProductionEnvironment({ shell, eas, app, variables, runtimeVersion }) {
+  const otaApp = appConfigForOtaRuntime(app, runtimeVersion);
+  const targetRuntime = otaApp.expo.runtimeVersion;
   const profile = eas?.build?.production;
   if (profile?.environment !== 'production' || profile?.channel !== 'production' || !profile?.env) {
     throw new Error('Production guard stopped: build.production must select the production environment and channel.');
@@ -115,17 +167,23 @@ function resolveProductionEnvironment({ shell, eas, app, variables }) {
   if (remote.NODE_OPTIONS) {
     throw new Error('Production guard stopped: remove NODE_OPTIONS from EAS production settings before proceeding; it could bypass the child-process guard.');
   }
-  const env = { ...shell, ...profile.env, ...remote, EXPO_NO_DOTENV: '1' };
+  const env = {
+    ...shell,
+    ...profile.env,
+    ...remote,
+    EXPO_NO_DOTENV: '1',
+    [RUNTIME_ENV]: targetRuntime,
+  };
   // The committed app config remains aligned to the next native build. For this
   // release only, EAS exports with a temporary app-config runtime matching the
   // currently installed production binaries.
-  assertProductionEnvironment(env, appConfigForOtaRuntime(app));
+  assertProductionEnvironment(env, otaApp);
   // This preload also validates the actual environment of the export subprocess,
   // after EAS fetches its own remote snapshot. A remote change fails closed.
   env.NODE_OPTIONS = `--require ${JSON.stringify(path.join(__dirname, 'production-update-preload.cjs'))}`;
   const sources = Object.fromEntries([...Object.keys(REQUIRED), KEY].map(name =>
     [name, remote[name] ? `EAS production (${variables.findLast(row => row.name === name)?.scope || 'project/account'})` : 'eas.json build.production.env']));
-  return { env, sources, runtimeVersion: EXPECTED_RUNTIME };
+  return { env, sources, runtimeVersion: targetRuntime };
 }
 
 async function readProductionVariables(projectId, token, fetchImpl = fetch) {
@@ -189,6 +247,7 @@ async function prepareProductionUpdate({
   shell = process.env, fetchImpl = fetch,
   readVariables = readProductionVariables, probe = verifyProductionProxy,
   validateNativeSafety = assertLiveLocalRecordingOtaSafety,
+  runtimeVersion,
   log = console.log,
 } = {}) {
   validateNativeSafety();
@@ -202,7 +261,7 @@ async function prepareProductionUpdate({
   const projectId = app.expo?.extra?.eas?.projectId;
   if (!projectId) throw new Error('Production guard stopped: Expo project ID is missing.');
   const variables = await readVariables(projectId, shell.EXPO_TOKEN, fetchImpl);
-  const resolved = resolveProductionEnvironment({ shell, eas, app, variables });
+  const resolved = resolveProductionEnvironment({ shell, eas, app, variables, runtimeVersion });
   log(`Inherited Clerk key: ${keyKind(shell[KEY])} (ignored; EAS production is required).`);
   for (const [name, expected] of Object.entries(REQUIRED)) {
     log(`Inherited ${name}: ${!shell[name] ? 'unset' : shell[name] === expected ? 'production' : 'non-production'} (production settings take precedence).`);
@@ -210,7 +269,7 @@ async function prepareProductionUpdate({
   for (const name of [...Object.keys(REQUIRED), KEY]) {
     log(`${name}: valid${name === KEY ? ' pk_live' : ''}; source: ${resolved.sources[name]}.`);
   }
-  log(`OTA target runtime: ${EXPECTED_RUNTIME}. Native app config stays on its build runtime. Dotenv loading disabled; ${findDotenvFiles().length} local dotenv file(s) ignored.`);
+  log(`OTA target runtime: ${resolved.runtimeVersion}. Native app config stays on its build runtime. Dotenv loading disabled; ${findDotenvFiles().length} local dotenv file(s) ignored.`);
   await probe(resolved.env, fetchImpl);
   log('Production guard passed; Clerk proxy responded. This check does not prove sign-in works on a device.');
   return resolved;
@@ -218,14 +277,23 @@ async function prepareProductionUpdate({
 
 if (require.main === module) {
   // This entry point is ALWAYS guard-only. It cannot publish or start a build.
-  prepareProductionUpdate().then(() => console.log('Guard only: nothing published.')).catch(error => {
+  try {
+    const options = parseReleaseOptions(process.argv.slice(2));
+    prepareProductionUpdate({ runtimeVersion: options.runtimeVersion })
+      .then(() => console.log('Guard only: nothing published.'))
+      .catch(error => {
+        console.error(error.message);
+        process.exitCode = 1;
+      });
+  } catch (error) {
     console.error(error.message);
     process.exitCode = 1;
-  });
+  }
 }
 
 module.exports = {
-  MOBILE_ROOT, EXPECTED_RUNTIME, REQUIRED, KEY, keyKind,
+  MOBILE_ROOT, LEGACY_RUNTIME, RUNTIME_ENV, REQUIRED, KEY, keyKind,
+  nativeRuntimeForApp, resolveReleaseRuntime, parseReleaseOptions,
   appConfigForOtaRuntime,
   assertProductionEnvironment, assertLiveLocalRecordingOtaSafety, resolveProductionEnvironment,
   readProductionVariables, verifyProductionProxy, findDotenvFiles, prepareProductionUpdate,

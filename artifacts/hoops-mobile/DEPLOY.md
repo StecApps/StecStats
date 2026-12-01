@@ -32,9 +32,16 @@ Once the preview build is confirmed good, publish the same change to production:
 pnpm --filter @workspace/hoops-mobile run release:prod
 ```
 
-The guarded production release temporarily targets runtime
-`1.0.0-daily-20260966` for the installed Android 20260967 and iOS 20260966
-builds, then restores the app config's runtime for the next native build.
+The guarded production release defaults to the runtime in `app.json`
+(`1.0.0-daily-20260968` for iOS TestFlight build 20260968). Older runtime
+`1.0.0-daily-20260966` builds are targeted only when explicitly selected:
+
+```bash
+pnpm --filter @workspace/hoops-mobile run release:prod -- --runtime 1.0.0-daily-20260966
+```
+
+The release temporarily changes the working app config to the selected OTA
+runtime, then restores the app config's native-build runtime.
 
 Monitor the production channel on the Expo dashboard:
 

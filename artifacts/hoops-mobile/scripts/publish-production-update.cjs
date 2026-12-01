@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const {
   MOBILE_ROOT,
-  EXPECTED_RUNTIME,
+  parseReleaseOptions,
   appConfigForOtaRuntime,
   prepareProductionUpdate,
 } = require('./production-update-guard.cjs');
@@ -42,16 +42,17 @@ async function main({
   prepare = prepareProductionUpdate,
   spawn = spawnSync,
   dryRun = false,
+  runtimeVersion,
   configPath = path.join(MOBILE_ROOT, 'app.json'),
 } = {}) {
   try {
-    const { env, runtimeVersion = EXPECTED_RUNTIME } = await prepare();
+    const { env, runtimeVersion: targetRuntime } = await prepare({ runtimeVersion });
     if (dryRun) {
       console.log('Guard only: nothing published.');
       return 0;
     }
-    console.log(`Temporarily targeting OTA runtime ${runtimeVersion}; restoring native build runtime afterward.`);
-    const result = withTemporaryOtaRuntime(configPath, runtimeVersion, () => spawn(
+    console.log(`Temporarily targeting OTA runtime ${targetRuntime}; restoring native build runtime afterward.`);
+    const result = withTemporaryOtaRuntime(configPath, targetRuntime, () => spawn(
       'pnpm',
       [
         'dlx',
@@ -77,6 +78,11 @@ async function main({
   }
 }
 if (require.main === module) {
-  main({ dryRun: process.argv.includes('--dry-run') }).then(code => { process.exitCode = code; });
+  try {
+    main(parseReleaseOptions(process.argv.slice(2))).then(code => { process.exitCode = code; });
+  } catch (error) {
+    console.error(error.message);
+    process.exitCode = 1;
+  }
 }
 module.exports = { main, withTemporaryOtaRuntime };

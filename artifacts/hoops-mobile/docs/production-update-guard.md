@@ -33,10 +33,11 @@ The guard requires:
 - `EXPO_PUBLIC_CLERK_PROXY_URL=https://stecstats.com/api/__clerk`;
 - `EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY` is `pk_live` and decodes to
   `clerk.stecstats.stecco.org` using the existing decoder;
-- OTA target runtime `1.0.0-daily-20260966`, matching the installed Android
-  20260967 and iOS 20260966 production builds;
-- the committed app runtime must continue to match the next iOS native build
-  number (currently runtime `1.0.0-daily-20260967` / build number `20260967`);
+- OTA target runtime must match the selected `app.json` runtime;
+- by default, the release uses the current app runtime, currently
+  `1.0.0-daily-20260968` / iOS build number `20260968`;
+- older runtime `1.0.0-daily-20260966` can be selected only explicitly with
+  `--runtime 1.0.0-daily-20260966`;
 - production profile selects production environment and channel;
 - the proxy's `/v1/environment` returns a successful Clerk environment document.
 

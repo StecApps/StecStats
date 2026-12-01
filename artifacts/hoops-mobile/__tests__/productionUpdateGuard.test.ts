@@ -6,12 +6,14 @@ import { spawnSync } from 'node:child_process';
 const guard = require('../scripts/production-update-guard.cjs');
 const { main, withTemporaryOtaRuntime } = require('../scripts/publish-production-update.cjs');
 const KEY = 'EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY';
+const mobileAppConfig = JSON.parse(fs.readFileSync(path.join(guard.MOBILE_ROOT, 'app.json'), 'utf8'));
+const currentRuntime = mobileAppConfig.expo.runtimeVersion;
 const live = `pk_live_${Buffer.from('clerk.stecstats.stecco.org$').toString('base64')}`;
 const app = {
   expo: {
-    runtimeVersion: '1.0.0-daily-20260967',
-    ios: { buildNumber: '20260967' },
-    android: { versionCode: 20260967 },
+    runtimeVersion: '1.0.0-daily-20260968',
+    ios: { buildNumber: '20260968' },
+    android: { versionCode: 20260968 },
   },
 };
 const eas = { build: { production: { environment: 'production', channel: 'production', env: { ...guard.REQUIRED } } } };
@@ -19,11 +21,30 @@ const rows = () => [{ name: KEY, value: live, visibility: 'SENSITIVE', type: 'ST
 const resolve = (overrides = {}) => guard.resolveProductionEnvironment({ shell: {}, eas, app, variables: rows(), ...overrides });
 
 describe('production update environment guard', () => {
-  test('targets installed production runtime while preserving the next native build runtime', () => {
-    const mobileApp = JSON.parse(fs.readFileSync(path.join(guard.MOBILE_ROOT, 'app.json'), 'utf8'));
-    expect(guard.EXPECTED_RUNTIME).toBe('1.0.0-daily-20260966');
-    expect(mobileApp.expo.runtimeVersion).toBe(`1.0.0-daily-${mobileApp.expo.ios.buildNumber}`);
-    expect(guard.appConfigForOtaRuntime(mobileApp).expo.runtimeVersion).toBe(guard.EXPECTED_RUNTIME);
+  test('defaults to the app runtime and permits the older runtime only when explicitly selected', () => {
+    expect(currentRuntime).toBe(`1.0.0-daily-${mobileAppConfig.expo.ios.buildNumber}`);
+    expect(guard.appConfigForOtaRuntime(mobileAppConfig).expo.runtimeVersion).toBe(currentRuntime);
+    expect(guard.appConfigForOtaRuntime(mobileAppConfig, guard.LEGACY_RUNTIME).expo.runtimeVersion)
+      .toBe(guard.LEGACY_RUNTIME);
+    expect(() => guard.appConfigForOtaRuntime(mobileAppConfig, '1.0.0-daily-20260965'))
+      .toThrow('unsupported OTA runtime');
+    expect(resolve().runtimeVersion).toBe(app.expo.runtimeVersion);
+    expect(resolve({ runtimeVersion: guard.LEGACY_RUNTIME }).runtimeVersion).toBe(guard.LEGACY_RUNTIME);
+  });
+  test('fails closed if the selected release runtime differs from the guarded app config', () => {
+    const resolved = resolve();
+    expect(() => guard.assertProductionEnvironment(
+      { ...resolved.env, [guard.RUNTIME_ENV]: guard.LEGACY_RUNTIME },
+      app,
+    )).toThrow('runtimeVersion');
+  });
+  test('parses explicit runtime selection and rejects malformed or unknown flags', () => {
+    expect(guard.parseReleaseOptions(['--runtime', guard.LEGACY_RUNTIME]))
+      .toEqual({ runtimeVersion: guard.LEGACY_RUNTIME, dryRun: false });
+    expect(guard.parseReleaseOptions([`--runtime=${currentRuntime}`, '--dry-run']))
+      .toEqual({ runtimeVersion: currentRuntime, dryRun: true });
+    expect(() => guard.parseReleaseOptions(['--runtime'])).toThrow('--runtime requires');
+    expect(() => guard.parseReleaseOptions(['--other'])).toThrow('unsupported option');
   });
   test('production release refuses to proceed if the Daily local-copy OTA fallback contract is missing', async () => {
     const validateNativeSafety = jest.fn(() => {
@@ -92,7 +113,7 @@ describe('production update environment guard', () => {
   test('rejects a future native config whose runtime no longer matches its build number', () => {
     expect(() => resolve({
       app: { expo: { runtimeVersion: '1.0.0-daily-20260966', ios: { buildNumber: '20260967' } } },
-    })).toThrow('future native build runtimeVersion');
+    })).toThrow('app runtimeVersion must match its iOS build number');
   });
   test('rejects remote NODE_OPTIONS that could replace the validation preload', () => {
     expect(() => resolve({ variables: [...rows(), { name: 'NODE_OPTIONS', value: '--require unsafe.cjs' }] })).toThrow('NODE_OPTIONS');
@@ -144,19 +165,43 @@ describe('production update environment guard', () => {
       expect(spawn).not.toHaveBeenCalled();
     } finally { log.mockRestore(); error.mockRestore(); }
   });
-  test('temporarily exports at runtime 66 and restores the future native runtime', async () => {
+  test('temporarily exports at the configured runtime and restores app.json', async () => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'production-runtime-'));
     const configPath = path.join(directory, 'app.json');
-    fs.writeFileSync(configPath, `${JSON.stringify(app, null, 2)}\n`);
+    fs.writeFileSync(configPath, `${JSON.stringify(mobileAppConfig, null, 2)}\n`);
     const original = fs.readFileSync(configPath, 'utf8');
     const spawn = jest.fn(() => {
       const duringRelease = JSON.parse(fs.readFileSync(configPath, 'utf8'));
-      expect(duringRelease.expo.runtimeVersion).toBe(guard.EXPECTED_RUNTIME);
+      expect(duringRelease.expo.runtimeVersion).toBe(currentRuntime);
       return { status: 0 };
     });
     try {
       const result = await main({
         prepare: async () => resolve(),
+        spawn,
+        configPath,
+      });
+      expect(result).toBe(0);
+      expect(spawn).toHaveBeenCalledTimes(1);
+      expect(fs.readFileSync(configPath, 'utf8')).toBe(original);
+    } finally {
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+  });
+  test('older runtime 66 is applied only when the release explicitly selects it', async () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'production-runtime-legacy-'));
+    const configPath = path.join(directory, 'app.json');
+    fs.writeFileSync(configPath, `${JSON.stringify(mobileAppConfig, null, 2)}\n`);
+    const original = fs.readFileSync(configPath, 'utf8');
+    const spawn = jest.fn(() => {
+      expect(JSON.parse(fs.readFileSync(configPath, 'utf8')).expo.runtimeVersion)
+        .toBe(guard.LEGACY_RUNTIME);
+      return { status: 0 };
+    });
+    try {
+      const result = await main({
+        runtimeVersion: guard.LEGACY_RUNTIME,
+        prepare: async ({ runtimeVersion }) => resolve({ runtimeVersion }),
         spawn,
         configPath,
       });
@@ -200,7 +245,7 @@ describe('production update environment guard', () => {
     expect(spawn.mock.calls[0][2].cwd).toBe(guard.MOBILE_ROOT);
   });
   test('actual Node export subprocess rejects late overrides and dotenv re-enabling', () => {
-    withTemporaryOtaRuntime(path.join(guard.MOBILE_ROOT, 'app.json'), guard.EXPECTED_RUNTIME, () => {
+    withTemporaryOtaRuntime(path.join(guard.MOBILE_ROOT, 'app.json'), currentRuntime, () => {
       const env = resolve().env;
       const safe = spawnSync(process.execPath, ['-e', "process.stdout.write('safe')"], { env, encoding: 'utf8' });
       expect(safe.status).toBe(0);
@@ -208,6 +253,7 @@ describe('production update environment guard', () => {
       for (const code of [
         "process.env.EXPO_PUBLIC_DOMAIN='dev.example.test'",
         "delete process.env.EXPO_PUBLIC_CLERK_PROXY_URL",
+        "process.env.HOOPS_OTA_TARGET_RUNTIME='1.0.0-daily-20260966'",
         "require('node:child_process').spawnSync(process.execPath,['-e','0'],{env:{...process.env,EXPO_PUBLIC_DOMAIN:'wrong'}})",
         "require('node:child_process').spawnSync(process.execPath,['-e','0'],{env:{...process.env,NODE_OPTIONS:''}})",
       ]) {
