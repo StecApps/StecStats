@@ -5,6 +5,7 @@ import { type GameEvent, type StatLine } from './saveGame';
 import { deleteAttachedRecordings, readRecordingJournals } from './durableRecordings';
 import { startGameReels } from './reelStart';
 import { serializeGameEvents } from './serializeGameEvents';
+import type { RecordingUploadContext } from './uploadVideoFile';
 
 /** Durable marker for a recorded full-game master. Never remove before attach. */
 export const PENDING_UPLOAD_KEY = 'stec:pending-mobile-upload';
@@ -65,7 +66,7 @@ export interface PendingUpload {
 export interface PendingMasterUploadDeps {
   apiBase: string;
   getToken: () => Promise<string | null>;
-  requestUploadUrl: (body: { name: string; size: number; contentType: string }) => Promise<{ uploadURL: string; objectPath: string }>;
+  requestUploadUrl: (body: { name: string; size: number; contentType: string } & RecordingUploadContext) => Promise<{ uploadURL: string; objectPath: string }>;
   onProgress?: (percent: number) => void;
 }
 
@@ -226,6 +227,14 @@ export async function syncPendingMasterUpload(
       pending.uris[index],
       deps.requestUploadUrl,
       (pct) => deps.onProgress?.(Math.round(((index + pct / 100) / pending.uris.length) * 90)),
+      undefined,
+      undefined,
+      undefined,
+      {
+        clientId: pending.clientId,
+        ...(pending.gameId ? { gameId: pending.gameId } : {}),
+        ...(pending.liveSessionCode ? { liveSessionCode: pending.liveSessionCode } : {}),
+      },
     );
     uploadedPaths = [...uploadedPaths, path];
     pending = { ...pending, uploadedPaths };
@@ -243,6 +252,9 @@ export async function syncPendingMasterUpload(
         apiBase: deps.apiBase,
         token,
         segmentPaths: uploadedPaths,
+        clientId: pending.clientId,
+        ...(pending.gameId ? { gameId: pending.gameId } : {}),
+        ...(pending.liveSessionCode ? { liveSessionCode: pending.liveSessionCode } : {}),
         onRetry: () => {},
         onSaveWithoutVideo: () => {},
       });

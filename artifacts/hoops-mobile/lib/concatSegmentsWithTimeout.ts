@@ -24,6 +24,10 @@ export interface ConcatDeps {
   token: string | null | undefined;
   /** Segment object paths returned from individual uploads. */
   segmentPaths: string[];
+  /** Optional identifiers carried only for server-side diagnostics. */
+  gameId?: number;
+  liveSessionCode?: string;
+  clientId?: string;
   /** Called when the coach taps "Retry merge" — should restart the save flow. */
   onRetry: () => void;
   /** Called when the coach taps "Save without video". */
@@ -31,7 +35,10 @@ export interface ConcatDeps {
 }
 
 export async function concatSegmentsWithTimeout(deps: ConcatDeps): Promise<ConcatResult> {
-  const { apiBase, token, segmentPaths, onRetry, onSaveWithoutVideo } = deps;
+  const {
+    apiBase, token, segmentPaths, gameId, liveSessionCode, clientId, onRetry, onSaveWithoutVideo,
+  } = deps;
+  const correlation = { gameId, liveSessionCode, clientId };
 
   const ac = new AbortController();
   const timer = setTimeout(() => ac.abort(), CONCAT_TIMEOUT_MS);
@@ -44,12 +51,17 @@ export async function concatSegmentsWithTimeout(deps: ConcatDeps): Promise<Conca
         'Content-Type': 'application/json',
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
-      body: JSON.stringify({ segmentPaths }),
+      body: JSON.stringify({ segmentPaths, ...correlation }),
       signal: ac.signal,
     });
   } catch (err: any) {
     clearTimeout(timer);
     if (err?.name === 'AbortError') {
+      console.warn('[RecordingConcat] Local master concat timed out', {
+        ...correlation,
+        pathCount: segmentPaths.length,
+        reason: err?.message ?? 'request timed out',
+      });
       // Timed out — surface the recovery alert and signal the caller.
       await new Promise<void>((resolve) => {
         Alert.alert(
@@ -70,14 +82,32 @@ export async function concatSegmentsWithTimeout(deps: ConcatDeps): Promise<Conca
       });
       return { timedOut: true };
     }
+    console.warn('[RecordingConcat] Local master concat request failed', {
+      ...correlation,
+      pathCount: segmentPaths.length,
+      reason: err instanceof Error ? err.message : String(err),
+    });
     throw err;
   }
 
   clearTimeout(timer);
 
   if (!res.ok) {
-    const errBody = await res.json().catch(() => ({}));
-    throw new Error((errBody as any)?.error ?? `Concat failed (${res.status})`);
+    const responseText = await res.text().catch(() => '');
+    let exactReason = responseText || `Concat failed (${res.status})`;
+    try {
+      const errBody = JSON.parse(responseText) as { error?: unknown };
+      if (typeof errBody.error === 'string') exactReason = errBody.error;
+    } catch {
+      // Keep the raw server body; it is the most useful local diagnostic.
+    }
+    console.warn('[RecordingConcat] Local master concat rejected', {
+      ...correlation,
+      status: res.status,
+      pathCount: segmentPaths.length,
+      reason: exactReason,
+    });
+    throw new Error(exactReason);
   }
 
   const { videoObjectPath } = await res.json();

@@ -1499,15 +1499,28 @@ export const CreateBillingPortalSessionResponse = zod.object({
 
 
 
+export const requestUploadUrlBodyLiveSessionCodeMax = 128;
+
+export const requestUploadUrlBodyClientIdMax = 128;
+
+
 
 export const RequestUploadUrlBody = zod.object({
   "name": zod.string().min(1).describe('Original file name.'),
   "size": zod.number().min(1).describe('File size in bytes.'),
-  "contentType": zod.string().min(1).describe('MIME type of the file (e.g. `video\/webm`).')
+  "contentType": zod.string().min(1).describe('MIME type of the file (e.g. `video\/webm`).'),
+  "gameId": zod.number().min(1).optional().describe('Optional saved game id for upload diagnostics.'),
+  "liveSessionCode": zod.string().max(requestUploadUrlBodyLiveSessionCodeMax).optional().describe('Optional Live session code for upload diagnostics.'),
+  "clientId": zod.string().max(requestUploadUrlBodyClientIdMax).optional().describe('Optional stable client-side game id for upload diagnostics.')
 })
 
 
 
+
+
+export const requestUploadUrlResponseMetadataLiveSessionCodeMax = 128;
+
+export const requestUploadUrlResponseMetadataClientIdMax = 128;
 
 
 
@@ -1517,8 +1530,38 @@ export const RequestUploadUrlResponse = zod.object({
   "metadata": zod.object({
   "name": zod.string().min(1).describe('Original file name.'),
   "size": zod.number().min(1).describe('File size in bytes.'),
-  "contentType": zod.string().min(1).describe('MIME type of the file (e.g. `video\/webm`).')
+  "contentType": zod.string().min(1).describe('MIME type of the file (e.g. `video\/webm`).'),
+  "gameId": zod.number().min(1).optional().describe('Optional saved game id for upload diagnostics.'),
+  "liveSessionCode": zod.string().max(requestUploadUrlResponseMetadataLiveSessionCodeMax).optional().describe('Optional Live session code for upload diagnostics.'),
+  "clientId": zod.string().max(requestUploadUrlResponseMetadataClientIdMax).optional().describe('Optional stable client-side game id for upload diagnostics.')
 }).optional()
+})
+
+
+/**
+ * The phone uploads each segment first, then sends the resulting object
+ * paths here. Optional identifiers are diagnostic correlation metadata.
+ * @summary Concatenate uploaded recording segments into one game film
+ */
+export const concatVideoSegmentsBodySegmentPathsMin = 2;
+export const concatVideoSegmentsBodySegmentPathsMax = 120;
+
+
+export const concatVideoSegmentsBodyLiveSessionCodeMax = 128;
+
+export const concatVideoSegmentsBodyClientIdMax = 128;
+
+
+
+export const ConcatVideoSegmentsBody = zod.object({
+  "segmentPaths": zod.array(zod.string()).min(concatVideoSegmentsBodySegmentPathsMin).max(concatVideoSegmentsBodySegmentPathsMax).describe('Ordered normalized object paths for the uploaded segments.'),
+  "gameId": zod.number().min(1).optional().describe('Optional saved game id for concat diagnostics.'),
+  "liveSessionCode": zod.string().max(concatVideoSegmentsBodyLiveSessionCodeMax).optional().describe('Optional Live session code for concat diagnostics.'),
+  "clientId": zod.string().max(concatVideoSegmentsBodyClientIdMax).optional().describe('Optional stable client-side game id for concat diagnostics.')
+})
+
+export const ConcatVideoSegmentsResponse = zod.object({
+  "videoObjectPath": zod.string().describe('Normalized path of the concatenated MP4.')
 })
 
 

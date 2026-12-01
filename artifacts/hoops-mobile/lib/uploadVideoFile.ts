@@ -5,6 +5,27 @@ export const UPLOAD_CANCELLED_MSG = 'Upload cancelled';
 export const UPLOAD_STALL_MS = 45_000;
 export const UPLOAD_INACTIVITY_MS = 180_000;
 
+export type RecordingUploadContext = {
+  gameId?: number;
+  liveSessionCode?: string;
+  clientId?: string;
+};
+
+function logRecordingUploadFailure(
+  stage: string,
+  error: unknown,
+  context: RecordingUploadContext | undefined,
+  extra: Record<string, unknown> = {},
+) {
+  const reason = error instanceof Error ? error.message : String(error);
+  console.warn('[RecordingUpload] Local master upload failed', {
+    stage,
+    ...context,
+    reason,
+    ...extra,
+  });
+}
+
 /**
  * Native binary file upload: URLSession uploads from disk on iOS; Android uses
  * the filesystem's native uploader. No fetch(uri).blob(), JS file buffer, or
@@ -13,11 +34,12 @@ export const UPLOAD_INACTIVITY_MS = 180_000;
  */
 export async function uploadVideoFile(
   uri: string,
-  requestUploadUrlFn: (body: { name: string; size: number; contentType: string }) => Promise<{ uploadURL: string; objectPath: string }>,
+  requestUploadUrlFn: (body: { name: string; size: number; contentType: string } & RecordingUploadContext) => Promise<{ uploadURL: string; objectPath: string }>,
   onProgress?: (pct: number) => void,
   abortRef?: { current: { abort(): void } | null },
   cancelToken?: { cancelled: boolean },
   onStall?: () => void,
+  context?: RecordingUploadContext,
 ): Promise<string> {
   // Resolve only when uploading, not during auth/navigation cold start.
   const FileSystem = require('expo-file-system/legacy') as typeof import('expo-file-system/legacy');
@@ -31,17 +53,30 @@ export async function uploadVideoFile(
     }
   }
   if (!info.exists || info.isDirectory || !info.size) {
-    throw new Error('The saved recording is missing or empty. No local footage was deleted.');
+    const error = new Error('The saved recording is missing or empty. No local footage was deleted.');
+    logRecordingUploadFailure('local-file-check', error, context);
+    throw error;
   }
   if (cancelToken?.cancelled) throw new Error(UPLOAD_CANCELLED_MSG);
   const mov = /\.mov(?:$|\?)/i.test(uri);
   const contentType = mov ? 'video/quicktime' : 'video/mp4';
   // Obtain the short-lived signed capability only after local file checks.
-  const { uploadURL, objectPath } = await requestUploadUrlFn({
-    name: `game-recording-${Date.now()}.${mov ? 'mov' : 'mp4'}`,
-    size: info.size,
-    contentType,
-  });
+  let uploadURL: string;
+  let objectPath: string;
+  try {
+    ({ uploadURL, objectPath } = await requestUploadUrlFn({
+      name: `game-recording-${Date.now()}.${mov ? 'mov' : 'mp4'}`,
+      size: info.size,
+      contentType,
+      ...context,
+    }));
+  } catch (error) {
+    logRecordingUploadFailure('request-upload-url', error, context, {
+      sizeBytes: info.size,
+      contentType,
+    });
+    throw error;
+  }
   if (cancelToken?.cancelled) throw new Error(UPLOAD_CANCELLED_MSG);
 
   let lastBytes = 0;
@@ -106,6 +141,11 @@ export async function uploadVideoFile(
     if (aborted || cancelToken?.cancelled) throw error;
     // Distinguish upload/file access from playback and preserve the OS error;
     // an unreadable movie is not permission to delete or discard the game.
+    logRecordingUploadFailure('signed-file-upload', error, context, {
+      sizeBytes: info.size,
+      contentType,
+      objectPath,
+    });
     throw new Error(`Recording upload could not finish: ${(error as Error).message}. The recording is kept on this device for retry.`);
   } finally {
     clearInterval(timer);

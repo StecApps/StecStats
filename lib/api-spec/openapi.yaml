@@ -917,6 +917,58 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
+
+  /storage/concat-segments:
+    post:
+      tags: [Storage]
+      operationId: concatVideoSegments
+      summary: Concatenate uploaded recording segments into one game film
+      description: |
+        The phone uploads each segment first, then sends the resulting object
+        paths here. Optional identifiers are diagnostic correlation metadata.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConcatSegmentsRequest"
+      responses:
+        "200":
+          description: Segments were concatenated.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConcatSegmentsResponse"
+        "400":
+          description: Segment list or stored segment metadata is invalid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: A segment is not accessible to the requesting account.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "409":
+          description: A merge for this account is already running.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "413":
+          description: Combined segments exceed the merge size limit.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "500":
+          description: The server could not concatenate the segments.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
   /storage/public-objects/{filePath}:
     get:
       tags: [Storage]
@@ -1521,6 +1573,49 @@ components:
           type: string
           minLength: 1
           description: MIME type of the file (e.g. `video/webm`).
+        gameId:
+          type: integer
+          minimum: 1
+          description: Optional saved game id for upload diagnostics.
+        liveSessionCode:
+          type: string
+          maxLength: 128
+          description: Optional Live session code for upload diagnostics.
+        clientId:
+          type: string
+          maxLength: 128
+          description: Optional stable client-side game id for upload diagnostics.
+    ConcatSegmentsRequest:
+      type: object
+      required: [segmentPaths]
+      properties:
+        segmentPaths:
+          type: array
+          minItems: 2
+          maxItems: 120
+          uniqueItems: true
+          items:
+            type: string
+          description: Ordered normalized object paths for the uploaded segments.
+        gameId:
+          type: integer
+          minimum: 1
+          description: Optional saved game id for concat diagnostics.
+        liveSessionCode:
+          type: string
+          maxLength: 128
+          description: Optional Live session code for concat diagnostics.
+        clientId:
+          type: string
+          maxLength: 128
+          description: Optional stable client-side game id for concat diagnostics.
+    ConcatSegmentsResponse:
+      type: object
+      required: [videoObjectPath]
+      properties:
+        videoObjectPath:
+          type: string
+          description: Normalized path of the concatenated MP4.
     UploadUrlResponse:
       type: object
       required: [uploadURL, objectPath]

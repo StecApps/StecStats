@@ -26,6 +26,8 @@ import type {
   BillingStatus,
   BrandedFilmStatus,
   CheckoutSessionResponse,
+  ConcatSegmentsRequest,
+  ConcatSegmentsResponse,
   CreateCheckoutSessionInput,
   ErrorEnvelope,
   Game,
@@ -3587,6 +3589,79 @@ export const useRequestUploadUrl = <TError = ErrorType<ErrorEnvelope>,
         TContext
       > => {
       return useMutation(getRequestUploadUrlMutationOptions(options));
+    }
+
+export const getConcatVideoSegmentsUrl = () => {
+
+
+
+
+  return `/api/storage/concat-segments`
+}
+
+/**
+ * The phone uploads each segment first, then sends the resulting object
+ * paths here. Optional identifiers are diagnostic correlation metadata.
+ * @summary Concatenate uploaded recording segments into one game film
+ */
+export const concatVideoSegments = async (concatSegmentsRequest: ConcatSegmentsRequest, options?: RequestInit): Promise<ConcatSegmentsResponse> => {
+
+  return customFetch<ConcatSegmentsResponse>(getConcatVideoSegmentsUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(concatSegmentsRequest)
+  }
+);}
+
+
+
+
+
+export const getConcatVideoSegmentsMutationOptions = <TError = ErrorType<ErrorEnvelope>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof concatVideoSegments>>, TError,{data: BodyType<ConcatSegmentsRequest>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof concatVideoSegments>>, TError,{data: BodyType<ConcatSegmentsRequest>}, TContext> => {
+
+const mutationKey = ['concatVideoSegments'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof concatVideoSegments>>, {data: BodyType<ConcatSegmentsRequest>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  concatVideoSegments(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ConcatVideoSegmentsMutationResult = NonNullable<Awaited<ReturnType<typeof concatVideoSegments>>>
+    export type ConcatVideoSegmentsMutationBody = BodyType<ConcatSegmentsRequest>
+    export type ConcatVideoSegmentsMutationError = ErrorType<ErrorEnvelope>
+
+    /**
+ * @summary Concatenate uploaded recording segments into one game film
+ */
+export const useConcatVideoSegments = <TError = ErrorType<ErrorEnvelope>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof concatVideoSegments>>, TError,{data: BodyType<ConcatSegmentsRequest>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof concatVideoSegments>>,
+        TError,
+        {data: BodyType<ConcatSegmentsRequest>},
+        TContext
+      > => {
+      return useMutation(getConcatVideoSegmentsMutationOptions(options));
     }
 
 export const getGetPublicObjectUrl = (filePath: string,) => {

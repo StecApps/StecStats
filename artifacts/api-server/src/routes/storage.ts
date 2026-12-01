@@ -22,6 +22,97 @@ const MAX_CONCAT_SEGMENTS = 120;
 const MAX_CONCAT_BYTES = 4 * 1024 * 1024 * 1024;
 const MAX_CONCURRENT_CONCAT_JOBS = 1;
 const CONCAT_FFMPEG_TIMEOUT_MS = 5 * 60_000;
+const MAX_CONCAT_DIAGNOSTIC_SIZE_LOOKUPS = MAX_CONCAT_SEGMENTS;
+
+type UploadCorrelation = {
+  gameId?: number;
+  liveSessionCode?: string;
+  clientId?: string;
+};
+
+function readUploadCorrelation(value: unknown): UploadCorrelation {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  const body = value as Record<string, unknown>;
+  return {
+    ...(Number.isSafeInteger(body.gameId) && Number(body.gameId) > 0
+      ? { gameId: Number(body.gameId) }
+      : {}),
+    ...(typeof body.liveSessionCode === "string"
+      ? { liveSessionCode: body.liveSessionCode.slice(0, 128) }
+      : {}),
+    ...(typeof body.clientId === "string"
+      ? { clientId: body.clientId.slice(0, 128) }
+      : {}),
+  };
+}
+
+function safePathHint(value: unknown, index: number): string {
+  if (typeof value !== "string") return `<invalid-path-${index}>`;
+  // Never put signed URL query strings or fragments in server logs.
+  const withoutQuery = value.split(/[?#]/, 1)[0];
+  return withoutQuery.length > 240 ? `…${withoutQuery.slice(-240)}` : withoutQuery;
+}
+
+async function collectConcatSegmentSizes(segmentPaths: unknown): Promise<{
+  segmentSizes: Array<{
+    index: number;
+    path: string;
+    storedSizeBytes: number | null;
+    lookup: string;
+  }>;
+  uninspectedPathCount: number;
+}> {
+  if (!Array.isArray(segmentPaths)) return { segmentSizes: [], uninspectedPathCount: 0 };
+  const inspected = segmentPaths.slice(0, MAX_CONCAT_DIAGNOSTIC_SIZE_LOOKUPS);
+  const segmentSizes = await Promise.all(inspected.map(async (value, index) => {
+    if (typeof value !== "string") {
+      return { index, path: safePathHint(value, index), storedSizeBytes: null, lookup: "invalid-path" };
+    }
+    try {
+      const objectFile = await objectStorageService.getObjectEntityFile(value);
+      const [metadata] = await objectFile.getMetadata();
+      const storedSizeBytes = Number(metadata.size);
+      return {
+        index,
+        path: safePathHint(value, index),
+        storedSizeBytes: Number.isFinite(storedSizeBytes) && storedSizeBytes >= 0
+          ? storedSizeBytes
+          : null,
+        lookup: Number.isFinite(storedSizeBytes) ? "ok" : "missing-size",
+      };
+    } catch {
+      return { index, path: safePathHint(value, index), storedSizeBytes: null, lookup: "not-found-or-unavailable" };
+    }
+  }));
+  return {
+    segmentSizes,
+    uninspectedPathCount: Math.max(0, segmentPaths.length - inspected.length),
+  };
+}
+
+async function sendConcatFailure(
+  req: Request,
+  res: Response,
+  status: number,
+  reason: string,
+  segmentPaths: unknown,
+  extra: Record<string, unknown> = {},
+): Promise<void> {
+  const { segmentSizes, uninspectedPathCount } = await collectConcatSegmentSizes(segmentPaths);
+  const fields = {
+    status,
+    reason,
+    userId: req.appUser?.id ?? null,
+    ...readUploadCorrelation(req.body),
+    pathCount: Array.isArray(segmentPaths) ? segmentPaths.length : 0,
+    segmentSizes,
+    ...(uninspectedPathCount ? { uninspectedPathCount } : {}),
+    ...extra,
+  };
+  if (status >= 500) req.log.error(fields, "Concat segments request failed");
+  else req.log.warn(fields, "Concat segments request rejected");
+  res.status(status).json({ error: reason });
+}
 
 /**
  * Returns true when the objectPath follows the server-assigned upload
@@ -52,10 +143,17 @@ router.post("/storage/uploads/request-url", requireAuth, async (req: Request, re
   }
 
   try {
-    const { name, size, contentType } = parsed.data;
+    const { name, size, contentType, gameId, liveSessionCode, clientId } = parsed.data;
 
     const uploadURL = await objectStorageService.getObjectEntityUploadURL(req.appUser!.id);
     const objectPath = objectStorageService.normalizeObjectEntityPath(uploadURL);
+    req.log.info({
+      userId: req.appUser!.id,
+      ...readUploadCorrelation({ gameId, liveSessionCode, clientId }),
+      objectPath,
+      sizeBytes: size,
+      contentType,
+    }, "Video upload URL issued");
 
     res.json(
       RequestUploadUrlResponse.parse({
@@ -65,7 +163,11 @@ router.post("/storage/uploads/request-url", requireAuth, async (req: Request, re
       }),
     );
   } catch (error) {
-    req.log.error({ err: error }, "Error generating upload URL");
+    req.log.error({
+      err: error,
+      userId: req.appUser?.id ?? null,
+      ...readUploadCorrelation(req.body),
+    }, "Error generating upload URL");
     res.status(500).json({ error: "Failed to generate upload URL" });
   }
 });
@@ -324,31 +426,44 @@ router.get("/storage/objects-signed-url/*path", requireAuth, async (req: Request
  * first, making all events seekable in one continuous video.
  */
 router.post("/storage/concat-segments", requireAuth, async (req: Request, res: Response) => {
-  const { segmentPaths } = req.body;
+  const body = req.body && typeof req.body === "object" && !Array.isArray(req.body)
+    ? req.body as Record<string, unknown>
+    : {};
+  const { segmentPaths } = body;
 
   if (!Array.isArray(segmentPaths) || segmentPaths.length < 2) {
-    res.status(400).json({ error: "segmentPaths must be an array with at least 2 paths" });
+    await sendConcatFailure(
+      req, res, 400, "segmentPaths must be an array with at least 2 paths", segmentPaths,
+    );
     return;
   }
   if (segmentPaths.length > MAX_CONCAT_SEGMENTS) {
-    res.status(400).json({ error: `Too many segments (max ${MAX_CONCAT_SEGMENTS})` });
+    await sendConcatFailure(
+      req, res, 400, `Too many segments (max ${MAX_CONCAT_SEGMENTS})`, segmentPaths,
+    );
     return;
   }
   if (
     segmentPaths.some((value: unknown) => typeof value !== "string") ||
     new Set(segmentPaths).size !== segmentPaths.length
   ) {
-    res.status(400).json({ error: "segmentPaths must contain unique path strings" });
+    await sendConcatFailure(
+      req, res, 400, "segmentPaths must contain unique path strings", segmentPaths,
+    );
     return;
   }
 
   const ownerId = req.appUser!.id;
   if (activeConcatOwners.has(ownerId)) {
-    res.status(409).json({ error: "A video merge is already running for this account" });
+    await sendConcatFailure(
+      req, res, 409, "A video merge is already running for this account", segmentPaths,
+    );
     return;
   }
   if (activeConcatJobs >= MAX_CONCURRENT_CONCAT_JOBS) {
-    res.status(503).json({ error: "Video merging is busy; try again shortly" });
+    await sendConcatFailure(
+      req, res, 503, "Video merging is busy; try again shortly", segmentPaths,
+    );
     return;
   }
   activeConcatOwners.add(ownerId);
@@ -379,7 +494,9 @@ router.post("/storage/concat-segments", requireAuth, async (req: Request, res: R
       try {
         objectFile = await objectStorageService.getObjectEntityFile(segPath);
       } catch {
-        res.status(403).json({ error: "Forbidden: segment not owned by requesting user" });
+        await sendConcatFailure(
+          req, res, 403, "Forbidden: segment not owned by requesting user", segmentPaths,
+        );
         return;
       }
 
@@ -391,7 +508,9 @@ router.post("/storage/concat-segments", requireAuth, async (req: Request, res: R
           requestedPermission: ObjectPermission.READ,
         });
         if (!canAccess) {
-          res.status(403).json({ error: "Forbidden: segment not owned by requesting user" });
+          await sendConcatFailure(
+            req, res, 403, "Forbidden: segment not owned by requesting user", segmentPaths,
+          );
           return;
         }
       }
@@ -399,12 +518,16 @@ router.post("/storage/concat-segments", requireAuth, async (req: Request, res: R
       const [metadata] = await objectFile.getMetadata();
       const objectBytes = Number(metadata.size ?? 0);
       if (!Number.isFinite(objectBytes) || objectBytes <= 0) {
-        res.status(400).json({ error: "A video segment is empty or has invalid metadata" });
+        await sendConcatFailure(
+          req, res, 400, "A video segment is empty or has invalid metadata", segmentPaths,
+        );
         return;
       }
       aggregateBytes += objectBytes;
       if (aggregateBytes > MAX_CONCAT_BYTES) {
-        res.status(413).json({ error: "Combined video segments are too large to merge" });
+        await sendConcatFailure(
+          req, res, 413, "Combined video segments are too large to merge", segmentPaths,
+        );
         return;
       }
     }
@@ -477,8 +600,14 @@ router.post("/storage/concat-segments", requireAuth, async (req: Request, res: R
 
     res.json({ videoObjectPath: objectPath });
   } catch (err) {
-    req.log.error({ err }, "Failed to concatenate video segments");
-    res.status(500).json({ error: "Failed to concatenate video segments" });
+    await sendConcatFailure(
+      req,
+      res,
+      500,
+      "Failed to concatenate video segments",
+      segmentPaths,
+      { internalError: err instanceof Error ? err.message : String(err) },
+    );
   } finally {
     activeConcatOwners.delete(ownerId);
     activeConcatJobs = Math.max(0, activeConcatJobs - 1);

@@ -22,4 +22,19 @@ export interface UploadUrlRequest {
      * @minLength 1
      */
   contentType: string;
+  /**
+     * Optional saved game id for upload diagnostics.
+     * @minimum 1
+     */
+  gameId?: number;
+  /**
+     * Optional Live session code for upload diagnostics.
+     * @maxLength 128
+     */
+  liveSessionCode?: string;
+  /**
+     * Optional stable client-side game id for upload diagnostics.
+     * @maxLength 128
+     */
+  clientId?: string;
 }

@@ -17,6 +17,8 @@ export * from './billingStatusPlan';
 export * from './brandedFilmStatus';
 export * from './brandedFilmStatusStatus';
 export * from './checkoutSessionResponse';
+export * from './concatSegmentsRequest';
+export * from './concatSegmentsResponse';
 export * from './createCheckoutSessionInput';
 export * from './createCheckoutSessionInputInterval';
 export * from './createCheckoutSessionInputTier';

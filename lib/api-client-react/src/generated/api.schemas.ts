@@ -535,6 +535,50 @@ export interface UploadUrlRequest {
      * @minLength 1
      */
   contentType: string;
+  /**
+     * Optional saved game id for upload diagnostics.
+     * @minimum 1
+     */
+  gameId?: number;
+  /**
+     * Optional Live session code for upload diagnostics.
+     * @maxLength 128
+     */
+  liveSessionCode?: string;
+  /**
+     * Optional stable client-side game id for upload diagnostics.
+     * @maxLength 128
+     */
+  clientId?: string;
+}
+
+export interface ConcatSegmentsRequest {
+  /**
+     * Ordered normalized object paths for the uploaded segments.
+     * @minItems 2
+     * @maxItems 120
+     */
+  segmentPaths: string[];
+  /**
+     * Optional saved game id for concat diagnostics.
+     * @minimum 1
+     */
+  gameId?: number;
+  /**
+     * Optional Live session code for concat diagnostics.
+     * @maxLength 128
+     */
+  liveSessionCode?: string;
+  /**
+     * Optional stable client-side game id for concat diagnostics.
+     * @maxLength 128
+     */
+  clientId?: string;
+}
+
+export interface ConcatSegmentsResponse {
+  /** Normalized path of the concatenated MP4. */
+  videoObjectPath: string;
 }
 
 export interface UploadUrlResponse {
