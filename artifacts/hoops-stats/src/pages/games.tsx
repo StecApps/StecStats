@@ -45,12 +45,12 @@ export function seasonYearStart(date: string): number {
 }
 
 const TEAM_ACCENTS = [
-  { color: "hsl(205 80% 62%)", label: "sky" },
-  { color: "hsl(265 65% 70%)", label: "violet" },
-  { color: "hsl(34 95% 58%)", label: "honey amber" },
-  { color: "hsl(345 70% 65%)", label: "rose" },
-  { color: "hsl(230 70% 70%)", label: "indigo" },
-  { color: "hsl(220 12% 74%)", label: "silver" },
+  { color: "hsl(202 92% 62%)", label: "sky blue" },
+  { color: "hsl(270 82% 68%)", label: "violet" },
+  { color: "hsl(4 88% 64%)", label: "coral red" },
+  { color: "hsl(188 82% 56%)", label: "teal-blue" },
+  { color: "hsl(220 14% 78%)", label: "silver" },
+  { color: "hsl(38 95% 60%)", label: "warm amber" },
 ] as const;
 
 /** Stable color assignment: a team's accent never changes with sort or filtering. */
@@ -552,11 +552,7 @@ export default function Games() {
                       type="button"
                       onClick={() => jumpToTeam(seasonYear, team.id, seasonIndex)}
                       data-testid={`button-jump-team-${seasonYear}-${team.id}`}
-                      className="inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                      style={{
-                        borderColor: `color-mix(in srgb, ${accent.color} 44%, transparent)`,
-                        backgroundColor: `color-mix(in srgb, ${accent.color} 12%, transparent)`,
-                      }}
+                      className="inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-full border border-border bg-card/50 px-2.5 py-1 text-xs text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                       aria-label={`${team.name}, ${seasonLabel(seasonYear)}, ${team.games.length} ${team.games.length === 1 ? "game" : "games"}`}
                     >
                       <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: accent.color }} aria-hidden="true" />
@@ -637,22 +633,26 @@ export default function Games() {
                                 id={teamGroupDomId(season.year, team.id)}
                                 data-testid={`group-season-team-${season.year}-${team.id}`}
                                 className="scroll-mt-[4.5rem] rounded-r-lg border-y border-r border-border/70 bg-card/25 md:scroll-mt-[7rem]"
-                                style={{ borderLeft: `6px solid ${accent.color}` }}
+                                style={{ borderLeft: `3px solid ${accent.color}` }}
                               >
-                                  <div
-                                  className="sticky top-14 z-20 flex min-h-[4.5rem] flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-border/50 px-3 py-2.5 shadow-lg shadow-background/15 backdrop-blur-md sm:px-5 md:top-[6.25rem] xl:top-24"
-                                  style={{ backgroundColor: `color-mix(in srgb, ${accent.color} 16%, hsl(var(--card) / 0.96))` }}
+                                <div
+                                  data-testid={`header-season-team-${season.year}-${team.id}`}
+                                  className="sticky top-14 z-20 flex min-h-[4.5rem] flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-border/70 bg-card px-3 py-2.5 shadow-lg shadow-background/15 sm:px-5 md:top-[6.25rem] xl:top-24"
                                 >
                                   <div className="flex min-w-0 items-center gap-2.5">
-                                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded border" style={{
-                                      borderColor: `color-mix(in srgb, ${accent.color} 55%, transparent)`,
-                                      backgroundColor: `color-mix(in srgb, ${accent.color} 20%, transparent)`,
-                                      color: accent.color,
-                                    }}>
+                                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded border border-border/70 bg-background/60 text-muted-foreground">
                                       {team.sport.toLowerCase() === "soccer" ? <Goal className="h-4 w-4" /> : <CircleDot className="h-4 w-4" />}
                                     </span>
                                     <div className="min-w-0">
-                                      <h3 className="truncate font-display text-2xl uppercase leading-none tracking-wide text-foreground sm:text-3xl" data-testid={`text-season-team-${season.year}-${team.id}`}>{team.name}</h3>
+                                      <div className="flex min-w-0 items-center gap-2">
+                                        <span
+                                          data-testid={`dot-season-team-${season.year}-${team.id}`}
+                                          className="h-2.5 w-2.5 shrink-0 rounded-full"
+                                          style={{ backgroundColor: accent.color }}
+                                          aria-hidden="true"
+                                        />
+                                        <h3 className="truncate font-display text-2xl uppercase leading-none tracking-wide text-foreground sm:text-3xl" data-testid={`text-season-team-${season.year}-${team.id}`}>{team.name}</h3>
+                                      </div>
                                       <p className="mt-1 truncate font-mono text-[9px] uppercase tracking-[0.12em] text-muted-foreground sm:text-[10px]">{dateRange.label}</p>
                                     </div>
                                   </div>

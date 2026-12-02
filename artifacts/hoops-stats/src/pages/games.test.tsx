@@ -69,12 +69,12 @@ describe("All Games archive helpers", () => {
   it("assigns one stable accent to each team ID from a fixed six-color set", () => {
     const accents = Array.from({ length: 6 }, (_, offset) => teamAccentForId(offset));
     expect(accents).toEqual([
-      { color: "hsl(205 80% 62%)", label: "sky" },
-      { color: "hsl(265 65% 70%)", label: "violet" },
-      { color: "hsl(34 95% 58%)", label: "honey amber" },
-      { color: "hsl(345 70% 65%)", label: "rose" },
-      { color: "hsl(230 70% 70%)", label: "indigo" },
-      { color: "hsl(220 12% 74%)", label: "silver" },
+      { color: "hsl(202 92% 62%)", label: "sky blue" },
+      { color: "hsl(270 82% 68%)", label: "violet" },
+      { color: "hsl(4 88% 64%)", label: "coral red" },
+      { color: "hsl(188 82% 56%)", label: "teal-blue" },
+      { color: "hsl(220 14% 78%)", label: "silver" },
+      { color: "hsl(38 95% 60%)", label: "warm amber" },
     ]);
     expect(new Set(accents.map((accent) => accent.color)).size).toBe(6);
     expect(teamAccentForId(37)).toEqual(teamAccentForId(37));
@@ -124,6 +124,25 @@ describe("All Games archive helpers", () => {
     expect(markup).toContain('data-testid="button-jump-team-2025-7"');
     expect(markup).toContain('data-testid="button-jump-team-2025-8"');
     expect(markup).toContain('data-testid="button-jump-team-2024-7"');
+  });
+
+  it("keeps team colors crisp and limited to group stripes and small dots", () => {
+    const markup = renderToStaticMarkup(<Games />);
+    const teamColor = teamAccentForId(7).color;
+    const teamGroup = markup.match(/<div\b[^>]*data-testid="group-season-team-2025-7"[^>]*>/)?.[0] ?? "";
+    const teamHeader = markup.match(/<div\b[^>]*data-testid="header-season-team-2025-7"[^>]*>/)?.[0] ?? "";
+    const teamDot = markup.match(/<span\b[^>]*data-testid="dot-season-team-2025-7"[^>]*>/)?.[0] ?? "";
+    const jumpChip = markup.match(/<button\b[^>]*data-testid="button-jump-team-2025-7"[^>]*>/)?.[0] ?? "";
+
+    expect(teamGroup).toContain(`border-left:3px solid ${teamColor}`);
+    expect(teamHeader).toContain("sticky");
+    expect(teamHeader).toContain("bg-card");
+    expect(teamHeader).not.toContain("style=");
+    expect(teamDot).toContain(`background-color:${teamColor}`);
+    expect(jumpChip).toContain("border-border");
+    expect(jumpChip).toContain("bg-card/50");
+    expect(jumpChip).not.toContain("style=");
+    expect(markup).toContain("border-border/70 bg-background/60 text-muted-foreground");
   });
 
   it("keeps the list row compact while preserving its game links and warning detail", () => {
