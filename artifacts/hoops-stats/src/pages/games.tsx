@@ -44,21 +44,6 @@ export function seasonYearStart(date: string): number {
   return month >= 8 ? year : year - 1;
 }
 
-const TEAM_ACCENTS = [
-  { color: "hsl(202 92% 62%)", label: "sky blue" },
-  { color: "hsl(270 82% 68%)", label: "violet" },
-  { color: "hsl(4 88% 64%)", label: "coral red" },
-  { color: "hsl(188 82% 56%)", label: "teal-blue" },
-  { color: "hsl(220 14% 78%)", label: "silver" },
-  { color: "hsl(38 95% 60%)", label: "warm amber" },
-] as const;
-
-/** Stable color assignment: a team's accent never changes with sort or filtering. */
-export function teamAccentForId(teamId: number) {
-  const index = Math.abs(Math.trunc(teamId)) % TEAM_ACCENTS.length;
-  return TEAM_ACCENTS[index];
-}
-
 function seasonLabel(start: number): string {
   return `${String(start).slice(-2)}′–${String(start + 1).slice(-2)}′`;
 }
@@ -544,7 +529,6 @@ export default function Games() {
               <nav aria-label="Jump to team groups" data-testid="row-jump-to" className="flex min-w-0 items-center gap-2 overflow-x-auto border-b border-border/60 pb-3 [scrollbar-width:thin]">
                 <span className="sticky left-0 z-10 shrink-0 bg-background pr-1 font-mono text-[9px] font-bold uppercase tracking-[0.16em] text-muted-foreground">Jump to</span>
                 {jumpGroups.map(({ seasonYear, team }) => {
-                  const accent = teamAccentForId(team.id);
                   const seasonIndex = grouped.findIndex((season) => season.year === seasonYear);
                   return (
                     <button
@@ -552,10 +536,10 @@ export default function Games() {
                       type="button"
                       onClick={() => jumpToTeam(seasonYear, team.id, seasonIndex)}
                       data-testid={`button-jump-team-${seasonYear}-${team.id}`}
-                      className="inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-full border border-border bg-card/50 px-2.5 py-1 text-xs text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                      className="inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-full border border-border bg-card/50 px-2.5 py-1 text-xs text-foreground transition-colors hover:border-primary/40 hover:bg-card/50 focus-visible:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                       aria-label={`${team.name}, ${seasonLabel(seasonYear)}, ${team.games.length} ${team.games.length === 1 ? "game" : "games"}`}
                     >
-                      <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: accent.color }} aria-hidden="true" />
+                      <span className="h-2 w-2 shrink-0 rounded-full bg-primary" aria-hidden="true" />
                       <span className="max-w-36 truncate">{team.name}</span>
                       <span className="font-mono text-[8px] text-muted-foreground">{seasonLabel(seasonYear)}</span>
                       <span className="font-mono text-[9px] text-muted-foreground">{team.games.length}</span>
@@ -622,35 +606,28 @@ export default function Games() {
                           <span className="mt-3 block font-mono text-[9px] uppercase tracking-[0.16em] text-primary group-open:hidden">Open season to view games</span>
                           <span className="mt-3 hidden font-mono text-[9px] uppercase tracking-[0.16em] text-primary group-open:block">Games shown · tap to collapse</span>
                         </summary>
-                        <div className="space-y-7 pt-5">
+                        <div className="space-y-9 pt-5">
                           {season.teams.map((team) => {
                             const teamRecord = record(team.games);
-                            const accent = teamAccentForId(team.id);
                             const dateRange = teamDateRange(team.games);
                             return (
                               <div
                                 key={team.id}
                                 id={teamGroupDomId(season.year, team.id)}
                                 data-testid={`group-season-team-${season.year}-${team.id}`}
-                                className="scroll-mt-[4.5rem] rounded-r-lg border-y border-r border-border/70 bg-card/25 md:scroll-mt-[7rem]"
-                                style={{ borderLeft: `3px solid ${accent.color}` }}
+                                className="scroll-mt-[4.5rem] rounded-r-lg border-y border-r border-l-4 border-border/70 border-l-primary bg-card/25 md:scroll-mt-[7rem]"
                               >
                                 <div
                                   data-testid={`header-season-team-${season.year}-${team.id}`}
-                                  className="sticky top-14 z-20 flex min-h-[4.5rem] flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-border/70 bg-card px-3 py-2.5 shadow-lg shadow-background/15 sm:px-5 md:top-[6.25rem] xl:top-24"
+                                  className="sticky top-14 z-20 flex min-h-[4.5rem] flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-primary/35 bg-card px-3 py-2.5 shadow-lg shadow-background/15 sm:px-5 md:top-[6.25rem] xl:top-24"
                                 >
                                   <div className="flex min-w-0 items-center gap-2.5">
-                                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded border border-border/70 bg-background/60 text-muted-foreground">
+                                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded border border-primary/35 bg-primary/10 text-primary">
                                       {team.sport.toLowerCase() === "soccer" ? <Goal className="h-4 w-4" /> : <CircleDot className="h-4 w-4" />}
                                     </span>
                                     <div className="min-w-0">
                                       <div className="flex min-w-0 items-center gap-2">
-                                        <span
-                                          data-testid={`dot-season-team-${season.year}-${team.id}`}
-                                          className="h-2.5 w-2.5 shrink-0 rounded-full"
-                                          style={{ backgroundColor: accent.color }}
-                                          aria-hidden="true"
-                                        />
+                                        <span data-testid={`dot-season-team-${season.year}-${team.id}`} className="h-2.5 w-2.5 shrink-0 rounded-full bg-primary" aria-hidden="true" />
                                         <h3 className="truncate font-display text-2xl uppercase leading-none tracking-wide text-foreground sm:text-3xl" data-testid={`text-season-team-${season.year}-${team.id}`}>{team.name}</h3>
                                       </div>
                                       <p className="mt-1 truncate font-mono text-[9px] uppercase tracking-[0.12em] text-muted-foreground sm:text-[10px]">{dateRange.label}</p>

@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import GameVideoLinks from "@/components/game-video-links";
 import Games from "./games";
-import { teamAccentForId, teamDateRange, teamGroupDomId } from "./games";
+import { teamDateRange, teamGroupDomId } from "./games";
 
 const pageData = vi.hoisted(() => ({
   games: [] as any[],
@@ -66,21 +66,6 @@ beforeEach(() => {
 });
 
 describe("All Games archive helpers", () => {
-  it("assigns one stable accent to each team ID from a fixed six-color set", () => {
-    const accents = Array.from({ length: 6 }, (_, offset) => teamAccentForId(offset));
-    expect(accents).toEqual([
-      { color: "hsl(202 92% 62%)", label: "sky blue" },
-      { color: "hsl(270 82% 68%)", label: "violet" },
-      { color: "hsl(4 88% 64%)", label: "coral red" },
-      { color: "hsl(188 82% 56%)", label: "teal-blue" },
-      { color: "hsl(220 14% 78%)", label: "silver" },
-      { color: "hsl(38 95% 60%)", label: "warm amber" },
-    ]);
-    expect(new Set(accents.map((accent) => accent.color)).size).toBe(6);
-    expect(teamAccentForId(37)).toEqual(teamAccentForId(37));
-    expect(teamAccentForId(37)).toEqual(teamAccentForId(1));
-  });
-
   it("reports team dates in chronological order and formats a single-date range once", () => {
     const earlier = { ...game, id: 11, date: "2023-10-14T18:00:00.000Z" };
     const later = { ...game, id: 12, date: "2024-02-02T18:00:00.000Z" };
@@ -126,23 +111,28 @@ describe("All Games archive helpers", () => {
     expect(markup).toContain('data-testid="button-jump-team-2024-7"');
   });
 
-  it("keeps team colors crisp and limited to group stripes and small dots", () => {
+  it("uses only the StecStats primary orange for team groups and jump chips", () => {
     const markup = renderToStaticMarkup(<Games />);
-    const teamColor = teamAccentForId(7).color;
     const teamGroup = markup.match(/<div\b[^>]*data-testid="group-season-team-2025-7"[^>]*>/)?.[0] ?? "";
     const teamHeader = markup.match(/<div\b[^>]*data-testid="header-season-team-2025-7"[^>]*>/)?.[0] ?? "";
     const teamDot = markup.match(/<span\b[^>]*data-testid="dot-season-team-2025-7"[^>]*>/)?.[0] ?? "";
     const jumpChip = markup.match(/<button\b[^>]*data-testid="button-jump-team-2025-7"[^>]*>/)?.[0] ?? "";
 
-    expect(teamGroup).toContain(`border-left:3px solid ${teamColor}`);
+    expect(teamGroup).toContain("border-l-4");
+    expect(teamGroup).toContain("border-l-primary");
+    expect(teamGroup).not.toContain("style=");
     expect(teamHeader).toContain("sticky");
     expect(teamHeader).toContain("bg-card");
+    expect(teamHeader).toContain("border-primary/35");
     expect(teamHeader).not.toContain("style=");
-    expect(teamDot).toContain(`background-color:${teamColor}`);
+    expect(markup).toContain("h-9 w-9 shrink-0 items-center justify-center rounded border border-primary/35 bg-primary/10 text-primary");
+    expect(teamDot).toContain("bg-primary");
     expect(jumpChip).toContain("border-border");
     expect(jumpChip).toContain("bg-card/50");
+    expect(jumpChip).toContain("hover:border-primary/40");
+    expect(jumpChip).toContain("focus-visible:border-primary");
     expect(jumpChip).not.toContain("style=");
-    expect(markup).toContain("border-border/70 bg-background/60 text-muted-foreground");
+    expect(markup).toContain("space-y-9 pt-5");
   });
 
   it("keeps the list row compact while preserving its game links and warning detail", () => {
