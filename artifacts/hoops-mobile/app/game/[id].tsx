@@ -18,11 +18,12 @@ import {
   KeyboardAvoidingView,
   Pressable,
 } from 'react-native';
-import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import { useColors } from '@/hooks/useColors';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   useGetGame,
+  useListAllGames,
   useGetGameHighlight,
   useGenerateGameHighlight,
   useGetGameLowlight,
@@ -2899,7 +2900,29 @@ export default function GameDetailScreen() {
   const [isSharing, setIsSharing] = useState(false);
   const { getToken } = useAuth();
 
-  const { data: game, isLoading } = useGetGame(gameId);
+  const { data: game, isLoading, refetch: refetchGame } = useGetGame(gameId);
+  const { refetch: refetchAllGames } = useListAllGames();
+
+  useFocusEffect(useCallback(() => {
+    let active = true;
+
+    void Promise.all([refetchGame(), refetchAllGames()]).then(([gameResult, gamesResult]) => {
+      if (!active) return;
+
+      const gameError = gameResult.error as { status?: number; response?: { status?: number } } | null;
+      const gameStatus = gameError?.status ?? gameError?.response?.status;
+      const gameMissingFromList = gamesResult.isSuccess &&
+        !gamesResult.data.some((listedGame) => listedGame.id === gameId);
+
+      if (gameStatus === 404 || gameMissingFromList) {
+        router.replace('/(tabs)/games');
+      }
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [gameId, refetchAllGames, refetchGame, router]));
 
   const handleShareBoxScore = useCallback(async () => {
     if (isSharing) return;

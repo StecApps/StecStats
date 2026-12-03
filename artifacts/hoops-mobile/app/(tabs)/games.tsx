@@ -469,7 +469,7 @@ export default function GamesScreen() {
   const [queuedGames, setQueuedGames] = useState<QueuedGame[]>([]);
   const [selectedQueuedGame, setSelectedQueuedGame] = useState<QueuedGame | null>(null);
 
-  const { data: teams, isLoading: teamsLoading } = useListTeams();
+  const { data: teams, isLoading: teamsLoading, refetch: refetchTeams } = useListTeams();
   // -1 = "All Teams" view (uses listAllGames); 0+ = index into the teams array
   const [selectedTeamIdx, setSelectedTeamIdx] = useState(-1);
   const team = selectedTeamIdx >= 0 ? ((teams as any[])?.[selectedTeamIdx] ?? null) : null;
@@ -680,8 +680,14 @@ export default function GamesScreen() {
       .catch(() => { /* display errors are non-fatal; queue is still intact */ });
   }, []);
 
-  // Reload on tab focus so games queued mid-session appear immediately.
-  useFocusEffect(useCallback(() => { reloadQueue(); }, [reloadQueue]));
+  // Refresh server-backed games and teams on tab focus so web-side merges are
+  // reflected without requiring a manual pull-to-refresh. Refetches keep the
+  // current data visible, so they do not replace a loaded list with a spinner.
+  useFocusEffect(useCallback(() => {
+    reloadQueue();
+    void refetchAllGames();
+    void refetchTeams();
+  }, [reloadQueue, refetchAllGames, refetchTeams]));
 
   // Reload whenever the server game list refreshes — the background sync calls
   // removeQueuedGame() then invalidates the query, so by the time `games`
