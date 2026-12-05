@@ -7,6 +7,8 @@ import { and, eq, ne, sql } from "drizzle-orm";
 import { db, gamesTable, liveSessionsTable, usersTable } from "@workspace/db";
 import { createDailyMeetingToken, createDailyRoom, getDailyRoom, dailyConfigured, stopDailyRecording, startDailyRtmp, stopDailyRtmp } from "../lib/daily";
 import { enqueueDailyRecordingImport } from "../lib/dailyRecordingImport";
+import { wakeLivePublicEventWorker } from "../lib/livePublicEvents";
+import { wakeLiveFinalizerWorker } from "../lib/liveFinalizer";
 import { createBroadcasterToken } from "../lib/liveAuth";
 import { decryptToken, encryptToken } from "../lib/tokenEncryption";
 import { ensureLiveResources, YouTubeAuthError, YouTubeLiveError } from "../lib/youtubeClient";
@@ -90,6 +92,8 @@ router.post("/live/start", requireAuth, async (req: Request, res: Response) => {
     preferredCode,
     req.appUser!.id,
   );
+  wakeLivePublicEventWorker();
+  wakeLiveFinalizerWorker();
   // The browser PWA publishes its existing MediaRecorder/canvas camera stream
   // over the signaling relay. Do not create a Daily room: viewers must use
   // WebRTC for this session, while native clients continue to default to Daily.
@@ -352,6 +356,8 @@ router.post("/live/:code/stop", requireAuth, async (req: Request, res: Response)
         youtubeEndingAt: endingAt,
         youtubeLifecycleStatus: "ending",
       }).where(eq(liveSessionsTable.id, persisted.id));
+      wakeLivePublicEventWorker();
+      wakeLiveFinalizerWorker();
       res.status(202).json({ success: true, endingAt });
       return;
     }
@@ -362,6 +368,8 @@ router.post("/live/:code/stop", requireAuth, async (req: Request, res: Response)
       .where(eq(liveSessionsTable.id, persisted.id));
   }
   await liveStreamRegistry.endSession(code ?? "");
+  wakeLivePublicEventWorker();
+  wakeLiveFinalizerWorker();
   res.json({ success: true });
 });
 

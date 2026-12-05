@@ -3,10 +3,10 @@ import { and, eq, sql } from "drizzle-orm";
 import { db, livePublicEventsTable, liveSessionsTable } from "@workspace/db";
 import { liveStreamRegistry } from "./liveStream";
 import { logger } from "./logger";
+import { createLiveDemandWorker } from "./liveDemandWorker";
 
 const LEASE_MS = 60_000;
 const POLL_MS = 1_000;
-let timer: NodeJS.Timeout | undefined;
 
 export async function enqueueLivePublicEvent(
   liveSessionId: number,
@@ -19,6 +19,7 @@ export async function enqueueLivePublicEvent(
     VALUES (${liveSessionId}, ${eventType}, ${JSON.stringify(payload)}::jsonb,
       NOW() + INTERVAL '10 seconds', 'queued')
   `);
+  wakeLivePublicEventWorker();
 }
 
 async function pollOnce(): Promise<void> {
@@ -62,9 +63,27 @@ async function pollOnce(): Promise<void> {
   }
 }
 
+async function hasLiveWork(): Promise<boolean> {
+  const result = await db.execute(sql`
+    SELECT
+      EXISTS (SELECT 1 FROM live_sessions WHERE active = true) AS active_sessions,
+      EXISTS (SELECT 1 FROM live_public_events WHERE status IN ('queued', 'claimed')) AS pending_events
+  `);
+  const row = result.rows[0] as { active_sessions?: boolean; pending_events?: boolean } | undefined;
+  return Boolean(row?.active_sessions || row?.pending_events);
+}
+
+const worker = createLiveDemandWorker({
+  intervalMs: POLL_MS,
+  runOnce: pollOnce,
+  shouldStayAwake: hasLiveWork,
+  onError: (error) => logger.warn({ err: error }, "Live public event worker poll failed"),
+});
+
 export function startLivePublicEventWorker(): void {
-  if (timer) return;
-  void pollOnce();
-  timer = setInterval(() => void pollOnce(), POLL_MS);
-  timer.unref();
+  worker.start();
+}
+
+export function wakeLivePublicEventWorker(): void {
+  worker.wake();
 }

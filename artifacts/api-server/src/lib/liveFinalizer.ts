@@ -6,6 +6,7 @@ import { stopLiveBroadcast } from "./youtubeClient";
 import { decryptToken } from "./tokenEncryption";
 import { liveStreamRegistry } from "./liveStream";
 import { logger } from "./logger";
+import { createLiveDemandWorker } from "./liveDemandWorker";
 
 export async function finalizeDueLiveSessions(): Promise<void> {
   const claimToken = randomUUID();
@@ -94,8 +95,37 @@ export async function finalizeDueLiveSessions(): Promise<void> {
   }
 }
 
+async function hasLiveWork(): Promise<boolean> {
+  const result = await db.execute(sql`
+    SELECT
+      EXISTS (SELECT 1 FROM live_sessions WHERE active = true) AS active_sessions,
+      EXISTS (SELECT 1 FROM live_public_events WHERE status IN ('queued', 'claimed')) AS pending_events,
+      EXISTS (
+        SELECT 1 FROM live_sessions
+        WHERE active = true
+          AND youtube_lifecycle_status IN ('ending', 'ending_error')
+          AND youtube_ending_at <= NOW()
+      ) AS pending_finalizers
+  `);
+  const row = result.rows[0] as {
+    active_sessions?: boolean;
+    pending_events?: boolean;
+    pending_finalizers?: boolean;
+  } | undefined;
+  return Boolean(row?.active_sessions || row?.pending_events || row?.pending_finalizers);
+}
+
+const worker = createLiveDemandWorker({
+  intervalMs: 5_000,
+  runOnce: finalizeDueLiveSessions,
+  shouldStayAwake: hasLiveWork,
+  onError: (error) => logger.warn({ err: error }, "Live finalizer poll failed"),
+});
+
 export function startLiveFinalizerWorker(): void {
-  const timer = setInterval(() => void finalizeDueLiveSessions().catch((error) => logger.warn({ err: error }, "Live finalizer poll failed")), 5_000);
-  timer.unref();
-  void finalizeDueLiveSessions();
+  worker.start();
+}
+
+export function wakeLiveFinalizerWorker(): void {
+  worker.wake();
 }
