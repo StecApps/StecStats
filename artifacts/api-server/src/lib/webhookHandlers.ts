@@ -70,6 +70,22 @@ export class WebhookHandlers {
       );
     }
 
+    const eventObject = event.data.object as { id?: unknown };
+    if (
+      event.type.startsWith("invoice.") &&
+      (typeof eventObject.id !== "string" || eventObject.id.length === 0)
+    ) {
+      logger.info(
+        { eventId: event.id, eventType: event.type },
+        "Skipped StripeSync mirror for invoice event without an id",
+      );
+      // The Season Pass handler only processes checkout-session and charge
+      // events, so invoice events are safe to pass through and are otherwise
+      // ignored there.
+      await handleSeasonPassStripeEvent(event, stripe);
+      return;
+    }
+
     // Keep stripe-replit-sync's subscription/customer mirror in lockstep for
     // every signed event. Paid-event tracking is additive and invoice-only.
     const sync = await getStripeSync();

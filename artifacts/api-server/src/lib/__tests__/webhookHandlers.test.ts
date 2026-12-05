@@ -8,6 +8,7 @@ const { mocks } = vi.hoisted(() => ({
     getStripeSync: vi.fn(),
     recordFirstPaidSubscriptionInvoice: vi.fn(),
     handleSeasonPassStripeEvent: vi.fn(),
+    loggerInfo: vi.fn(),
     loggerError: vi.fn(),
   },
 }));
@@ -28,7 +29,7 @@ vi.mock("../seasonPassWebhooks", () => ({
   handleSeasonPassStripeEvent: mocks.handleSeasonPassStripeEvent,
 }));
 vi.mock("../logger", () => ({
-  logger: { info: vi.fn(), warn: vi.fn(), error: mocks.loggerError, debug: vi.fn() },
+  logger: { info: mocks.loggerInfo, warn: vi.fn(), error: mocks.loggerError, debug: vi.fn() },
 }));
 
 import { WebhookHandlers } from "../webhookHandlers";
@@ -72,6 +73,50 @@ describe("Stripe webhook snapshot handling", () => {
     expect(mocks.processWebhook).toHaveBeenCalledWith(payload, "t=1,v1=signature");
     expect(mocks.handleSeasonPassStripeEvent).toHaveBeenCalledWith(
       snapshotEvent,
+      expect.any(Object),
+    );
+  });
+
+  it("skips StripeSync for an id-less upcoming invoice and returns normally", async () => {
+    const upcomingEvent = {
+      id: "evt_invoice_upcoming",
+      object: "event",
+      type: "invoice.upcoming",
+      data: { object: { object: "invoice", customer: "cus_test" } },
+    } as never;
+    mocks.constructEvent.mockReturnValue(upcomingEvent);
+
+    await expect(
+      WebhookHandlers.processWebhook(Buffer.from(JSON.stringify(upcomingEvent)), "valid-signature"),
+    ).resolves.toBeUndefined();
+
+    expect(mocks.getStripeSync).not.toHaveBeenCalled();
+    expect(mocks.processWebhook).not.toHaveBeenCalled();
+    expect(mocks.handleSeasonPassStripeEvent).toHaveBeenCalledWith(
+      upcomingEvent,
+      expect.any(Object),
+    );
+    expect(mocks.loggerInfo).toHaveBeenCalledWith(
+      { eventId: "evt_invoice_upcoming", eventType: "invoice.upcoming" },
+      "Skipped StripeSync mirror for invoice event without an id",
+    );
+  });
+
+  it("continues mirroring a normal invoice.paid event with an id", async () => {
+    const invoicePaidEvent = {
+      id: "evt_invoice_paid",
+      object: "event",
+      type: "invoice.paid",
+      data: { object: { id: "in_test", object: "invoice" } },
+    } as never;
+    const payload = Buffer.from(JSON.stringify(invoicePaidEvent));
+    mocks.constructEvent.mockReturnValue(invoicePaidEvent);
+
+    await WebhookHandlers.processWebhook(payload, "valid-signature");
+
+    expect(mocks.processWebhook).toHaveBeenCalledWith(payload, "valid-signature");
+    expect(mocks.handleSeasonPassStripeEvent).toHaveBeenCalledWith(
+      invoicePaidEvent,
       expect.any(Object),
     );
   });
