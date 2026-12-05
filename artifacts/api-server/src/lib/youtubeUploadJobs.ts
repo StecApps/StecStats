@@ -27,9 +27,9 @@ const retryWakeup = createOneShotWakeup(
 
 async function scheduleNextYoutubeWakeup(): Promise<void> {
   const result = await db.execute(sql`
-    SELECT MIN(next_attempt_at) AS next_at FROM youtube_upload_jobs
-    WHERE (status = 'queued' AND next_attempt_at > now())
-       OR (status = 'uploading' AND lease_expires_at > now())
+    SELECT MIN(CASE WHEN status = 'queued' THEN next_attempt_at ELSE lease_expires_at END) AS next_at
+    FROM youtube_upload_jobs
+    WHERE status = 'queued' OR status = 'uploading'
   `);
   const value = result.rows[0]?.next_at;
   if (value) retryWakeup.scheduleAt(value instanceof Date ? value : new Date(String(value)));

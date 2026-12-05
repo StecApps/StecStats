@@ -257,6 +257,7 @@ async function uploadQueueCandidate(eventId: number, now: Date): Promise<void> {
         adsUpdatedAt: new Date(),
       })
       .where(eq(paidSubscriptionEventsTable.id, eventId));
+    retryWakeup.scheduleIn(retryDelay);
     logger.warn("Paid conversion upload failed; retry scheduled");
   }
 }
@@ -283,7 +284,7 @@ async function scheduleNextPaidAdsWakeup(): Promise<void> {
     END) AS next_at
     FROM paid_subscription_events
     WHERE ads_upload_status = 'pending'
-       OR (ads_upload_status = 'uploading' AND ads_updated_at <= NOW() - INTERVAL '10 minutes')
+       OR ads_upload_status = 'uploading'
   `);
   const value = result.rows[0]?.next_at;
   if (value) retryWakeup.scheduleAt(value instanceof Date ? value : new Date(String(value)));
@@ -346,51 +347,9 @@ async function processPending(): Promise<void> {
 }
 
 export function startPaidAdsUploadRetries(): void {
-  if (retryTimer) return;
-  const processPending = async () => {
-    if (retryInProgress) return;
-    retryInProgress = true;
-    try {
-      const now = new Date();
-      if (now.getTime() - lastCleanupAt > 24 * 60 * 60_000) {
-        // Click identifiers have no attribution value beyond the action's
-        // 90-day window; payment records remain for internal reporting.
-        await db.delete(adsAttributionsTable).where(
-          lte(adsAttributionsTable.clickedAt, new Date(now.getTime() - CLICK_RETENTION_MS)),
-        );
-        lastCleanupAt = now.getTime();
-      }
-      const staleAt = new Date(now.getTime() - UPLOAD_LEASE_MS);
-      const candidates = await db
-        .select({ id: paidSubscriptionEventsTable.id })
-        .from(paidSubscriptionEventsTable)
-        .where(
-          or(
-            and(
-              eq(paidSubscriptionEventsTable.adsUploadStatus, "pending"),
-              or(
-                isNull(paidSubscriptionEventsTable.adsRetryAt),
-                lte(paidSubscriptionEventsTable.adsRetryAt, now),
-              ),
-            ),
-            and(
-              eq(paidSubscriptionEventsTable.adsUploadStatus, "uploading"),
-              lte(paidSubscriptionEventsTable.adsUpdatedAt, staleAt),
-            ),
-          ),
-        )
-        .limit(25);
-      for (const candidate of candidates) {
-        await uploadQueueCandidate(candidate.id, new Date());
-      }
-    } catch {
-      logger.warn("Could not process the paid conversion retry queue");
-    } finally {
-      retryInProgress = false;
-    }
-  };
-
+  if (workerStarted) return;
+  workerStarted = true;
   void processPending();
-  retryTimer = setInterval(() => void processPending(), RETRY_INTERVAL_MS);
-  retryTimer.unref?.();
+  sweepTimer = setInterval(() => void processPending(), getBackgroundSweepIntervalMs());
+  sweepTimer.unref?.();
 }

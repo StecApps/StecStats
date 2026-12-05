@@ -10,6 +10,7 @@ import { createOneShotWakeup, getBackgroundSweepIntervalMs } from "./backgroundW
 
 const storage = new ObjectStorageService();
 const running = new Map<number, AbortController>();
+const queuedGameIds = new Set<number>();
 let sweepTimer: NodeJS.Timeout | undefined;
 let sweepRunning = false;
 let sweepRequested = false;
@@ -58,7 +59,17 @@ export async function queueBrandedFilm(gameId: number, ownerId: number, source: 
       branded_film_exports.status = 'failed'
     )
   `);
-  void sweepBrandedFilmQueue();
+  queuedGameIds.add(gameId);
+  void processQueuedBrandedFilms();
+}
+
+async function processQueuedBrandedFilms(): Promise<void> {
+  if (running.size) return;
+  const next = queuedGameIds.values().next().value as number | undefined;
+  if (next === undefined) return;
+  queuedGameIds.delete(next);
+  await runBrandedFilm(next);
+  if (queuedGameIds.size) void processQueuedBrandedFilms();
 }
 
 async function runBrandedFilm(gameId: number) {
@@ -195,6 +206,7 @@ async function runBrandedFilm(gameId: number) {
     if (output && !published) await storage.deleteObjectEntity(output).catch(err =>
       logger.warn({ err, gameId }, "Could not remove incomplete branded film"));
     running.delete(gameId);
+    if (queuedGameIds.size) void processQueuedBrandedFilms();
     if (sweepRequested) void sweepBrandedFilmQueue();
   }
 }
@@ -218,10 +230,9 @@ async function sweepBrandedFilmQueue(): Promise<void> {
   }
   sweepRunning = true;
   try {
-    do {
+    while (true) {
       sweepRequested = false;
       if (running.size) break;
-      let processedJob = false;
       await db.execute(sql`
         UPDATE branded_film_exports SET status='failed', run_token=NULL, lease_expires_at=NULL,
           error='Preparation was interrupted repeatedly. Tap Retry branded video.', updated_at=NOW()
@@ -236,12 +247,9 @@ async function sweepBrandedFilmQueue(): Promise<void> {
           AND (e.lease_expires_at IS NULL OR e.lease_expires_at < NOW())
         ORDER BY e.created_at LIMIT 1
       `);
-      if (pending.rows.length) {
-        processedJob = true;
-        await runBrandedFilm(Number(pending.rows[0].game_id));
-      }
-      if (!processedJob) break;
-    } while (sweepRequested);
+      if (!pending.rows.length) break;
+      await runBrandedFilm(Number(pending.rows[0].game_id));
+    }
   } catch (err) {
     logger.warn({ err }, "Branded film recovery sweep failed");
   } finally {

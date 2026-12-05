@@ -33,6 +33,7 @@ import { startPaidAdsUploadRetries } from "./lib/paidAdsConversions";
 import { applyApprovedFilmReplacement } from "./lib/approvedFilmReplacement";
 import { applyBrandedFilmSchema, startBrandedFilmWorker } from "./lib/brandedFilmExports";
 import { applyYoutubeUploadSchema, startYoutubeUploadWorker } from "./lib/youtubeUploadJobs";
+import { createOneShotWakeup, getBackgroundSweepIntervalMs } from "./lib/backgroundWorkerTiming";
 
 const rawPort = process.env["PORT"];
 
@@ -43,6 +44,10 @@ if (!rawPort) {
 }
 
 const port = Number(rawPort);
+const reelLeaseWakeup = createOneShotWakeup(
+  () => resumeOrphanedJobs(),
+  (error) => logger.error({ err: error }, "Timed reel recovery wake-up failed"),
+);
 
 if (Number.isNaN(port) || port <= 0) {
   throw new Error(`Invalid PORT value: "${rawPort}"`);
@@ -406,27 +411,33 @@ async function cleanupOrphanedTempDirs(): Promise<void> {
 
 async function resumeOrphanedJobs(): Promise<void> {
   try {
-    // Only expired database leases are resumable. Active jobs on another
-    // autoscaled instance keep renewing their lease and are left untouched.
     const rows = await db.execute(sql`
       SELECT id, highlight_status, highlight_lease_expires_at, lowlight_status, lowlight_lease_expires_at
       FROM games
       WHERE
-        (highlight_status IN ('queued', 'processing') AND (highlight_lease_expires_at IS NULL OR highlight_lease_expires_at < NOW()))
-        OR
-        (lowlight_status IN ('queued', 'processing') AND (lowlight_lease_expires_at IS NULL OR lowlight_lease_expires_at < NOW()))
+        highlight_status IN ('queued', 'processing')
+        OR lowlight_status IN ('queued', 'processing')
     `);
+    let nextLeaseExpiry: Date | undefined;
+    const now = Date.now();
     for (const row of rows.rows) {
       const gameId = Number(row.id);
-      if (row.highlight_status === "queued" || row.highlight_status === "processing") {
-        logger.info({ gameId }, "Resuming orphaned highlight job after restart");
-        void resumeHighlightJob(gameId);
-      }
-      if (row.lowlight_status === "queued" || row.lowlight_status === "processing") {
-        logger.info({ gameId }, "Resuming orphaned lowlight job after restart");
-        void resumeLowlightJob(gameId);
+      for (const kind of ["highlight", "lowlight"] as const) {
+        const status = row[`${kind}_status`];
+        if (status !== "queued" && status !== "processing") continue;
+        const expiryValue = row[`${kind}_lease_expires_at`];
+        const expiry = expiryValue ? new Date(String(expiryValue)) : null;
+        if (!expiry || !Number.isFinite(expiry.getTime()) || expiry.getTime() <= now) {
+          logger.info({ gameId, kind }, "Resuming orphaned reel job");
+          if (kind === "highlight") void resumeHighlightJob(gameId);
+          else void resumeLowlightJob(gameId);
+        } else if (!nextLeaseExpiry || expiry < nextLeaseExpiry) {
+          nextLeaseExpiry = expiry;
+        }
       }
     }
+    if (nextLeaseExpiry) reelLeaseWakeup.scheduleAt(nextLeaseExpiry);
+    else reelLeaseWakeup.cancel();
   } catch (err) {
     logger.error({ err }, "Failed to resume orphaned reel jobs on startup");
   }
@@ -656,7 +667,7 @@ async function boot() {
   // Every instance may run this; the atomic database claim elects one owner.
   const reelLeaseSweep = setInterval(() => {
     void resumeOrphanedJobs();
-  }, 60_000);
+  }, getBackgroundSweepIntervalMs());
   reelLeaseSweep.unref();
 }
 

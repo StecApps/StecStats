@@ -95,7 +95,6 @@ async function scheduleNextSeasonPassRetry(): Promise<void> {
     FROM season_pass_accounts a
     JOIN users u ON u.id = a.user_id
     WHERE a.revision <> a.synced_revision
-      AND a.retry_at > NOW()
       AND u.deletion_status = 'active'
   `);
   const value = result.rows[0]?.next_at;
@@ -107,8 +106,12 @@ async function fulfillSeasonPassUser(userId: number): Promise<void> {
     await synchronizeSeasonPass(userId);
   } catch (error) {
     logger.error({ error, userId }, "Season Pass fulfillment will retry");
-    await db.execute(sql`UPDATE season_pass_accounts SET retry_at = now() + interval '1 minute' WHERE user_id = ${userId}`);
-    retryWakeup.scheduleIn(60_000);
+    try {
+      await db.execute(sql`UPDATE season_pass_accounts SET retry_at = now() + interval '1 minute' WHERE user_id = ${userId}`);
+      retryWakeup.scheduleIn(60_000);
+    } catch (retryError) {
+      logger.error({ error: retryError, userId }, "Could not persist the Season Pass retry time");
+    }
   }
 }
 

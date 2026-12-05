@@ -5,7 +5,8 @@ export function getBackgroundSweepIntervalMs(): number {
   const minutes = Number.isSafeInteger(configured) && configured > 0
     ? configured
     : DEFAULT_BACKGROUND_SWEEP_MINUTES;
-  return minutes * 60_000;
+  // Node clamps intervals above 2^31-1 ms back toward immediate execution.
+  return Math.min(minutes * 60_000, 2_147_483_647);
 }
 
 export function createOneShotWakeup(
