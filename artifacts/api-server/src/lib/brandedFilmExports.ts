@@ -6,9 +6,18 @@ import { ObjectStorageService } from "./objectStorage";
 import { runFfmpegQueued, withObjectRangeServer } from "./highlightGenerator";
 import { brandedFilmArgs } from "./brandedFilmEncoding";
 import { logger } from "./logger";
+import { createOneShotWakeup, getBackgroundSweepIntervalMs } from "./backgroundWorkerTiming";
 
 const storage = new ObjectStorageService();
 const running = new Map<number, AbortController>();
+let sweepTimer: NodeJS.Timeout | undefined;
+let sweepRunning = false;
+let sweepRequested = false;
+let workerStarted = false;
+const retryWakeup = createOneShotWakeup(
+  () => sweepBrandedFilmQueue(),
+  (error) => logger.warn({ err: error }, "Branded film retry wake-up failed"),
+);
 
 export async function applyBrandedFilmSchema() {
   await db.execute(sql`
@@ -49,7 +58,7 @@ export async function queueBrandedFilm(gameId: number, ownerId: number, source: 
       branded_film_exports.status = 'failed'
     )
   `);
-  void runBrandedFilm(gameId).catch(err => logger.error({ err, gameId }, "Branded film worker failed"));
+  void sweepBrandedFilmQueue();
 }
 
 async function runBrandedFilm(gameId: number) {
@@ -186,15 +195,33 @@ async function runBrandedFilm(gameId: number) {
     if (output && !published) await storage.deleteObjectEntity(output).catch(err =>
       logger.warn({ err, gameId }, "Could not remove incomplete branded film"));
     running.delete(gameId);
+    if (sweepRequested) void sweepBrandedFilmQueue();
   }
 }
 
-export function startBrandedFilmWorker() {
-  let sweeping = false;
-  async function sweep() {
-    if (sweeping || running.size) return;
-    sweeping = true;
-    try {
+async function scheduleNextBrandedFilmWakeup(): Promise<void> {
+  const result = await db.execute(sql`
+    SELECT MIN(lease_expires_at) AS next_at
+    FROM branded_film_exports
+    WHERE status IN ('queued','processing')
+      AND attempts < 3
+      AND lease_expires_at > NOW()
+  `);
+  const value = result.rows[0]?.next_at;
+  if (value) retryWakeup.scheduleAt(value instanceof Date ? value : new Date(String(value)));
+}
+
+async function sweepBrandedFilmQueue(): Promise<void> {
+  if (sweepRunning || running.size) {
+    sweepRequested = true;
+    return;
+  }
+  sweepRunning = true;
+  try {
+    do {
+      sweepRequested = false;
+      if (running.size) break;
+      let processedJob = false;
       await db.execute(sql`
         UPDATE branded_film_exports SET status='failed', run_token=NULL, lease_expires_at=NULL,
           error='Preparation was interrupted repeatedly. Tap Retry branded video.', updated_at=NOW()
@@ -209,11 +236,30 @@ export function startBrandedFilmWorker() {
           AND (e.lease_expires_at IS NULL OR e.lease_expires_at < NOW())
         ORDER BY e.created_at LIMIT 1
       `);
-      if (pending.rows.length) await runBrandedFilm(Number(pending.rows[0].game_id));
-    } catch (err) { logger.warn({ err }, "Branded film recovery sweep failed"); }
-    finally { sweeping = false; }
+      if (pending.rows.length) {
+        processedJob = true;
+        await runBrandedFilm(Number(pending.rows[0].game_id));
+      }
+      if (!processedJob) break;
+    } while (sweepRequested);
+  } catch (err) {
+    logger.warn({ err }, "Branded film recovery sweep failed");
+  } finally {
+    sweepRunning = false;
+    void scheduleNextBrandedFilmWakeup().catch((error) =>
+      logger.warn({ err: error }, "Could not schedule the next branded film retry"),
+    );
+    if (sweepRequested) {
+      sweepRequested = false;
+      void sweepBrandedFilmQueue();
+    }
   }
-  const timer = setInterval(() => void sweep(), 30_000);
-  timer.unref();
-  void sweep();
+}
+
+export function startBrandedFilmWorker() {
+  if (workerStarted) return;
+  workerStarted = true;
+  sweepTimer = setInterval(() => void sweepBrandedFilmQueue(), getBackgroundSweepIntervalMs());
+  sweepTimer.unref();
+  void sweepBrandedFilmQueue();
 }

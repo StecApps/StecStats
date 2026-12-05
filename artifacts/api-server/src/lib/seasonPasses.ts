@@ -3,6 +3,7 @@ import { db } from "@workspace/db";
 import { activeSeasonPass, seasonPassEnd, type PassReceipt } from "./seasonPassPolicy";
 import { syncSeasonPassPromotion } from "./revenueCatSeasonPass";
 import { logger } from "./logger";
+import { createOneShotWakeup, getBackgroundSweepIntervalMs } from "./backgroundWorkerTiming";
 
 export async function getSeasonPassEnd(userId?: number): Promise<Date | null> {
   if (!userId) return null;
@@ -49,6 +50,7 @@ export async function recordSeasonPass(
       WHERE season_pass_accounts.expires_at IS DISTINCT FROM excluded.expires_at
     `);
   });
+  if (workerStarted) void fulfillSeasonPassUser(userId);
 }
 
 export async function synchronizeSeasonPass(userId: number): Promise<void> {
@@ -79,31 +81,61 @@ export async function synchronizeSeasonPass(userId: number): Promise<void> {
   });
 }
 
-let timer: ReturnType<typeof setInterval> | undefined;
+let sweepTimer: ReturnType<typeof setInterval> | undefined;
+let workerStarted = false;
+let running = false;
+const retryWakeup = createOneShotWakeup(
+  () => runSeasonPassFulfillmentSweep(),
+  (error) => logger.error({ error }, "Season Pass retry wake-up failed"),
+);
+
+async function scheduleNextSeasonPassRetry(): Promise<void> {
+  const result = await db.execute(sql`
+    SELECT MIN(a.retry_at) AS next_at
+    FROM season_pass_accounts a
+    JOIN users u ON u.id = a.user_id
+    WHERE a.revision <> a.synced_revision
+      AND a.retry_at > NOW()
+      AND u.deletion_status = 'active'
+  `);
+  const value = result.rows[0]?.next_at;
+  if (value) retryWakeup.scheduleAt(value instanceof Date ? value : new Date(String(value)));
+}
+
+async function fulfillSeasonPassUser(userId: number): Promise<void> {
+  try {
+    await synchronizeSeasonPass(userId);
+  } catch (error) {
+    logger.error({ error, userId }, "Season Pass fulfillment will retry");
+    await db.execute(sql`UPDATE season_pass_accounts SET retry_at = now() + interval '1 minute' WHERE user_id = ${userId}`);
+    retryWakeup.scheduleIn(60_000);
+  }
+}
+
+async function runSeasonPassFulfillmentSweep(): Promise<void> {
+  if (running) return;
+  running = true;
+  try {
+    const rows = await db.execute(sql`
+      SELECT a.user_id FROM season_pass_accounts a JOIN users u ON u.id = a.user_id
+      WHERE a.revision <> a.synced_revision AND a.retry_at <= now() AND u.deletion_status = 'active'
+      ORDER BY a.retry_at LIMIT 20
+    `);
+    for (const row of rows.rows) await fulfillSeasonPassUser(Number(row.user_id));
+  } catch (error) {
+    logger.error({ error }, "Season Pass fulfillment worker failed");
+  } finally {
+    running = false;
+    void scheduleNextSeasonPassRetry().catch((error) =>
+      logger.warn({ error }, "Could not schedule the next Season Pass retry"),
+    );
+  }
+}
+
 export function startSeasonPassFulfillmentWorker() {
-  if (timer) return;
-  let running = false;
-  const run = async () => {
-    if (running) return;
-    running = true;
-    try {
-      const rows = await db.execute(sql`
-        SELECT a.user_id FROM season_pass_accounts a JOIN users u ON u.id = a.user_id
-        WHERE a.revision <> a.synced_revision AND a.retry_at <= now() AND u.deletion_status = 'active'
-        ORDER BY a.retry_at LIMIT 20
-      `);
-      for (const row of rows.rows) {
-        const userId = Number(row.user_id);
-        try { await synchronizeSeasonPass(userId); }
-        catch (error) {
-          logger.error({ error, userId }, "Season Pass fulfillment will retry");
-          await db.execute(sql`UPDATE season_pass_accounts SET retry_at = now() + interval '1 minute' WHERE user_id = ${userId}`);
-        }
-      }
-    } catch (error) { logger.error({ error }, "Season Pass fulfillment worker failed"); }
-    finally { running = false; }
-  };
-  timer = setInterval(() => void run(), 30_000);
-  timer.unref();
-  void run();
+  if (workerStarted) return;
+  workerStarted = true;
+  sweepTimer = setInterval(() => void runSeasonPassFulfillmentSweep(), getBackgroundSweepIntervalMs());
+  sweepTimer.unref();
+  void runSeasonPassFulfillmentSweep();
 }

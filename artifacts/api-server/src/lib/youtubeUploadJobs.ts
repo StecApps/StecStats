@@ -6,6 +6,7 @@ import { ObjectStorageService } from "./objectStorage";
 import { createYoutubeRequest, YouTubeAuthError } from "./youtubeClient";
 import { uploadResumable, YouTubeUploadError } from "./youtubeResumable";
 import { logger } from "./logger";
+import { createOneShotWakeup, getBackgroundSweepIntervalMs } from "./backgroundWorkerTiming";
 
 export type YoutubeMediaKind = "highlight" | "lowlight" | "film";
 type Job = {
@@ -16,6 +17,23 @@ type Job = {
 };
 const storage = new ObjectStorageService();
 let working = false;
+let requestedRuns = 0;
+let workerStarted = false;
+let sweepTimer: NodeJS.Timeout | undefined;
+const retryWakeup = createOneShotWakeup(
+  () => runYoutubeUploadWorkerOnce(),
+  (error) => logger.error({ err: error }, "YouTube retry wake-up failed"),
+);
+
+async function scheduleNextYoutubeWakeup(): Promise<void> {
+  const result = await db.execute(sql`
+    SELECT MIN(next_attempt_at) AS next_at FROM youtube_upload_jobs
+    WHERE (status = 'queued' AND next_attempt_at > now())
+       OR (status = 'uploading' AND lease_expires_at > now())
+  `);
+  const value = result.rows[0]?.next_at;
+  if (value) retryWakeup.scheduleAt(value instanceof Date ? value : new Date(String(value)));
+}
 
 export async function applyYoutubeUploadSchema() {
   await db.execute(sql`CREATE TABLE IF NOT EXISTS youtube_upload_jobs (
@@ -52,12 +70,18 @@ export async function enqueueYoutubeUpload(input: {
        (youtube_upload_jobs.status='complete' AND youtube_upload_jobs.object_path<>excluded.object_path))
     RETURNING kind,status,progress,youtube_url,error`);
   const row = result.rows[0] as unknown as Job | undefined;
+  if (workerStarted) void runYoutubeUploadWorkerOnce().catch((error) =>
+    logger.error({ err: error }, "YouTube upload could not start immediately"),
+  );
   if (row) return publicYoutubeJob(row);
   return (await listYoutubeJobs(gameId, ownerId)).find(job => job.kind === kind)!;
 }
 
 export async function runYoutubeUploadWorkerOnce() {
-  if (working) return;
+  if (working) {
+    requestedRuns += 1;
+    return;
+  }
   working = true;
   let job: Job | undefined;
   const token = randomUUID();
@@ -146,6 +170,7 @@ export async function runYoutubeUploadWorkerOnce() {
     if (job && !lostLease) {
       const auth = error instanceof YouTubeAuthError;
       const retry = !auth && (!(error instanceof YouTubeUploadError) || error.retryable) && job.attempts < 5;
+      const retryDelayMs = Math.min(900, 20 * 2 ** job.attempts) * 1_000;
       const message = auth ? "Your YouTube connection expired. Reconnect in Profile." :
         error instanceof YouTubeUploadError ? error.message : "The connection to YouTube was interrupted. Please try again.";
       if (auth && connectionToken) await db.update(usersTable).set({ youtubeRefreshToken: null }).where(and(
@@ -155,17 +180,29 @@ export async function runYoutubeUploadWorkerOnce() {
       const discardSession = auth || error instanceof YouTubeUploadError && !error.retryable;
       await db.execute(sql`UPDATE youtube_upload_jobs SET status=${retry ? "queued" : "failed"},error=${message},
         session=CASE WHEN ${discardSession} THEN NULL ELSE session END,
-        next_attempt_at=now()+(${Math.min(900, 20 * 2 ** job.attempts)} * interval '1 second'),run_token=NULL,lease_expires_at=NULL,updated_at=now()
+        next_attempt_at=now()+(${retryDelayMs / 1_000} * interval '1 second'),run_token=NULL,lease_expires_at=NULL,updated_at=now()
         WHERE game_id=${job.game_id} AND kind=${job.kind} AND run_token=${token}`);
+      if (retry) retryWakeup.scheduleIn(retryDelayMs);
       logger.warn({ gameId: job.game_id, kind: job.kind, retry }, "YouTube upload attempt did not complete");
     } else if (!job) logger.error("Could not claim YouTube upload job");
   } finally {
     if (heartbeat) clearInterval(heartbeat);
     working = false;
+    void scheduleNextYoutubeWakeup().catch((error) =>
+      logger.warn({ err: error }, "Could not schedule the next YouTube upload retry"),
+    );
+    if (requestedRuns > 0) {
+      requestedRuns -= 1;
+      void runYoutubeUploadWorkerOnce().catch(() => logger.error("YouTube worker could not persist its result"));
+    }
   }
 }
 export function startYoutubeUploadWorker() {
-  const timer = setInterval(() => { void runYoutubeUploadWorkerOnce().catch(() => logger.error("YouTube worker could not persist its result")); }, 5_000);
-  timer.unref();
+  if (workerStarted) return;
+  workerStarted = true;
+  sweepTimer = setInterval(() => {
+    void runYoutubeUploadWorkerOnce().catch(() => logger.error("YouTube worker could not persist its result"));
+  }, getBackgroundSweepIntervalMs());
+  sweepTimer.unref();
   void runYoutubeUploadWorkerOnce().catch(() => logger.error("YouTube worker could not persist its result"));
 }

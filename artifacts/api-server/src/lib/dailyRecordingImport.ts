@@ -33,11 +33,17 @@ import {
   cleanupCapturedHighlightDerivatives,
   cleanupCapturedLowlightDerivatives,
 } from "./highlightDerivatives";
+import { createOneShotWakeup, getBackgroundSweepIntervalMs } from "./backgroundWorkerTiming";
 
 const LEASE_MS = 5 * 60 * 1000;
-const POLL_MS = 30 * 1000;
-let timer: NodeJS.Timeout | undefined;
+let sweepTimer: NodeJS.Timeout | undefined;
 let running = false;
+let rerunRequested = false;
+let workerStarted = false;
+const retryWakeup = createOneShotWakeup(
+  () => pollOnce(),
+  (error) => logger.warn({ err: error }, "Daily recording retry wake-up failed"),
+);
 
 const highlightRunner = { generate: generateHighlight, cancelRun: () => {} };
 const lowlightRunner = { generate: generateLowlight, cancelRun: () => {} };
@@ -84,6 +90,7 @@ export async function enqueueDailyRecordingImport(input: {
     dailyRecordingId: input.dailyRecordingId ?? null,
     status: "queued",
   }).onConflictDoNothing();
+  if (workerStarted) void pollOnce();
 }
 
 async function claimJob() {
@@ -123,6 +130,7 @@ async function failJob(job: { id: number; lease_token: string }, error: unknown)
     leaseExpiresAt: null,
     updatedAt: new Date(),
   }).where(and(eq(liveRecordingJobsTable.id, job.id), eq(liveRecordingJobsTable.leaseToken, job.lease_token)));
+  retryWakeup.scheduleIn(60_000);
 }
 
 async function processJob(job: NonNullable<Awaited<ReturnType<typeof claimJob>>>): Promise<void> {
@@ -328,25 +336,55 @@ async function processJob(job: NonNullable<Awaited<ReturnType<typeof claimJob>>>
 }
 
 async function pollOnce(): Promise<void> {
-  if (running) return;
+  if (running) {
+    rerunRequested = true;
+    return;
+  }
   running = true;
   try {
-    const job = await claimJob();
-    if (!job) return;
-    try {
-      await processJob(job);
-    } catch (error) {
-      logger.warn({ err: error, jobId: job.id }, "Daily recording import will retry");
-      await failJob(job, error);
+    while (true) {
+      const job = await claimJob();
+      if (!job) {
+        if (rerunRequested) {
+          rerunRequested = false;
+          continue;
+        }
+        break;
+      }
+      try {
+        await processJob(job);
+      } catch (error) {
+        logger.warn({ err: error, jobId: job.id }, "Daily recording import will retry");
+        await failJob(job, error);
+      }
     }
   } finally {
     running = false;
+    void scheduleNextDailyWakeup().catch((error) =>
+      logger.warn({ err: error }, "Could not schedule the next Daily recording retry"),
+    );
+    if (rerunRequested) {
+      rerunRequested = false;
+      void pollOnce();
+    }
   }
 }
 
+async function scheduleNextDailyWakeup(): Promise<void> {
+  const result = await db.execute(sql`
+    SELECT MIN(CASE WHEN status = 'queued' THEN next_attempt_at ELSE lease_expires_at END) AS next_at
+    FROM live_recording_jobs
+    WHERE (status = 'queued' AND next_attempt_at > NOW())
+       OR (status = 'processing' AND lease_expires_at > NOW())
+  `);
+  const value = result.rows[0]?.next_at;
+  if (value) retryWakeup.scheduleAt(value instanceof Date ? value : new Date(String(value)));
+}
+
 export function startDailyRecordingImportWorker(): void {
-  if (timer) return;
+  if (workerStarted) return;
+  workerStarted = true;
   void pollOnce();
-  timer = setInterval(() => void pollOnce(), POLL_MS);
-  timer.unref();
+  sweepTimer = setInterval(() => void pollOnce(), getBackgroundSweepIntervalMs());
+  sweepTimer.unref();
 }

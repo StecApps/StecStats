@@ -8,10 +8,10 @@ import {
 } from "@workspace/db";
 import { logger } from "./logger";
 import { hasEligibleClick } from "./paidSubscriptionTracking";
+import { createOneShotWakeup, getBackgroundSweepIntervalMs } from "./backgroundWorkerTiming";
 
 const ADS_SCOPE = "https://www.googleapis.com/auth/adwords";
 const ADS_API_VERSION = "v23";
-const RETRY_INTERVAL_MS = 60_000;
 const UPLOAD_LEASE_MS = 10 * 60_000;
 const MAX_RETRY_DELAY_MS = 24 * 60 * 60_000;
 const CLICK_RETENTION_MS = 90 * 24 * 60 * 60_000;
@@ -265,9 +265,85 @@ export async function attemptPaidConversionUpload(eventId: number): Promise<void
   await uploadQueueCandidate(eventId, new Date());
 }
 
-let retryTimer: NodeJS.Timeout | undefined;
+let sweepTimer: NodeJS.Timeout | undefined;
 let retryInProgress = false;
+let retryRequested = false;
 let lastCleanupAt = 0;
+let workerStarted = false;
+const retryWakeup = createOneShotWakeup(
+  () => processPending(),
+  (error) => logger.warn({ err: error }, "Paid conversion retry wake-up failed"),
+);
+
+async function scheduleNextPaidAdsWakeup(): Promise<void> {
+  const result = await db.execute(sql`
+    SELECT MIN(CASE
+      WHEN ads_upload_status = 'pending' THEN COALESCE(ads_retry_at, NOW())
+      ELSE ads_updated_at + INTERVAL '10 minutes'
+    END) AS next_at
+    FROM paid_subscription_events
+    WHERE ads_upload_status = 'pending'
+       OR (ads_upload_status = 'uploading' AND ads_updated_at <= NOW() - INTERVAL '10 minutes')
+  `);
+  const value = result.rows[0]?.next_at;
+  if (value) retryWakeup.scheduleAt(value instanceof Date ? value : new Date(String(value)));
+}
+
+async function processPending(): Promise<void> {
+  if (retryInProgress) {
+    retryRequested = true;
+    return;
+  }
+  retryInProgress = true;
+  try {
+    do {
+      retryRequested = false;
+      const now = new Date();
+      if (now.getTime() - lastCleanupAt > 24 * 60 * 60_000) {
+        // Click identifiers have no attribution value beyond the action's
+        // 90-day window; payment records remain for internal reporting.
+        await db.delete(adsAttributionsTable).where(
+          lte(adsAttributionsTable.clickedAt, new Date(now.getTime() - CLICK_RETENTION_MS)),
+        );
+        lastCleanupAt = now.getTime();
+      }
+      const staleAt = new Date(now.getTime() - UPLOAD_LEASE_MS);
+      const candidates = await db
+        .select({ id: paidSubscriptionEventsTable.id })
+        .from(paidSubscriptionEventsTable)
+        .where(
+          or(
+            and(
+              eq(paidSubscriptionEventsTable.adsUploadStatus, "pending"),
+              or(
+                isNull(paidSubscriptionEventsTable.adsRetryAt),
+                lte(paidSubscriptionEventsTable.adsRetryAt, now),
+              ),
+            ),
+            and(
+              eq(paidSubscriptionEventsTable.adsUploadStatus, "uploading"),
+              lte(paidSubscriptionEventsTable.adsUpdatedAt, staleAt),
+            ),
+          ),
+        )
+        .limit(25);
+      for (const candidate of candidates) {
+        await uploadQueueCandidate(candidate.id, new Date());
+      }
+    } while (retryRequested);
+  } catch {
+    logger.warn("Could not process the paid conversion retry queue");
+  } finally {
+    retryInProgress = false;
+    void scheduleNextPaidAdsWakeup().catch(() =>
+      logger.warn("Could not schedule the next paid conversion retry"),
+    );
+    if (retryRequested) {
+      retryRequested = false;
+      void processPending();
+    }
+  }
+}
 
 export function startPaidAdsUploadRetries(): void {
   if (retryTimer) return;
