@@ -98,41 +98,55 @@ describe("All Games archive helpers", () => {
     expect(detailsMarkup).toContain("Only part of the recording could be verified.");
   });
 
-  it("opens the newest season and renders one jump chip per visible team-season group", () => {
+  it("lists every season with its teams, opening only the newest season's latest team", () => {
     const markup = renderToStaticMarkup(<Games />);
-    const latestSeason = markup.match(/<details\b[^>]*data-testid="details-season-2025"[^>]*>/)?.[0] ?? "";
-    const olderSeason = markup.match(/<details\b[^>]*data-testid="details-season-2024"[^>]*>/)?.[0] ?? "";
+    const newestTeam = markup.match(/<details\b[^>]*data-testid="group-season-team-2025-8"[^>]*>/)?.[0] ?? "";
+    const otherTeam = markup.match(/<details\b[^>]*data-testid="group-season-team-2025-7"[^>]*>/)?.[0] ?? "";
+    const olderSeasonTeam = markup.match(/<details\b[^>]*data-testid="group-season-team-2024-7"[^>]*>/)?.[0] ?? "";
 
-    expect(latestSeason).toMatch(/\sopen(?:="")?(?:\s|>)/);
-    expect(olderSeason).not.toMatch(/\sopen(?:="")?(?:\s|>)/);
-    expect(markup).toContain('aria-label="Jump to team groups"');
-    expect(markup).toContain('data-testid="button-jump-team-2025-7"');
-    expect(markup).toContain('data-testid="button-jump-team-2025-8"');
-    expect(markup).toContain('data-testid="button-jump-team-2024-7"');
+    expect(markup).toContain('data-testid="section-season-2025"');
+    expect(markup).toContain('data-testid="section-season-2024"');
+    expect(markup.indexOf('data-testid="section-season-2025"')).toBeLessThan(markup.indexOf('data-testid="section-season-2024"'));
+    expect(newestTeam).toMatch(/\sopen(?:="")?(?:\s|>)/);
+    expect(otherTeam).not.toMatch(/\sopen(?:="")?(?:\s|>)/);
+    expect(olderSeasonTeam).not.toMatch(/\sopen(?:="")?(?:\s|>)/);
   });
 
-  it("uses only the StecStats primary orange for team groups and jump chips", () => {
+  it("offers a season picker and the shown season's teams", () => {
     const markup = renderToStaticMarkup(<Games />);
-    const teamGroup = markup.match(/<div\b[^>]*data-testid="group-season-team-2025-7"[^>]*>/)?.[0] ?? "";
-    const teamHeader = markup.match(/<div\b[^>]*data-testid="header-season-team-2025-7"[^>]*>/)?.[0] ?? "";
+    expect(markup).toContain('aria-label="Browse by season and team"');
+    expect(markup).toContain('data-testid="button-season-2025"');
+    expect(markup).toContain('data-testid="button-season-2024"');
+    expect(markup).toContain('data-testid="button-jump-team-2025-7"');
+    expect(markup).toContain('data-testid="button-jump-team-2025-8"');
+    // Teams of other seasons appear once that season is picked or scrolled to.
+    expect(markup).not.toContain('data-testid="button-jump-team-2024-7"');
+  });
+
+  it("shows season averages with the full totals one tap away", () => {
+    const markup = renderToStaticMarkup(<Games />);
+    expect(markup).toContain('data-testid="details-season-totals-2025"');
+  });
+
+  it("uses only the StecStats primary orange for team groups and the season picker", () => {
+    const markup = renderToStaticMarkup(<Games />);
+    const teamGroup = markup.match(/<details\b[^>]*data-testid="group-season-team-2025-7"[^>]*>/)?.[0] ?? "";
+    const teamHeader = markup.match(/<summary\b[^>]*data-testid="header-season-team-2025-7"[^>]*>/)?.[0] ?? "";
     const teamDot = markup.match(/<span\b[^>]*data-testid="dot-season-team-2025-7"[^>]*>/)?.[0] ?? "";
     const jumpChip = markup.match(/<button\b[^>]*data-testid="button-jump-team-2025-7"[^>]*>/)?.[0] ?? "";
+    const seasonPill = markup.match(/<button\b[^>]*data-testid="button-season-2025"[^>]*>/)?.[0] ?? "";
 
     expect(teamGroup).toContain("border-l-4");
     expect(teamGroup).toContain("border-l-primary");
     expect(teamGroup).not.toContain("style=");
-    expect(teamHeader).toContain("sticky");
     expect(teamHeader).toContain("bg-card");
-    expect(teamHeader).toContain("border-primary/35");
     expect(teamHeader).not.toContain("style=");
-    expect(markup).toContain("h-9 w-9 shrink-0 items-center justify-center rounded border border-primary/35 bg-primary/10 text-primary");
     expect(teamDot).toContain("bg-primary");
     expect(jumpChip).toContain("border-border");
-    expect(jumpChip).toContain("bg-card/50");
     expect(jumpChip).toContain("hover:border-primary/40");
-    expect(jumpChip).toContain("focus-visible:border-primary");
     expect(jumpChip).not.toContain("style=");
-    expect(markup).toContain("space-y-9 pt-5");
+    expect(seasonPill).toContain("bg-primary");
+    expect(seasonPill).not.toContain("style=");
   });
 
   it("keeps the list row compact while preserving its game links and warning detail", () => {
@@ -150,9 +164,10 @@ describe("All Games archive helpers", () => {
     expect(markup).not.toContain('<p role="status" class="my-2 rounded-md border border-amber-500');
   });
 
-  it("hides Jump to when filters leave a single group", () => {
+  it("still shows the season picker for a single game", () => {
     pageData.games = [pageData.games[0]];
     const markup = renderToStaticMarkup(<Games />);
-    expect(markup).not.toContain('data-testid="row-jump-to"');
+    expect(markup).toContain('data-testid="row-jump-to"');
+    expect(markup).toContain('data-testid="button-season-2025"');
   });
 });

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   useListAllGames,
   useListTeams,
@@ -154,13 +154,10 @@ function SeasonStatItem({ icon: Icon, label, value, detail, emphasized = false }
   );
 }
 
-function SeasonTotals({ season, selectedPlayerId, playerName, scopeLabel }: {
-  season: SeasonGroup;
-  selectedPlayerId: string;
-  playerName: string;
-  scopeLabel: string;
-}) {
-  const totals = [false, true].map((soccer) => {
+type SeasonTotalSet = { soccer: boolean; games: number; sum: (field: keyof PlayerGameStatLine) => number };
+
+function seasonTotalSets(season: SeasonGroup, selectedPlayerId: string): SeasonTotalSet[] {
+  return [false, true].map((soccer) => {
     const linesByGame = season.teams
       .flatMap((team) => team.games.map((game) => {
         const lines = selectedPlayerId === "all"
@@ -174,9 +171,41 @@ function SeasonTotals({ season, selectedPlayerId, playerName, scopeLabel }: {
         value + entry.lines.reduce((gameTotal, line) => gameTotal + (Number(line[field]) || 0), 0), 0);
     return { soccer, games: linesByGame.length, sum };
   }).filter((item) => item.games > 0);
+}
 
+function fieldGoalPct(sum: SeasonTotalSet["sum"]): string {
+  const made = sum("twoMade") + sum("threeMade");
+  const attempted = sum("twoAttempted") + sum("threeAttempted");
+  return attempted > 0 ? `${Math.round((made / attempted) * 100)}%` : "—";
+}
+
+/** The four numbers a parent looks for first, shown on the season header. */
+function seasonKeyAverages(totals: SeasonTotalSet[]): { label: string; value: string }[] {
+  const set = totals.find((item) => !item.soccer) ?? totals[0];
+  if (!set) return [];
+  const per = (field: keyof PlayerGameStatLine) => (set.sum(field) / set.games).toFixed(1);
+  return set.soccer
+    ? [
+        { label: "Goals/g", value: per("goals") },
+        { label: "Shots/g", value: per("shots") },
+        { label: "Saves/g", value: per("saves") },
+        { label: "Ast/g", value: per("assists") },
+      ]
+    : [
+        { label: "Pts/g", value: per("points") },
+        { label: "Reb/g", value: per("rebounds") },
+        { label: "Ast/g", value: per("assists") },
+        { label: "FG%", value: fieldGoalPct(set.sum) },
+      ];
+}
+
+function SeasonTotals({ totals, playerName, scopeLabel }: {
+  totals: SeasonTotalSet[];
+  playerName: string;
+  scopeLabel: string;
+}) {
   return (
-    <div className="pt-2">
+    <div className="pt-1">
       <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground">
         {scopeLabel} · {playerName}
       </p>
@@ -220,6 +249,10 @@ function SeasonTotals({ season, selectedPlayerId, playerName, scopeLabel }: {
       })}
     </div>
   );
+}
+
+export function seasonDomId(seasonYear: number): string {
+  return `games-season-${seasonYear}`;
 }
 
 function GameRow({ game, sport, selectedPlayerId }: {
@@ -393,7 +426,8 @@ export default function Games() {
   const [teamId, setTeamId] = useState("all");
   const [playerId, setPlayerId] = useState("all");
   const [search, setSearch] = useState("");
-  const [seasonOpenOverrides, setSeasonOpenOverrides] = useState<Record<number, boolean>>({});
+  const [teamOpenOverrides, setTeamOpenOverrides] = useState<Record<string, boolean>>({});
+  const [activeSeason, setActiveSeason] = useState<number | null>(null);
 
   const games = gamesQuery.data ?? [];
   const teams = teamsQuery.data ?? [];
@@ -419,20 +453,42 @@ export default function Games() {
     [games, teamId, playerId, search],
   );
   const grouped = useMemo(() => groupGames(filtered, teams), [filtered, teams]);
-  const jumpGroups = useMemo(
-    () => grouped.flatMap((season) => season.teams.map((team) => ({ seasonYear: season.year, team }))),
-    [grouped],
-  );
   const tally = record(filtered);
   const filtersActive = teamId !== "all" || playerId !== "all" || search.trim() !== "";
   const resetFilters = () => { setTeamId("all"); setPlayerId("all"); setSearch(""); };
-  const jumpToTeam = (seasonYear: number, targetTeamId: number, seasonIndex: number) => {
-    const isOpen = seasonOpenOverrides[seasonYear] ?? seasonIndex === 0;
-    if (!isOpen) setSeasonOpenOverrides((current) => ({ ...current, [seasonYear]: true }));
-    window.setTimeout(() => {
-      document.getElementById(teamGroupDomId(seasonYear, targetTeamId))?.scrollIntoView({ behavior: "smooth", block: "start" });
-    }, isOpen ? 0 : 80);
+  const teamKey = (seasonYear: number, id: number) => `${seasonYear}-${id}`;
+  // Newest season's most recent team starts open; a filter opens every matching team.
+  const isTeamOpen = (seasonYear: number, id: number, seasonIndex: number, teamIndex: number) =>
+    teamOpenOverrides[teamKey(seasonYear, id)] ?? (filtersActive || (seasonIndex === 0 && teamIndex === 0));
+  const shownSeason = grouped.find((season) => season.year === activeSeason) ?? grouped[0];
+  const scrollToId = (id: string) => {
+    window.setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" }), 60);
   };
+  const jumpToSeason = (seasonYear: number) => {
+    setActiveSeason(seasonYear);
+    scrollToId(seasonDomId(seasonYear));
+  };
+  const jumpToTeam = (seasonYear: number, targetTeamId: number) => {
+    setActiveSeason(seasonYear);
+    setTeamOpenOverrides((current) => ({ ...current, [teamKey(seasonYear, targetTeamId)]: true }));
+    scrollToId(teamGroupDomId(seasonYear, targetTeamId));
+  };
+  // Follow the season being read, so the team row under the season picker always matches it.
+  useEffect(() => {
+    if (typeof IntersectionObserver === "undefined") return;
+    const sections = grouped
+      .map((season) => document.getElementById(seasonDomId(season.year)))
+      .filter((node): node is HTMLElement => Boolean(node));
+    if (sections.length < 2) return;
+    const seasonObserver = new IntersectionObserver((entries) => {
+      const visible = entries.filter((entry) => entry.isIntersecting)
+        .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0];
+      const year = Number(visible?.target.getAttribute("data-season-year"));
+      if (year) setActiveSeason(year);
+    }, { rootMargin: "-45% 0px -50% 0px" });
+    sections.forEach((node) => seasonObserver.observe(node));
+    return () => seasonObserver.disconnect();
+  }, [grouped]);
 
   return (
     <div className="flex w-full min-w-0 flex-col gap-4 pb-20 sm:gap-7 md:pb-6">
@@ -533,27 +589,50 @@ export default function Games() {
               {filtersActive && <Button data-testid="button-clear-games-filters" type="button" variant="ghost" onClick={resetFilters} className="col-span-2 h-10 gap-1.5 text-muted-foreground lg:col-span-1"><X className="h-4 w-4" /> Clear</Button>}
             </section>
 
-            {filtered.length > 0 && jumpGroups.length > 1 && (
-              <nav aria-label="Jump to team groups" data-testid="row-jump-to" className="flex min-w-0 items-center gap-2 overflow-x-auto border-b border-border/60 pb-3 [scrollbar-width:thin]">
-                <span className="sticky left-0 z-10 shrink-0 bg-background pr-1 font-mono text-[9px] font-bold uppercase tracking-[0.16em] text-muted-foreground">Jump to</span>
-                {jumpGroups.map(({ seasonYear, team }) => {
-                  const seasonIndex = grouped.findIndex((season) => season.year === seasonYear);
-                  return (
+            {filtered.length > 0 && shownSeason && (
+              <nav
+                aria-label="Browse by season and team"
+                data-testid="row-jump-to"
+                className="sticky top-14 z-30 -mx-4 border-b border-border/60 bg-background/95 px-4 py-2 backdrop-blur supports-[backdrop-filter]:bg-background/80 md:top-[6.25rem] md:-mx-8 md:px-8 xl:top-24"
+              >
+                <div className="flex min-w-0 items-center gap-2 overflow-x-auto pb-0.5 [scrollbar-width:none]" role="group" aria-label="Seasons">
+                  {grouped.map((season) => {
+                    const seasonRecord = record(season.games);
+                    const active = season.year === shownSeason.year;
+                    return (
+                      <button
+                        key={season.year}
+                        type="button"
+                        onClick={() => jumpToSeason(season.year)}
+                        aria-pressed={active}
+                        data-testid={`button-season-${season.year}`}
+                        className={`inline-flex min-h-10 shrink-0 items-baseline gap-2 rounded-md px-3 py-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                          active ? "bg-primary text-primary-foreground" : "border border-border bg-card/60 text-foreground hover:border-primary/50"
+                        }`}
+                        aria-label={`${seasonLabel(season.year)} season, ${seasonRecord.wins} wins, ${seasonRecord.losses} losses`}
+                      >
+                        <span className="font-display text-xl leading-none">{seasonLabel(season.year)}</span>
+                        <span className={`font-mono text-[10px] ${active ? "text-primary-foreground/85" : "text-muted-foreground"}`}>{seasonRecord.wins}–{seasonRecord.losses}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="mt-2 flex min-w-0 items-center gap-1.5 overflow-x-auto [scrollbar-width:none]" role="group" aria-label={`Teams in ${seasonLabel(shownSeason.year)}`}>
+                  {shownSeason.teams.map((team) => (
                     <button
-                      key={`${seasonYear}-${team.id}`}
+                      key={`${shownSeason.year}-${team.id}`}
                       type="button"
-                      onClick={() => jumpToTeam(seasonYear, team.id, seasonIndex)}
-                      data-testid={`button-jump-team-${seasonYear}-${team.id}`}
-                      className="inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-full border border-border bg-card/50 px-2.5 py-1 text-xs text-foreground transition-colors hover:border-primary/40 hover:bg-card/50 focus-visible:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                      aria-label={`${team.name}, ${seasonLabel(seasonYear)}, ${team.games.length} ${team.games.length === 1 ? "game" : "games"}`}
+                      onClick={() => jumpToTeam(shownSeason.year, team.id)}
+                      data-testid={`button-jump-team-${shownSeason.year}-${team.id}`}
+                      className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-full border border-border bg-card/50 px-3 py-1 text-xs text-foreground transition-colors hover:border-primary/40 focus-visible:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                      aria-label={`${team.name}, ${seasonLabel(shownSeason.year)}, ${team.games.length} ${team.games.length === 1 ? "game" : "games"}`}
                     >
                       <span className="h-2 w-2 shrink-0 rounded-full bg-primary" aria-hidden="true" />
-                      <span className="max-w-36 truncate">{team.name}</span>
-                      <span className="font-mono text-[8px] text-muted-foreground">{seasonLabel(seasonYear)}</span>
-                      <span className="font-mono text-[9px] text-muted-foreground">{team.games.length}</span>
+                      <span className="max-w-40 truncate font-medium">{team.name}</span>
+                      <span className="font-mono text-[10px] text-muted-foreground">{team.games.length}</span>
                     </button>
-                  );
-                })}
+                  ))}
+                </div>
               </nav>
             )}
 
@@ -574,87 +653,108 @@ export default function Games() {
                 <Button data-testid="button-reset-games-filters" variant="outline" onClick={resetFilters} className="mt-5">Show all games</Button>
               </div>
             ) : (
-              <div className="space-y-9">
+              <div className="space-y-10">
                 {grouped.map((season, seasonIndex) => {
                   const seasonRecord = record(season.games);
-                  const isSeasonOpen = seasonOpenOverrides[season.year] ?? seasonIndex === 0;
+                  const totals = seasonTotalSets(season, playerId);
+                  const keyAverages = seasonKeyAverages(totals);
                   return (
-                    <section key={season.year} aria-label={`${seasonLabel(season.year)} season`} data-testid={`section-season-${season.year}`}>
-                      <details
-                        className="group"
-                        open={isSeasonOpen}
-                        data-testid={`details-season-${season.year}`}
-                        onToggle={(event) => {
-                          const open = event.currentTarget.open;
-                          setSeasonOpenOverrides((current) => current[season.year] === open
-                            ? current
-                            : { ...current, [season.year]: open });
-                        }}
-                      >
-                        <summary
-                          data-testid={`toggle-season-${season.year}`}
-                          className="cursor-pointer list-none rounded-t-lg border border-primary/25 bg-card/55 px-3 py-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:px-6 sm:py-5 [&::-webkit-details-marker]:hidden"
-                        >
-                          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-                            <div className="flex min-w-0 items-center gap-3">
-                              <span className="font-mono text-[9px] font-bold uppercase tracking-[0.22em] text-primary sm:text-[10px]">Season</span>
-                              <h2 className="font-display text-4xl uppercase leading-[0.82] tracking-wide text-secondary sm:text-6xl">{seasonLabel(season.year)}</h2>
-                              <ChevronRight className="h-4 w-4 shrink-0 text-primary transition-transform group-open:rotate-90" aria-hidden="true" />
-                            </div>
-                            <span className="font-mono text-[10px] uppercase tracking-[0.13em] text-muted-foreground">
-                              {season.games.length} {season.games.length === 1 ? "game" : "games"} <span className="mx-1 text-primary/60">/</span> {seasonRecord.wins}W–{seasonRecord.losses}L
+                    <section
+                      key={season.year}
+                      id={seasonDomId(season.year)}
+                      data-season-year={season.year}
+                      aria-label={`${seasonLabel(season.year)} season`}
+                      data-testid={`section-season-${season.year}`}
+                      className="scroll-mt-40 md:scroll-mt-52"
+                    >
+                      <div className="flex items-end justify-between gap-3 border-b-2 border-primary pb-2">
+                        <div className="min-w-0">
+                          <span className="block font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-primary">Season</span>
+                          <h2 className="font-display text-5xl uppercase leading-[0.85] tracking-wide text-secondary sm:text-6xl">{seasonLabel(season.year)}</h2>
+                        </div>
+                        <div className="shrink-0 text-right">
+                          <strong className="block font-display text-3xl leading-none text-secondary sm:text-4xl">
+                            <span className="text-primary">{seasonRecord.wins}</span><span className="mx-0.5 text-muted-foreground/50">–</span>{seasonRecord.losses}
+                          </strong>
+                          <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-muted-foreground">
+                            {season.games.length} {season.games.length === 1 ? "game" : "games"} · {season.teams.length} {season.teams.length === 1 ? "team" : "teams"}
+                          </span>
+                        </div>
+                      </div>
+
+                      <details className="group/totals mt-2 rounded-md border border-border/60 bg-card/40" data-testid={`details-season-totals-${season.year}`}>
+                        <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 px-3 py-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary [&::-webkit-details-marker]:hidden">
+                          {keyAverages.length > 0 ? (
+                            <span className="grid flex-1 grid-cols-4 gap-1">
+                              {keyAverages.map((item) => (
+                                <span key={item.label} className="min-w-0">
+                                  <span className="block font-display text-lg leading-none tabular-nums text-foreground">{item.value}</span>
+                                  <span className="block font-mono text-[9px] uppercase tracking-[0.1em] text-muted-foreground">{item.label}</span>
+                                </span>
+                              ))}
                             </span>
-                          </div>
+                          ) : (
+                            <span className="flex-1 text-xs text-muted-foreground">No player stats recorded</span>
+                          )}
+                          <span className="shrink-0 font-mono text-[9px] uppercase tracking-[0.12em] text-primary">Totals</span>
+                          <ChevronDown className="h-4 w-4 shrink-0 text-primary transition-transform group-open/totals:rotate-180" aria-hidden="true" />
+                        </summary>
+                        <div className="border-t border-border/50 px-3 pb-3 pt-2">
                           <SeasonTotals
-                            season={season}
-                            selectedPlayerId={playerId}
+                            totals={totals}
                             playerName={playerId === "all" ? "All players combined" : playerOptions.find(([id]) => id === Number(playerId))?.[1] ?? "Selected player"}
                             scopeLabel={search.trim() ? "Matching games" : teamId !== "all" ? "Team season totals" : "Season totals"}
                           />
-                          <span className="mt-3 block font-mono text-[9px] uppercase tracking-[0.16em] text-primary group-open:hidden">Open season to view games</span>
-                          <span className="mt-3 hidden font-mono text-[9px] uppercase tracking-[0.16em] text-primary group-open:block">Games shown · tap to collapse</span>
-                        </summary>
-                        <div className="space-y-9 pt-5">
-                          {season.teams.map((team) => {
-                            const teamRecord = record(team.games);
-                            const dateRange = teamDateRange(team.games);
-                            return (
-                              <div
-                                key={team.id}
-                                id={teamGroupDomId(season.year, team.id)}
-                                data-testid={`group-season-team-${season.year}-${team.id}`}
-                                className="scroll-mt-[4.5rem] rounded-r-lg border-y border-r border-l-4 border-border/70 border-l-primary bg-card/25 md:scroll-mt-[7rem]"
-                              >
-                                <div
-                                  data-testid={`header-season-team-${season.year}-${team.id}`}
-                                  className="sticky top-14 z-20 flex min-h-12 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-primary/35 bg-card px-3 py-2 shadow-lg shadow-background/15 sm:min-h-[4.5rem] sm:gap-x-4 sm:px-5 sm:py-2.5 md:top-[6.25rem] xl:top-24"
-                                >
-                                  <div className="flex min-w-0 items-center gap-2.5">
-                                    <span className="hidden h-9 w-9 shrink-0 items-center justify-center rounded border border-primary/35 bg-primary/10 text-primary sm:flex">
-                                      {team.sport.toLowerCase() === "soccer" ? <Goal className="h-4 w-4" /> : <CircleDot className="h-4 w-4" />}
-                                    </span>
-                                    <div className="min-w-0">
-                                      <div className="flex min-w-0 items-center gap-2">
-                                        <span data-testid={`dot-season-team-${season.year}-${team.id}`} className="h-2.5 w-2.5 shrink-0 rounded-full bg-primary" aria-hidden="true" />
-                                        <h3 className="truncate font-display text-xl uppercase leading-none tracking-wide text-foreground sm:text-3xl" data-testid={`text-season-team-${season.year}-${team.id}`}>{team.name}</h3>
-                                      </div>
-                                      <p className="mt-1 truncate font-mono text-[9px] uppercase tracking-[0.12em] text-muted-foreground sm:text-[10px]">{dateRange.label}</p>
-                                    </div>
-                                  </div>
-                                  <span className="shrink-0 font-mono text-[9px] uppercase tracking-wider text-muted-foreground sm:text-[10px]">
-                                    {team.games.length} {team.games.length === 1 ? "game" : "games"} <span className="mx-1 text-foreground/25">·</span> <strong className="font-bold text-foreground">{teamRecord.wins}W–{teamRecord.losses}L</strong>
-                                  </span>
-                                </div>
-                                <div>
-                                  {team.games.map((game) => (
-                                    <GameRow key={game.id} game={game} sport={team.sport} selectedPlayerId={playerId} />
-                                  ))}
-                                </div>
-                              </div>
-                            );
-                          })}
                         </div>
                       </details>
+
+                      <div className="mt-4 space-y-3">
+                        {season.teams.map((team, teamIndex) => {
+                          const teamRecord = record(team.games);
+                          const dateRange = teamDateRange(team.games);
+                          const open = isTeamOpen(season.year, team.id, seasonIndex, teamIndex);
+                          return (
+                            <details
+                              key={team.id}
+                              id={teamGroupDomId(season.year, team.id)}
+                              data-testid={`group-season-team-${season.year}-${team.id}`}
+                              open={open}
+                              onToggle={(event) => {
+                                const nowOpen = event.currentTarget.open;
+                                const key = teamKey(season.year, team.id);
+                                setTeamOpenOverrides((current) => current[key] === nowOpen ? current : { ...current, [key]: nowOpen });
+                              }}
+                              className="group/team scroll-mt-40 overflow-hidden rounded-lg border border-border/70 border-l-4 border-l-primary bg-card/25 md:scroll-mt-52"
+                            >
+                              <summary
+                                data-testid={`header-season-team-${season.year}-${team.id}`}
+                                className="flex min-h-16 cursor-pointer list-none items-center gap-3 bg-card px-3 py-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary group-open/team:border-b group-open/team:border-primary/35 sm:px-4 [&::-webkit-details-marker]:hidden"
+                              >
+                                <span className="hidden h-9 w-9 shrink-0 items-center justify-center rounded border border-primary/35 bg-primary/10 text-primary sm:flex">
+                                  {team.sport.toLowerCase() === "soccer" ? <Goal className="h-4 w-4" /> : <CircleDot className="h-4 w-4" />}
+                                </span>
+                                <span className="min-w-0 flex-1">
+                                  <span className="flex min-w-0 items-center gap-2">
+                                    <span data-testid={`dot-season-team-${season.year}-${team.id}`} className="h-2.5 w-2.5 shrink-0 rounded-full bg-primary" aria-hidden="true" />
+                                    <h3 className="truncate font-display text-2xl uppercase leading-none tracking-wide text-foreground sm:text-3xl" data-testid={`text-season-team-${season.year}-${team.id}`}>{team.name}</h3>
+                                  </span>
+                                  <span className="mt-1 block truncate font-mono text-[10px] uppercase tracking-[0.1em] text-muted-foreground">{dateRange.label}</span>
+                                </span>
+                                <span className="shrink-0 text-right">
+                                  <strong className="block font-display text-2xl leading-none text-foreground">{teamRecord.wins}–{teamRecord.losses}</strong>
+                                  <span className="font-mono text-[10px] text-muted-foreground">{team.games.length} {team.games.length === 1 ? "game" : "games"}</span>
+                                </span>
+                                <ChevronDown className="h-5 w-5 shrink-0 text-primary transition-transform group-open/team:rotate-180" aria-hidden="true" />
+                              </summary>
+                              <div>
+                                {team.games.map((game) => (
+                                  <GameRow key={game.id} game={game} sport={team.sport} selectedPlayerId={playerId} />
+                                ))}
+                              </div>
+                            </details>
+                          );
+                        })}
+                      </div>
                     </section>
                   );
                 })}
