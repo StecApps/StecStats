@@ -116,20 +116,23 @@ function groupGames(games: Game[], teams: Team[]): SeasonGroup[] {
     });
 }
 
-function StatItem({ icon: Icon, label, value }: {
-  icon: typeof Target;
-  label: string;
-  value: string | number;
-}) {
+/** One box-score cell: big number over a short label, so a row reads like a stat line. */
+function StatCell({ label, value }: { label: string; value: string | number }) {
   return (
-    <div className="flex shrink-0 items-center gap-2.5 border-r border-border/60 px-4 py-2 last:border-0 first:pl-0">
-      <Icon className="h-4 w-4 text-primary/75" strokeWidth={1.8} aria-hidden="true" />
-      <div className="flex flex-col leading-none gap-1">
-        <span className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">{label}</span>
-        <span className="font-display text-xl leading-none text-foreground">{value}</span>
-      </div>
+    <div className="flex min-w-0 flex-col items-center gap-0.5 px-1 py-1.5 text-center lg:items-start lg:px-3 lg:text-left">
+      <span className="font-display text-lg leading-none tabular-nums text-foreground sm:text-xl">{value}</span>
+      <span className="font-mono text-[9px] uppercase leading-none tracking-[0.12em] text-muted-foreground">{label}</span>
     </div>
   );
+}
+
+/** Row date: weekday and day; the team header already carries the year range. */
+function shortDateLabel(date: string): string {
+  const [year, month, day] = date.slice(0, 10).split("-").map(Number);
+  const parsed = new Date(year, (month || 1) - 1, day || 1);
+  return Number.isNaN(parsed.getTime())
+    ? date
+    : new Intl.DateTimeFormat("en-US", { weekday: "short", month: "short", day: "numeric" }).format(parsed);
 }
 
 function SeasonStatItem({ icon: Icon, label, value, detail, emphasized = false }: {
@@ -140,11 +143,11 @@ function SeasonStatItem({ icon: Icon, label, value, detail, emphasized = false }
   emphasized?: boolean;
 }) {
   return (
-    <div className={`flex min-w-0 items-center gap-2 px-3 py-3 sm:px-4 ${emphasized ? "bg-primary/[0.09]" : "bg-card/70"}`}>
-      <Icon className={`h-4 w-4 shrink-0 ${emphasized ? "text-primary" : "text-primary/75"}`} strokeWidth={1.8} aria-hidden="true" />
+    <div className={`flex min-w-0 items-center gap-2 px-2 py-2 sm:px-4 sm:py-3 ${emphasized ? "bg-primary/[0.09]" : "bg-card/70"}`}>
+      <Icon className={`hidden h-4 w-4 shrink-0 sm:block ${emphasized ? "text-primary" : "text-primary/75"}`} strokeWidth={1.8} aria-hidden="true" />
       <div className="min-w-0">
         <span className={`block font-mono text-[9px] uppercase leading-tight tracking-[0.1em] sm:text-[10px] ${emphasized ? "font-bold text-primary" : "text-muted-foreground"}`}>{label}</span>
-        <span className={`block font-display text-xl leading-none tabular-nums ${emphasized ? "font-bold text-primary" : "text-foreground"}`}>{value}</span>
+        <span className={`block font-display text-lg leading-none tabular-nums sm:text-xl ${emphasized ? "font-bold text-primary" : "text-foreground"}`}>{value}</span>
         {detail && <span className={`block font-mono text-[9px] leading-tight ${emphasized ? "text-primary/80" : "text-muted-foreground"}`}>{detail}</span>}
       </div>
     </div>
@@ -209,7 +212,7 @@ function SeasonTotals({ season, selectedPlayerId, playerName, scopeLabel }: {
             {totals.length > 1 && (
               <p className="mb-2 font-mono text-[10px] uppercase tracking-widest text-primary">{soccer ? "Soccer" : "Basketball"}</p>
             )}
-            <div className="grid grid-cols-2 gap-px overflow-hidden rounded-md border border-border/60 bg-border/60 min-[390px]:grid-cols-3 md:grid-cols-3 lg:grid-cols-6">
+            <div className="grid grid-cols-3 gap-px overflow-hidden rounded-md border border-border/60 bg-border/60 min-[370px]:grid-cols-4 md:grid-cols-4 lg:grid-cols-6">
               {seasonStats.map((stat, index) => <SeasonStatItem key={stat.label} {...stat} emphasized={!soccer && index >= 6} />)}
             </div>
           </div>
@@ -233,20 +236,22 @@ function GameRow({ game, sport, selectedPlayerId }: {
   const isSoccer = isSoccerGame(sport, lines);
   const statItems = isSoccer
     ? [
-        { icon: Goal, label: "Goals", value: total("goals") },
-        { icon: Crosshair, label: "Shots", value: total("shots") },
-        { icon: Hand, label: "Saves", value: total("saves") },
-        { icon: Activity, label: "Assists", value: total("assists") },
+        { label: "Goals", value: total("goals") },
+        { label: "Shots", value: total("shots") },
+        { label: "Saves", value: total("saves") },
+        { label: "Ast", value: total("assists") },
       ]
     : [
-        { icon: Target, label: "Points", value: total("points") },
-        { icon: CircleDot, label: "Rebounds", value: total("rebounds") },
-        { icon: Activity, label: "Assists", value: total("assists") },
-        { icon: Hand, label: "Steals", value: total("steals") },
-        { icon: Shield, label: "Blocks", value: total("blocks") },
-        { icon: Crosshair, label: "3PT", value: `${total("threeMade")}/${total("threeAttempted")}` },
+        { label: "Pts", value: total("points") },
+        { label: "Reb", value: total("rebounds") },
+        { label: "Ast", value: total("assists") },
+        { label: "Stl", value: total("steals") },
+        { label: "Blk", value: total("blocks") },
+        { label: "3PT", value: `${total("threeMade")}/${total("threeAttempted")}` },
       ];
   const hasStats = lines.length > 0;
+  const hasVideo = Boolean(game.videoObjectPath);
+  const isWin = game.result === "W";
   const hasRecordingWarning = game.recordingStatus !== "verified" && game.recordingStatus !== "none";
   const recordingWarning = game.recordingMessage || (game.recordingStatus === "incomplete"
     ? "Incomplete recording — some full-game footage may be missing. Source footage and stats are retained."
@@ -255,108 +260,111 @@ function GameRow({ game, sport, selectedPlayerId }: {
   return (
     <article
       data-testid={`row-game-${game.id}`}
-      className="group relative border-t border-border/50 bg-card/25 transition-colors hover:bg-accent/25 first:border-t-0"
+      className={`group relative border-l-[3px] border-t border-t-border/50 bg-card/25 first:border-t-0 ${
+        isWin ? "border-l-primary" : "border-l-border"
+      }`}
     >
-      <div className="flex flex-col gap-2 px-3 py-3 sm:px-4 lg:flex-row lg:items-center lg:gap-4">
-        <div className="flex min-w-0 items-center gap-2.5 lg:w-[300px] lg:shrink-0 xl:w-[340px]">
-          <div
-            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded border font-display text-xl leading-none ${
-              game.result === "W"
-                ? "border-primary/35 bg-primary/10 text-primary"
-                : "border-border bg-muted/45 text-muted-foreground"
-            }`}
-            aria-label={game.result === "W" ? "Win" : "Loss"}
-          >
-            {game.result}
-          </div>
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2">
-              <h4 className="truncate font-display text-xl leading-none tracking-wide text-foreground sm:text-[1.35rem]">
-                {game.opponent}
-              </h4>
-              {game.videoObjectPath && (
-                <Film className="h-3.5 w-3.5 shrink-0 text-primary" aria-label="Video available" />
-              )}
-            </div>
-            <p className="mt-1 flex items-center gap-1.5 text-[11px] text-muted-foreground">
-              <CalendarDays className="h-3 w-3" aria-hidden="true" />
-              {dateLabel(game.date)}
-            </p>
-          </div>
-          <div className="shrink-0 text-right">
-            <div data-testid={`text-score-${game.id}`} className="font-display text-[1.55rem] leading-none tracking-wide tabular-nums text-foreground">
-              {game.teamScore}<span className="mx-1 text-muted-foreground/40">:</span>{game.opponentScore}
-            </div>
-            <span className="font-mono text-[8px] uppercase tracking-[0.16em] text-muted-foreground">Final</span>
-          </div>
-        </div>
-
-        <div className="min-w-0 flex-1 border-t border-border/40 pt-2 lg:border-l lg:border-t-0 lg:py-0 lg:pl-4">
-          {hasStats ? (
-            <div className="-mr-3 overflow-x-auto [scrollbar-width:thin] [scrollbar-color:hsl(var(--border))_transparent] sm:-mr-4" aria-label={selectedPlayerId === "all" ? "Combined player stats" : "Selected player stats"}>
-              <div className="flex w-max items-center">
-                {statItems.map((item) => <StatItem key={item.label} {...item} />)}
-              </div>
-            </div>
-          ) : (
-            <span className="text-xs text-muted-foreground">No player stats recorded</span>
-          )}
-        </div>
-
+      <div className="lg:flex lg:items-stretch">
+        {/* Result, opponent, date and score: the whole line opens the game. */}
         <Link
           href={`/record/${game.id}${selectedPlayerId === "all" ? "" : `?playerId=${encodeURIComponent(selectedPlayerId)}`}`}
           data-testid={`link-game-${game.id}`}
           aria-label={`View ${game.opponent} game details and reels`}
-          className="inline-flex min-h-9 shrink-0 items-center justify-center gap-1.5 self-start rounded border border-border bg-background/50 px-2.5 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-foreground transition-colors hover:border-primary/60 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary lg:self-auto"
+          className="flex min-h-14 min-w-0 items-center gap-3 px-3 py-2.5 transition-colors hover:bg-accent/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary sm:px-4 lg:w-[360px] lg:shrink-0 xl:w-[400px]"
         >
-           Game Details <ArrowRight className="h-3 w-3" aria-hidden="true" />
+          <span
+            className={`flex h-8 w-8 shrink-0 items-center justify-center rounded font-display text-lg leading-none ${
+              isWin
+                ? "bg-primary text-primary-foreground"
+                : "border border-border bg-muted/45 text-muted-foreground"
+            }`}
+            aria-label={isWin ? "Win" : "Loss"}
+          >
+            {game.result}
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block truncate font-display text-lg leading-tight tracking-wide text-foreground sm:text-xl">
+              {game.opponent}
+            </span>
+            <span className="mt-0.5 flex items-center gap-1.5 text-[11px] text-muted-foreground">
+              <span>{shortDateLabel(game.date)}</span>
+              {hasVideo ? (
+                <span className="inline-flex items-center gap-1 text-primary"><Film className="h-3 w-3" aria-hidden="true" /> Film</span>
+              ) : (
+                <span className="text-muted-foreground/70">· No video</span>
+              )}
+            </span>
+          </span>
+          <span className="shrink-0 text-right">
+            <span data-testid={`text-score-${game.id}`} className={`block font-display text-2xl leading-none tracking-wide tabular-nums ${isWin ? "text-foreground" : "text-foreground/80"}`}>
+              {game.teamScore}<span className="mx-0.5 text-muted-foreground/50">–</span>{game.opponentScore}
+            </span>
+            <span className="mt-0.5 hidden font-mono text-[9px] uppercase tracking-[0.14em] text-muted-foreground lg:block">Game details</span>
+          </span>
+          <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground transition-colors group-hover:text-primary" aria-hidden="true" />
         </Link>
-      </div>
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-border/30 px-3 py-2 sm:px-4">
-        {game.videoObjectPath ? (
-          <div className="min-w-0 flex-1">
-            <GameVideoLinks game={game} playerId={selectedPlayerId} showRecordingNotice={false} />
-          </div>
-        ) : (
-          <p className="text-[11px] text-muted-foreground">No video recorded for this game</p>
-        )}
-        {hasRecordingWarning && (
-          <div className="relative min-w-0">
-            <button
-              type="button"
-              aria-expanded={warningOpen}
-              aria-label={warningOpen ? "Hide recording warning" : "Show recording warning"}
-              title={recordingWarning}
-              onClick={() => setWarningOpen((open) => !open)}
-              className="inline-flex max-w-full items-center gap-1 rounded border border-amber-500/35 bg-amber-500/10 px-2 py-1 text-[10px] font-semibold text-amber-200 hover:bg-amber-500/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
-              data-testid={`button-recording-warning-${game.id}`}
+
+        <div className="min-w-0 flex-1 border-t border-border/30 px-2 sm:px-3 lg:flex lg:items-center lg:border-l lg:border-t-0">
+          {hasStats ? (
+            <div
+              className={`grid w-full ${isSoccer ? "grid-cols-4" : "grid-cols-6"} lg:max-w-xl`}
+              aria-label={selectedPlayerId === "all" ? "Combined player stats" : "Selected player stats"}
+              data-testid={`stats-game-${game.id}`}
             >
-              <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />
-              <span className="truncate">Recording {game.recordingStatus === "incomplete" ? "incomplete" : "unverified"}</span>
-              <ChevronDown className={`h-3 w-3 shrink-0 transition-transform ${warningOpen ? "rotate-180" : ""}`} aria-hidden="true" />
-            </button>
-            {warningOpen && (
-              <p role="status" className="absolute right-0 top-full z-20 mt-1 w-[min(18rem,calc(100vw-2rem))] rounded border border-amber-500/40 bg-background p-2.5 text-xs leading-relaxed text-amber-100 shadow-xl" data-testid={`text-recording-warning-${game.id}`}>
-                {recordingWarning}
-              </p>
-            )}
-          </div>
-        )}
-        {game.videoObjectPath && (
-          <details className="ml-auto shrink-0" data-testid={`panel-film-options-${game.id}`}>
-            <summary
-              className="group flex min-h-8 cursor-pointer list-none items-center gap-1 rounded border border-border/70 px-2 py-1 font-mono text-[9px] uppercase tracking-wider text-muted-foreground hover:border-primary/50 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary [&::-webkit-details-marker]:hidden"
-              data-testid={`toggle-film-options-${game.id}`}
-            >
-              <ChevronDown className="h-3 w-3 transition-transform group-open:rotate-180" aria-hidden="true" />
-              Film options
-            </summary>
-            <div className="mt-2 rounded-md border border-border/60 bg-background/70 p-3">
-              <FullFilmActions gameId={game.id} downloadTestId={`download-full-film-card-${game.id}`} />
+              {statItems.map((item) => <StatCell key={item.label} {...item} />)}
             </div>
-          </details>
-        )}
-       </div>
+          ) : (
+            <p className="px-1 py-2 text-xs text-muted-foreground">No player stats recorded</p>
+          )}
+        </div>
+      </div>
+
+      {(hasVideo || hasRecordingWarning) && (
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-2 border-t border-border/30 px-3 py-2 sm:px-4">
+          {hasVideo && (
+            <div className="min-w-0">
+              <GameVideoLinks game={game} playerId={selectedPlayerId} showRecordingNotice={false} compact />
+            </div>
+          )}
+          {hasRecordingWarning && (
+            <div className="relative min-w-0">
+              <button
+                type="button"
+                aria-expanded={warningOpen}
+                aria-label={warningOpen ? "Hide recording warning" : "Show recording warning"}
+                title={recordingWarning}
+                onClick={() => setWarningOpen((open) => !open)}
+                className="inline-flex min-h-8 max-w-full items-center gap-1 rounded border border-amber-500/35 bg-amber-500/10 px-2 py-1 text-[10px] font-semibold text-amber-200 hover:bg-amber-500/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+                data-testid={`button-recording-warning-${game.id}`}
+              >
+                <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />
+                <span className="truncate">Recording {game.recordingStatus === "incomplete" ? "incomplete" : "unverified"}</span>
+                <ChevronDown className={`h-3 w-3 shrink-0 transition-transform ${warningOpen ? "rotate-180" : ""}`} aria-hidden="true" />
+              </button>
+              {warningOpen && (
+                <p role="status" className="absolute left-0 top-full z-20 mt-1 w-[min(18rem,calc(100vw-2rem))] rounded border border-amber-500/40 bg-background p-2.5 text-xs leading-relaxed text-amber-100 shadow-xl sm:left-auto sm:right-0" data-testid={`text-recording-warning-${game.id}`}>
+                  {recordingWarning}
+                </p>
+              )}
+            </div>
+          )}
+          {hasVideo && (
+            <details className="group/film ml-auto shrink-0 open:ml-0 open:w-full" data-testid={`panel-film-options-${game.id}`}>
+              <summary
+                className="ml-auto flex min-h-8 w-fit cursor-pointer list-none items-center gap-1 rounded border border-border/70 px-2 py-1 font-mono text-[9px] uppercase tracking-wider text-muted-foreground hover:border-primary/50 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary [&::-webkit-details-marker]:hidden"
+                data-testid={`toggle-film-options-${game.id}`}
+                aria-label="Film options: download or share the full game"
+              >
+                <ChevronDown className="h-3 w-3 transition-transform group-open/film:rotate-180" aria-hidden="true" />
+                Film options
+              </summary>
+              <div className="mt-2 rounded-md border border-border/60 bg-background/70 p-3">
+                <FullFilmActions gameId={game.id} downloadTestId={`download-full-film-card-${game.id}`} />
+              </div>
+            </details>
+          )}
+        </div>
+      )}
     </article>
   );
 }
@@ -427,28 +435,28 @@ export default function Games() {
   };
 
   return (
-    <div className="flex w-full min-w-0 flex-col gap-7 pb-20 md:pb-6">
-      <header className="relative overflow-hidden rounded-xl border border-primary/20 bg-card px-5 py-6 sm:px-8 sm:py-8">
+    <div className="flex w-full min-w-0 flex-col gap-4 pb-20 sm:gap-7 md:pb-6">
+      <header className="relative overflow-hidden rounded-xl border border-primary/20 bg-card px-4 py-4 sm:px-8 sm:py-8">
         <div aria-hidden="true" className="pointer-events-none absolute -right-12 -top-24 h-72 w-72 rounded-full border border-primary/15 sm:h-96 sm:w-96" />
         <div aria-hidden="true" className="pointer-events-none absolute -right-4 -top-16 h-52 w-52 rounded-full border border-primary/10 sm:h-72 sm:w-72" />
-        <div className="relative flex flex-col justify-between gap-6 md:flex-row md:items-end">
+        <div className="relative flex items-end justify-between gap-4 sm:gap-6">
           <div>
-            <p className="mb-2 flex items-center gap-2 font-mono text-[10px] font-bold uppercase tracking-[0.24em] text-primary">
+            <p className="mb-2 hidden items-center gap-2 font-mono text-[10px] font-bold uppercase tracking-[0.24em] text-primary sm:flex">
               <span className="h-1.5 w-1.5 rounded-full bg-primary" /> The season archive
             </p>
-            <h1 className="font-display text-5xl font-bold uppercase leading-[0.85] tracking-tight text-secondary sm:text-7xl">
+            <h1 className="font-display text-4xl font-bold uppercase leading-[0.85] tracking-tight text-secondary sm:text-7xl">
               All Games<span className="text-primary">.</span>
             </h1>
-            <p className="mt-3 max-w-lg text-sm text-muted-foreground">
+            <p className="mt-3 hidden max-w-lg text-sm text-muted-foreground sm:block">
               Every matchup, every result. Find a game and get straight to the numbers or the film.
             </p>
           </div>
           <Link
             href="/record"
             data-testid="link-record-new-game"
-            className="inline-flex min-h-11 items-center justify-center gap-2 self-start rounded-md bg-primary px-5 py-2 font-display text-xl uppercase leading-none tracking-wide text-primary-foreground transition-opacity hover:opacity-85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background md:self-auto"
+            className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-md bg-primary px-4 py-2 font-display text-lg uppercase leading-none tracking-wide text-primary-foreground transition-opacity hover:opacity-85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background sm:px-5 sm:text-xl"
           >
-            <Plus className="h-4 w-4" aria-hidden="true" /> Record new game
+            <Plus className="h-4 w-4" aria-hidden="true" /> <span className="sm:hidden">New game</span><span className="hidden sm:inline">Record new game</span>
           </Link>
         </div>
       </header>
@@ -469,14 +477,14 @@ export default function Games() {
           </div>
         ) : (
           <>
-            <div className="flex flex-wrap items-stretch gap-3">
-              <div className="flex min-w-[180px] flex-1 items-center justify-between rounded-lg border border-border/70 bg-card/70 px-5 py-3 sm:flex-none sm:min-w-[220px]">
+            <div className="grid grid-cols-2 items-stretch gap-3 sm:flex">
+              <div className="flex min-w-0 items-center justify-between rounded-lg border border-border/70 bg-card/70 px-4 py-2.5 sm:min-w-[220px] sm:px-5 sm:py-3">
                 <span className="font-mono text-[10px] uppercase tracking-[0.17em] text-muted-foreground">Games</span>
-                <strong data-testid="text-game-count" className="font-display text-4xl leading-none text-secondary">{filtered.length}</strong>
+                <strong data-testid="text-game-count" className="font-display text-3xl leading-none text-secondary sm:text-4xl">{filtered.length}</strong>
               </div>
-              <div className="flex min-w-[180px] flex-1 items-center justify-between rounded-lg border border-border/70 bg-card/70 px-5 py-3 sm:flex-none sm:min-w-[220px]">
+              <div className="flex min-w-0 items-center justify-between rounded-lg border border-border/70 bg-card/70 px-4 py-2.5 sm:min-w-[220px] sm:px-5 sm:py-3">
                 <span className="font-mono text-[10px] uppercase tracking-[0.17em] text-muted-foreground">Record</span>
-                <strong data-testid="text-games-record" className="font-display text-4xl leading-none text-secondary">
+                <strong data-testid="text-games-record" className="font-display text-3xl leading-none text-secondary sm:text-4xl">
                   <span className="text-primary">{tally.wins}</span><span className="mx-1 text-muted-foreground/40">–</span>{tally.losses}
                 </strong>
               </div>
@@ -486,7 +494,7 @@ export default function Games() {
               </div>
             </div>
 
-            <section aria-label="Filter games" className="grid gap-3 rounded-lg border border-border/70 bg-card/50 p-3 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_1.5fr_auto] lg:items-end">
+            <section aria-label="Filter games" className="grid grid-cols-2 gap-2.5 rounded-lg border border-border/70 bg-card/50 p-3 sm:gap-3 lg:grid-cols-[1fr_1fr_1.5fr_auto] lg:items-end">
               <label className="flex min-w-0 flex-col gap-1.5">
                 <span className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.15em] text-muted-foreground"><Users className="h-3 w-3" /> Team</span>
                 <select
@@ -511,7 +519,7 @@ export default function Games() {
                   {playerOptions.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
                 </select>
               </label>
-              <label className="flex min-w-0 flex-col gap-1.5 sm:col-span-2 lg:col-span-1">
+              <label className="col-span-2 flex min-w-0 flex-col gap-1.5 lg:col-span-1">
                 <span className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.15em] text-muted-foreground"><Search className="h-3 w-3" /> Opponent</span>
                 <input
                   data-testid="input-games-opponent"
@@ -522,7 +530,7 @@ export default function Games() {
                   className="h-10 w-full rounded-md border border-border bg-background px-3 text-sm text-foreground placeholder:text-muted-foreground/70 outline-none focus-visible:ring-2 focus-visible:ring-primary"
                 />
               </label>
-              {filtersActive && <Button data-testid="button-clear-games-filters" type="button" variant="ghost" onClick={resetFilters} className="h-10 gap-1.5 text-muted-foreground"><X className="h-4 w-4" /> Clear</Button>}
+              {filtersActive && <Button data-testid="button-clear-games-filters" type="button" variant="ghost" onClick={resetFilters} className="col-span-2 h-10 gap-1.5 text-muted-foreground lg:col-span-1"><X className="h-4 w-4" /> Clear</Button>}
             </section>
 
             {filtered.length > 0 && jumpGroups.length > 1 && (
@@ -585,12 +593,12 @@ export default function Games() {
                       >
                         <summary
                           data-testid={`toggle-season-${season.year}`}
-                          className="cursor-pointer list-none rounded-t-lg border border-primary/25 bg-card/55 px-4 py-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:px-6 sm:py-5 [&::-webkit-details-marker]:hidden"
+                          className="cursor-pointer list-none rounded-t-lg border border-primary/25 bg-card/55 px-3 py-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:px-6 sm:py-5 [&::-webkit-details-marker]:hidden"
                         >
                           <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
                             <div className="flex min-w-0 items-center gap-3">
                               <span className="font-mono text-[9px] font-bold uppercase tracking-[0.22em] text-primary sm:text-[10px]">Season</span>
-                              <h2 className="font-display text-5xl uppercase leading-[0.82] tracking-wide text-secondary sm:text-6xl">{seasonLabel(season.year)}</h2>
+                              <h2 className="font-display text-4xl uppercase leading-[0.82] tracking-wide text-secondary sm:text-6xl">{seasonLabel(season.year)}</h2>
                               <ChevronRight className="h-4 w-4 shrink-0 text-primary transition-transform group-open:rotate-90" aria-hidden="true" />
                             </div>
                             <span className="font-mono text-[10px] uppercase tracking-[0.13em] text-muted-foreground">
@@ -619,16 +627,16 @@ export default function Games() {
                               >
                                 <div
                                   data-testid={`header-season-team-${season.year}-${team.id}`}
-                                  className="sticky top-14 z-20 flex min-h-[4.5rem] flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-primary/35 bg-card px-3 py-2.5 shadow-lg shadow-background/15 sm:px-5 md:top-[6.25rem] xl:top-24"
+                                  className="sticky top-14 z-20 flex min-h-12 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-primary/35 bg-card px-3 py-2 shadow-lg shadow-background/15 sm:min-h-[4.5rem] sm:gap-x-4 sm:px-5 sm:py-2.5 md:top-[6.25rem] xl:top-24"
                                 >
                                   <div className="flex min-w-0 items-center gap-2.5">
-                                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded border border-primary/35 bg-primary/10 text-primary">
+                                    <span className="hidden h-9 w-9 shrink-0 items-center justify-center rounded border border-primary/35 bg-primary/10 text-primary sm:flex">
                                       {team.sport.toLowerCase() === "soccer" ? <Goal className="h-4 w-4" /> : <CircleDot className="h-4 w-4" />}
                                     </span>
                                     <div className="min-w-0">
                                       <div className="flex min-w-0 items-center gap-2">
                                         <span data-testid={`dot-season-team-${season.year}-${team.id}`} className="h-2.5 w-2.5 shrink-0 rounded-full bg-primary" aria-hidden="true" />
-                                        <h3 className="truncate font-display text-2xl uppercase leading-none tracking-wide text-foreground sm:text-3xl" data-testid={`text-season-team-${season.year}-${team.id}`}>{team.name}</h3>
+                                        <h3 className="truncate font-display text-xl uppercase leading-none tracking-wide text-foreground sm:text-3xl" data-testid={`text-season-team-${season.year}-${team.id}`}>{team.name}</h3>
                                       </div>
                                       <p className="mt-1 truncate font-mono text-[9px] uppercase tracking-[0.12em] text-muted-foreground sm:text-[10px]">{dateRange.label}</p>
                                     </div>
