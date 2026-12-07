@@ -1,4 +1,5 @@
-import { useState, useRef, useEffect, useCallback } from "react";
+import { useState, useRef, useEffect, useCallback, useMemo } from "react";
+import { createPortal } from "react-dom";
 import { GameStatCard } from "@/components/GameStatCard";
 import { 
   useListPlayers, 
@@ -33,10 +34,9 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Loader2, Plus, Settings, Trash2, Edit, ChevronDown, Trophy, Activity, CalendarDays, ListTree, Zap, Lock, Sparkles, Share2, Download, Film, Camera, AlertTriangle, UserCircle2, ImagePlus, Video, Check, GitMerge, Square, SquareCheck, Pencil, Minus, Link2 } from "lucide-react";
+import { Loader2, Plus, Settings, Trash2, Edit, ChevronDown, Trophy, Activity, CalendarDays, ListTree, Zap, Lock, Sparkles, Share2, Download, Film, Camera, AlertTriangle, UserCircle2, ImagePlus, Video, Check, GitMerge, Square, SquareCheck, Pencil, Minus, Link2, Search, X, ArrowUp, ArrowDown, VideoOff, RotateCcw } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter } from "@/components/ui/dialog";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useToast } from "@/hooks/use-toast";
 import { Link, useLocation } from "wouter";
 
@@ -225,6 +225,121 @@ function PlayerDashboard({ playerId, player, isPro, isPremium }: { playerId: num
     setSelectedTeamIds(prev =>
       prev.includes(teamId) ? prev.filter(id => id !== teamId) : [...prev, teamId]
     );
+  }, []);
+
+  // ── Games list: filters, collapsible groups, jump controls ──────────────
+  // Presentation-only state. Games are still fetched per team by
+  // TeamGamesAccordionItem (same hooks as before); each item reports back how
+  // many games match the current filter so the sticky bar can show a count.
+  const [teamFilter, setTeamFilter] = useState<string>("all");
+  const [opponentQuery, setOpponentQuery] = useState("");
+  const [openTeams, setOpenTeams] = useState<string[]>([]);
+  const [teamReports, setTeamReports] = useState<Record<number, TeamListReport>>({});
+  const defaultOpenAppliedRef = useRef(false);
+  const gamesListTopRef = useRef<HTMLDivElement>(null);
+  const [showBackToTop, setShowBackToTop] = useState(false);
+
+  useEffect(() => {
+    setTeamFilter("all");
+    setOpponentQuery("");
+    setOpenTeams([]);
+    setTeamReports({});
+    defaultOpenAppliedRef.current = false;
+  }, [playerId]);
+
+  const handleTeamReport = useCallback((teamId: number, report: TeamListReport) => {
+    setTeamReports(prev => {
+      const p = prev[teamId];
+      if (
+        p && p.loaded === report.loaded && p.matchCount === report.matchCount &&
+        p.latestTime === report.latestTime && p.latestGameId === report.latestGameId
+      ) return prev;
+      return { ...prev, [teamId]: report };
+    });
+  }, []);
+
+  const searchQuery = opponentQuery.trim().toLowerCase();
+  const searchActive = searchQuery.length > 0;
+  const filtersActive = searchActive || teamFilter !== "all";
+  const visibleTeams = (teams ?? []).filter(t => teamFilter === "all" || String(t.teamId) === teamFilter);
+  const countPending = visibleTeams.some(t => !teamReports[t.teamId]?.loaded);
+  const resultCount = visibleTeams.reduce((n, t) => {
+    const r = teamReports[t.teamId];
+    return n + (r?.loaded ? r.matchCount : searchActive ? 0 : t.games);
+  }, 0);
+
+  // Most recent game among the games currently shown (by game date).
+  const latest = useMemo(() => {
+    let best: { teamId: number; gameId: number; time: number } | null = null;
+    for (const t of visibleTeams) {
+      const r = teamReports[t.teamId];
+      if (!r?.loaded || r.latestGameId == null) continue;
+      if (!best || r.latestTime > best.time) best = { teamId: t.teamId, gameId: r.latestGameId, time: r.latestTime };
+    }
+    return best;
+  }, [visibleTeams, teamReports]);
+
+  // Default: open the team/season with the most recent game, once all teams
+  // have loaded. Everything else starts collapsed.
+  const allTeamsLoaded = !!teams && teams.length > 0 && teams.every(t => teamReports[t.teamId]?.loaded);
+  useEffect(() => {
+    if (defaultOpenAppliedRef.current || !allTeamsLoaded) return;
+    defaultOpenAppliedRef.current = true;
+    if (latest) setOpenTeams([String(latest.teamId)]);
+  }, [allTeamsLoaded, latest]);
+
+  // While searching, open every team that has a matching game.
+  const matchingTeamsKey = visibleTeams
+    .filter(t => (teamReports[t.teamId]?.matchCount ?? 0) > 0)
+    .map(t => String(t.teamId))
+    .join(",");
+  useEffect(() => {
+    if (!searchActive || !matchingTeamsKey) return;
+    const ids = matchingTeamsKey.split(",");
+    setOpenTeams(prev => (ids.every(id => prev.includes(id)) ? prev : Array.from(new Set([...prev, ...ids]))));
+  }, [searchActive, matchingTeamsKey]);
+
+  const handleOpenTeamsChange = useCallback((value: string[]) => {
+    defaultOpenAppliedRef.current = true;
+    setOpenTeams(value);
+  }, []);
+
+  const handleTeamFilterChange = (value: string) => {
+    setTeamFilter(value);
+    if (value !== "all") {
+      setOpenTeams(prev => (prev.includes(value) ? prev : [...prev, value]));
+    }
+  };
+
+  const resetGameFilters = () => {
+    setTeamFilter("all");
+    setOpponentQuery("");
+  };
+
+  const scrollToGamesTop = () => {
+    gamesListTopRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+
+  const jumpToLatestGame = () => {
+    if (!latest) return;
+    const key = String(latest.teamId);
+    const alreadyOpen = openTeams.includes(key);
+    if (!alreadyOpen) setOpenTeams(prev => [...prev, key]);
+    // Wait for the accordion to finish opening before scrolling.
+    window.setTimeout(() => {
+      document.getElementById(`game-card-${latest.gameId}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }, alreadyOpen ? 0 : 260);
+  };
+
+  useEffect(() => {
+    const onScroll = () => {
+      const el = gamesListTopRef.current;
+      if (!el) return;
+      setShowBackToTop(el.getBoundingClientRect().top < -240);
+    };
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
   }, []);
 
   const photoStale = isPhotoStale(player?.photoUpdatedAt);
@@ -546,18 +661,129 @@ function PlayerDashboard({ playerId, player, isPro, isPremium }: { playerId: num
                 isPro={isPro}
               />
             )}
-            <Accordion type="multiple" className="space-y-4">
-              {teams.map(team => (
-                <TeamGamesAccordionItem
-                  key={team.teamId}
-                  team={team}
-                  playerId={playerId}
-                  isPro={isPro}
-                  selected={selectedTeamIds.includes(team.teamId)}
-                  onToggleSelect={() => toggleTeamSelection(team.teamId)}
-                />
-              ))}
+            <div ref={gamesListTopRef} className="scroll-mt-16 md:scroll-mt-28" />
+
+            {/* Sticky games filter bar — stays under the app header while scrolling */}
+            <div className="sticky top-14 md:top-24 z-40 -mx-4 px-4 md:mx-0 md:px-0 mb-4 py-2 bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80 border-b border-border/60 md:border-b-0">
+              <div className="md:rounded-xl md:border md:border-border/60 md:bg-card md:p-3 space-y-2">
+                <div className="grid grid-cols-2 md:grid-cols-[minmax(0,16rem)_minmax(0,1fr)] gap-2">
+                  <div className="relative min-w-0">
+                    <label htmlFor="games-team-filter" className="sr-only">Team / season</label>
+                    <select
+                      id="games-team-filter"
+                      value={teamFilter}
+                      onChange={e => handleTeamFilterChange(e.target.value)}
+                      className="h-11 w-full appearance-none rounded-md border border-input bg-background pl-3 pr-9 text-base md:text-sm font-medium text-foreground shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring truncate"
+                    >
+                      <option value="all">All teams / seasons</option>
+                      {teams.map(t => (
+                        <option key={t.teamId} value={String(t.teamId)}>
+                          {t.teamName} ({t.games})
+                        </option>
+                      ))}
+                    </select>
+                    <ChevronDown className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                  </div>
+                  <div className="relative min-w-0">
+                    <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                    <Input
+                      type="search"
+                      inputMode="search"
+                      enterKeyHint="search"
+                      aria-label="Search opponents"
+                      placeholder="Opponent"
+                      value={opponentQuery}
+                      onChange={e => setOpponentQuery(e.target.value)}
+                      className="h-11 pl-9 pr-10 text-base md:text-sm [&::-webkit-search-cancel-button]:hidden"
+                    />
+                    {opponentQuery && (
+                      <button
+                        type="button"
+                        onClick={() => setOpponentQuery("")}
+                        aria-label="Clear opponent search"
+                        className="absolute right-0 top-0 h-11 w-10 flex items-center justify-center text-muted-foreground hover:text-foreground"
+                      >
+                        <X className="h-4 w-4" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 min-h-9">
+                  <span className="text-sm font-semibold text-foreground tabular-nums" aria-live="polite">
+                    {resultCount} {resultCount === 1 ? "game" : "games"}
+                  </span>
+                  {countPending && <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" aria-label="Loading games" />}
+                  <div className="ml-auto flex items-center gap-1">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="h-9 px-2.5"
+                      onClick={jumpToLatestGame}
+                      disabled={!latest}
+                    >
+                      <ArrowDown className="h-4 w-4 mr-1" /> Latest
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="h-9 px-2.5"
+                      onClick={resetGameFilters}
+                      disabled={!filtersActive}
+                    >
+                      <RotateCcw className="h-3.5 w-3.5 mr-1" /> Reset
+                    </Button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {filtersActive && !countPending && resultCount === 0 && (
+              <div className="mb-4 rounded-lg border border-dashed p-6 text-center space-y-3">
+                <p className="text-sm text-muted-foreground break-words">
+                  {searchActive ? <>No games against “{opponentQuery.trim()}”.</> : "No games for this team / season."}
+                </p>
+                <Button type="button" variant="outline" size="sm" onClick={resetGameFilters}>
+                  <RotateCcw className="h-3.5 w-3.5 mr-1" /> Reset filters
+                </Button>
+              </div>
+            )}
+
+            <Accordion type="multiple" value={openTeams} onValueChange={handleOpenTeamsChange} className="space-y-4">
+              {teams.map(team => {
+                const report = teamReports[team.teamId];
+                const hidden =
+                  (teamFilter !== "all" && String(team.teamId) !== teamFilter) ||
+                  (searchActive && !!report?.loaded && report.matchCount === 0);
+                return (
+                  <TeamGamesAccordionItem
+                    key={team.teamId}
+                    team={team}
+                    playerId={playerId}
+                    isPro={isPro}
+                    selected={selectedTeamIds.includes(team.teamId)}
+                    onToggleSelect={() => toggleTeamSelection(team.teamId)}
+                    opponentQuery={searchQuery}
+                    hidden={hidden}
+                    onReport={handleTeamReport}
+                  />
+                );
+              })}
             </Accordion>
+
+            {showBackToTop && typeof document !== "undefined" && createPortal(
+              <button
+                type="button"
+                onClick={scrollToGamesTop}
+                aria-label="Back to top of games"
+                title="Back to top"
+                className="fixed right-3 md:right-6 z-40 h-11 w-11 md:h-12 md:w-auto md:px-4 rounded-full bg-primary/90 text-primary-foreground shadow-lg flex items-center justify-center gap-1.5 text-sm font-semibold bottom-[calc(4.75rem+env(safe-area-inset-bottom))] md:bottom-6 active:scale-95 transition-transform"
+              >
+                <ArrowUp className="h-5 w-5 md:h-4 md:w-4" /><span className="hidden md:inline">Top</span>
+              </button>,
+              document.body,
+            )}
           </>
         )}
       </div>
@@ -790,6 +1016,14 @@ function SeasonSummaryBand({ playerGames, playerId, isPro }: {
     </div>
   );
 }
+
+/** What each team group tells the games list about its (filtered) games. */
+type TeamListReport = {
+  loaded: boolean;
+  matchCount: number;
+  latestTime: number;
+  latestGameId: number | null;
+};
 
 function TeamGamesFetcher({
   teamId, playerId, onLoad,
@@ -1033,7 +1267,19 @@ function ManageTeamsDialog({ trigger }: { trigger: React.ReactNode }) {
   );
 }
 
-function TeamGamesAccordionItem({ team, playerId, isPro, selected, onToggleSelect }: { team: any, playerId: number, isPro: boolean, selected: boolean, onToggleSelect: () => void }) {
+function TeamGamesAccordionItem({
+  team, playerId, isPro, selected, onToggleSelect, opponentQuery, hidden, onReport,
+}: {
+  team: any,
+  playerId: number,
+  isPro: boolean,
+  selected: boolean,
+  onToggleSelect: () => void,
+  /** Lower-cased, trimmed opponent search; "" shows every game. */
+  opponentQuery: string,
+  hidden: boolean,
+  onReport: (teamId: number, report: TeamListReport) => void,
+}) {
   const { data: games, isLoading } = useListTeamGames(team.teamId, {
     query: { enabled: !!team.teamId, queryKey: getListTeamGamesQueryKey(team.teamId) }
   });
@@ -1159,7 +1405,57 @@ function TeamGamesAccordionItem({ team, playerId, isPro, selected, onToggleSelec
     return () => { cancelled = true; };
   }, [exportGame]);
 
-  const playerGames = games?.filter(g => g.stats.some(s => s.playerId === playerId)) || [];
+  const playerGames = useMemo(
+    () => games?.filter(g => g.stats.some(s => s.playerId === playerId)) || [],
+    [games, playerId],
+  );
+  // Opponent search only hides rows; order is unchanged from the API.
+  const visibleGames = useMemo(
+    () => (opponentQuery ? playerGames.filter(g => g.opponent.toLowerCase().includes(opponentQuery)) : playerGames),
+    [playerGames, opponentQuery],
+  );
+
+  useEffect(() => {
+    if (games === undefined) {
+      onReport(team.teamId, { loaded: false, matchCount: 0, latestTime: 0, latestGameId: null });
+      return;
+    }
+    let latestTime = Number.NEGATIVE_INFINITY;
+    let latestGameId: number | null = null;
+    for (const g of visibleGames) {
+      const t = new Date(g.date).getTime();
+      if (!Number.isNaN(t) && t >= latestTime) { latestTime = t; latestGameId = g.id; }
+    }
+    onReport(team.teamId, {
+      loaded: true,
+      matchCount: visibleGames.length,
+      latestTime: latestGameId == null ? 0 : latestTime,
+      latestGameId,
+    });
+  }, [games, visibleGames, team.teamId, onReport]);
+
+  const handleShareBoxScore = async (game: Game) => {
+    try {
+      const res = await fetch(`/api/games/${game.id}/share-token`, { method: "POST" });
+      if (!res.ok) {
+        if (res.status === 403) {
+          toast({ title: "Pro feature", description: "Upgrade to Pro to share game stats." });
+          return;
+        }
+        throw new Error("Failed");
+      }
+      const { shareToken } = await res.json() as { shareToken: string };
+      const url = `${window.location.origin}/game/${shareToken}`;
+      if (typeof navigator.share === "function") {
+        try { await navigator.share({ title: `vs ${game.opponent} — Box Score`, url }); return; }
+        catch (err) { if (err instanceof Error && err.name === "AbortError") return; }
+      }
+      await navigator.clipboard.writeText(url);
+      toast({ title: "Link copied", description: "Anyone with the link can view the box score." });
+    } catch {
+      toast({ title: "Couldn't create share link", variant: "destructive" });
+    }
+  };
 
   const { data: seasonHighlight } = useGetTeamHighlight(team.teamId, {
     query: { enabled: !!team.teamId, queryKey: getGetTeamHighlightQueryKey(team.teamId) }
@@ -1203,7 +1499,7 @@ function TeamGamesAccordionItem({ team, playerId, isPro, selected, onToggleSelec
   };
 
   return (
-    <AccordionItem value={team.teamId.toString()} className="border rounded-lg bg-card overflow-hidden">
+    <AccordionItem value={team.teamId.toString()} className={`border rounded-lg bg-card overflow-hidden ${hidden ? "hidden" : ""}`}>
       {/* Hidden stat card rendered off-screen for html2canvas capture */}
       <div style={{ position: "fixed", top: -20000, left: -20000, pointerEvents: "none", opacity: 0 }}>
         {exportGame && (
@@ -1220,40 +1516,51 @@ function TeamGamesAccordionItem({ team, playerId, isPro, selected, onToggleSelec
           />
         )}
       </div>
-      <div className="flex items-center justify-between px-4 hover:bg-muted/50 data-[state=open]:bg-muted/50 transition-colors">
-        <AccordionTrigger className="py-3 hover:no-underline flex-1">
-          <div className="flex items-center gap-4">
-            <h3 className="font-display font-bold text-xl uppercase">{team.teamName}</h3>
-            <div className="flex gap-2 text-sm">
-              <span className="px-2 py-0.5 rounded bg-primary/10 text-primary font-bold">
-                {team.wins} - {team.losses}
-              </span>
-              <span className="px-2 py-0.5 rounded bg-muted-foreground/10 text-muted-foreground font-medium">
-                {team.games} GP
-              </span>
+      <div className="flex items-start gap-1 pl-3 pr-1 md:pl-4 md:pr-2 hover:bg-muted/50 transition-colors">
+        <div className="flex-1 min-w-0">
+          <AccordionTrigger className="py-3 hover:no-underline gap-2 min-h-14">
+            <div className="flex flex-col gap-1.5 min-w-0 md:flex-row md:items-center md:gap-4">
+              <h3 className="font-display font-bold text-lg md:text-xl uppercase leading-tight break-words">{team.teamName}</h3>
+              <div className="flex flex-wrap gap-2 text-sm">
+                <span className="px-2 py-0.5 rounded bg-primary/10 text-primary font-bold whitespace-nowrap">
+                  {team.wins} - {team.losses}
+                </span>
+                <span className="px-2 py-0.5 rounded bg-muted-foreground/10 text-muted-foreground font-medium whitespace-nowrap">
+                  {team.games} GP
+                </span>
+                {opponentQuery && games !== undefined && (
+                  <span className="px-2 py-0.5 rounded bg-secondary/10 text-secondary font-medium whitespace-nowrap">
+                    {visibleGames.length} {visibleGames.length === 1 ? "match" : "matches"}
+                  </span>
+                )}
+              </div>
             </div>
-          </div>
-        </AccordionTrigger>
-        <div className="flex items-center gap-1 pl-2">
+          </AccordionTrigger>
+        </div>
+        <div className="flex items-center gap-0.5 py-2 shrink-0">
           <button
             type="button"
             onClick={(e) => { e.stopPropagation(); onToggleSelect(); }}
-            className={`h-8 w-8 rounded flex items-center justify-center transition-colors ${
+            className={`h-10 w-10 rounded-md flex items-center justify-center transition-colors ${
               selected ? "bg-primary text-primary-foreground" : "text-muted-foreground/40 hover:text-muted-foreground hover:bg-muted"
             }`}
             title={selected ? "Remove from combined summary" : "Add to combined summary"}
+            aria-label={selected ? "Remove from combined summary" : "Add to combined summary"}
+            aria-pressed={selected}
           >
             <Check className="h-4 w-4" />
           </button>
-          <Button variant="ghost" size="sm" asChild>
-            <Link href={`/record?teamId=${team.teamId}`}><Plus className="w-4 h-4 mr-1" /> Game</Link>
+          <Button variant="ghost" size="sm" className="h-10 px-2.5" asChild>
+            <Link href={`/record?teamId=${team.teamId}`} aria-label={`Add game to ${team.teamName}`}>
+              <Plus className="w-4 h-4 sm:mr-1" /><span className="hidden sm:inline">Game</span>
+            </Link>
           </Button>
           <TeamFormDialog
             team={{ id: team.teamId, name: team.teamName }}
-            trigger={<Button variant="ghost" size="icon" className="h-8 w-8"><Edit className="h-4 w-4" /></Button>}
+            trigger={<Button variant="ghost" size="icon" className="h-10 w-10" aria-label={`Edit ${team.teamName}`}><Edit className="h-4 w-4" /></Button>}
             onSaved={invalidateTeamQueries}
           />
-          <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive" onClick={handleDeleteTeam}>
+          <Button variant="ghost" size="icon" className="h-10 w-10 text-destructive" onClick={handleDeleteTeam} aria-label={`Delete ${team.teamName}`}>
             <Trash2 className="h-4 w-4" />
           </Button>
         </div>
@@ -1269,202 +1576,70 @@ function TeamGamesAccordionItem({ team, playerId, isPro, selected, onToggleSelec
 
             {/* Merge selection banner */}
             {selectedGameIds.size >= 2 && (
-              <div className="flex items-center gap-3 px-4 py-2.5 bg-primary/10 border-b border-primary/20">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2.5 bg-primary/10 border-b border-primary/20">
                 <GitMerge className="w-4 h-4 text-primary shrink-0" />
-                <span className="text-sm font-medium text-primary flex-1">
+                <span className="text-sm font-medium text-primary flex-1 min-w-[10rem]">
                   {selectedGameIds.size} games selected — combine them into one
                 </span>
-                <Button size="sm" onClick={() => setShowMergeDialog(true)}>
-                  Merge games
-                </Button>
-                <Button size="sm" variant="ghost" onClick={() => setSelectedGameIds(new Set())}>
-                  Cancel
-                </Button>
+                <div className="flex items-center gap-2">
+                  <Button size="sm" className="h-10" onClick={() => setShowMergeDialog(true)}>
+                    Merge games
+                  </Button>
+                  <Button size="sm" variant="ghost" className="h-10" onClick={() => setSelectedGameIds(new Set())}>
+                    Cancel
+                  </Button>
+                </div>
               </div>
             )}
 
-            <div className="overflow-x-auto">
-            <Table>
-              <TableHeader>
-                <TableRow className="bg-muted/50 hover:bg-muted/50">
-                  <TableHead className="w-8 pl-4"></TableHead>
-                  <TableHead className="w-[120px]">Date</TableHead>
-                  <TableHead>Opponent</TableHead>
-                  <TableHead>Result</TableHead>
-                  <TableHead className="text-right">FT</TableHead>
-                  <TableHead className="text-right">FT%</TableHead>
-                  <TableHead className="text-right">2P</TableHead>
-                  <TableHead className="text-right">3P</TableHead>
-                  <TableHead className="text-right">FG%</TableHead>
-                  <TableHead className="text-right">3P%</TableHead>
-                  <TableHead className="text-right">PTS</TableHead>
-                  <TableHead className="text-right">AST</TableHead>
-                  <TableHead className="text-right">REB</TableHead>
-                  <TableHead className="text-right">STL</TableHead>
-                  <TableHead className="text-right">TO</TableHead>
-                  <TableHead className="text-right">BLK</TableHead>
-                  <TableHead className="w-[100px]"></TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {playerGames.map(game => {
+            {visibleGames.length === 0 ? (
+              <div className="p-6 text-center text-sm text-muted-foreground break-words">
+                No games against “{opponentQuery}” on this team.
+              </div>
+            ) : (
+              <ul className="divide-y divide-border/60">
+                {visibleGames.map(game => {
                   const stat = game.stats.find(s => s.playerId === playerId);
                   if (!stat) return null;
-
-                  const fgMade = stat.twoMade + stat.threeMade;
-                  const fgAttempted = stat.twoAttempted + stat.threeAttempted;
-                  const isSelected = selectedGameIds.has(game.id);
-
                   return (
-                    <TableRow key={game.id} className={`group ${isSelected ? "bg-primary/5" : ""}`}>
-                      <TableCell className="pl-4 pr-0">
-                        <button
-                          type="button"
-                          onClick={() => toggleGameSelection(game.id)}
-                          className="text-muted-foreground/40 hover:text-primary transition-colors"
-                          title={isSelected ? "Deselect" : "Select to merge"}
-                        >
-                          {isSelected
-                            ? <SquareCheck className="h-4 w-4 text-primary" />
-                            : <Square className="h-4 w-4" />
-                          }
-                        </button>
-                      </TableCell>
-                      <TableCell className="font-mono text-xs">{new Date(game.date).toLocaleDateString()}</TableCell>
-                      <TableCell className="font-medium">{game.opponent}</TableCell>
-                      <TableCell>
-                        <span className={`font-bold ${game.result === 'W' ? 'text-green-600' : 'text-red-600'}`}>
-                          {game.result}
-                        </span>
-                        <span className="text-muted-foreground text-xs ml-2">
-                          {game.teamScore}-{game.opponentScore}
-                        </span>
-                      </TableCell>
-                      <TableCell className="text-right font-mono text-xs text-muted-foreground">
-                        {stat.ftMade}/{stat.ftAttempted}
-                      </TableCell>
-                      <TableCell className="text-right font-mono text-xs text-muted-foreground">
-                        {pct(stat.ftMade, stat.ftAttempted)}
-                      </TableCell>
-                      <TableCell className="text-right font-mono text-xs text-muted-foreground">
-                        {stat.twoMade}/{stat.twoAttempted}
-                      </TableCell>
-                      <TableCell className="text-right font-mono text-xs text-muted-foreground">
-                        {stat.threeMade}/{stat.threeAttempted}
-                      </TableCell>
-                      <TableCell className="text-right font-mono text-xs text-muted-foreground">
-                        {pct(fgMade, fgAttempted)}
-                      </TableCell>
-                      <TableCell className="text-right font-mono text-xs text-muted-foreground">
-                        {pct(stat.threeMade, stat.threeAttempted)}
-                      </TableCell>
-                      <TableCell className="text-right font-bold text-primary">{stat.points}</TableCell>
-                      <TableCell className="text-right">{stat.assists}</TableCell>
-                      <TableCell className="text-right">{stat.rebounds}</TableCell>
-                      <TableCell className="text-right">{stat.steals}</TableCell>
-                      <TableCell className="text-right text-muted-foreground">{stat.turnovers}</TableCell>
-                      <TableCell className="text-right">{stat.blocks}</TableCell>
-                      <TableCell className="text-right opacity-100 md:opacity-60 md:group-hover:opacity-100 transition-opacity">
-                        <div className="flex items-center justify-end gap-1">
-                          {/* Share public box-score link */}
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            className="h-8 w-8 text-muted-foreground hover:text-primary"
-                            title="Share box score"
-                            onClick={async () => {
-                              try {
-                                const res = await fetch(`/api/games/${game.id}/share-token`, { method: "POST" });
-                                if (!res.ok) {
-                                  if (res.status === 403) {
-                                    toast({ title: "Pro feature", description: "Upgrade to Pro to share game stats." });
-                                    return;
-                                  }
-                                  throw new Error("Failed");
-                                }
-                                const { shareToken } = await res.json() as { shareToken: string };
-                                const url = `${window.location.origin}/game/${shareToken}`;
-                                if (typeof navigator.share === "function") {
-                                  try { await navigator.share({ title: `vs ${game.opponent} — Box Score`, url }); return; }
-                                  catch (err) { if (err instanceof Error && err.name === "AbortError") return; }
-                                }
-                                await navigator.clipboard.writeText(url);
-                                toast({ title: "Link copied", description: "Anyone with the link can view the box score." });
-                              } catch {
-                                toast({ title: "Couldn't create share link", variant: "destructive" });
-                              }
-                            }}
-                          >
-                            <Link2 className="h-4 w-4" />
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            className="h-8 w-8 text-muted-foreground hover:text-foreground"
-                            title="Share stat card"
-                            disabled={isExporting}
-                            onClick={() => {
-                              if (!stat) return;
-                              setExportGame({
-                                gameId: game.id,
-                                playerName: stat.playerName,
-                                teamName: game.teamName,
-                                opponent: game.opponent,
-                                date: game.date,
-                                result: game.result,
-                                teamScore: game.teamScore,
-                                opponentScore: game.opponentScore,
-                                stat,
-                              });
-                            }}
-                          >
-                            {isExporting && exportGame?.gameId === game.id ? (
-                              <Loader2 className="h-4 w-4 animate-spin" />
-                            ) : (
-                              <Share2 className="h-4 w-4" />
-                            )}
-                          </Button>
-                          {game.videoObjectPath ? (
-                            <span title="Footage saved" className="inline-flex items-center justify-center h-8 w-8 text-green-500">
-                              <Video className="h-4 w-4" />
-                            </span>
-                          ) : (
-                            <span title="No footage" className="inline-flex items-center justify-center h-8 w-8 text-muted-foreground/30">
-                              <Video className="h-4 w-4" />
-                            </span>
-                          )}
-                          {isPro ? (
-                            <Button variant="ghost" size="icon" className="h-8 w-8 text-primary" title="Game Highlight Reel" asChild>
-                              <Link href={`/record/${game.id}`}><Film className="h-4 w-4" /></Link>
-                            </Button>
-                          ) : (
-                            <Button variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground/40" title="Game Highlight Reel (Pro)" asChild>
-                              <Link href="/pricing"><Lock className="h-3.5 w-3.5" /></Link>
-                            </Button>
-                          )}
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            className="h-8 w-8 text-muted-foreground hover:text-foreground"
-                            title="Edit stats"
-                            onClick={() => {
-                              const fullGame = games?.find(g => g.id === game.id);
-                              if (fullGame) setEditStatsGame(fullGame);
-                            }}
-                          >
-                            <Pencil className="h-4 w-4" />
-                          </Button>
-                          <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive" onClick={() => handleDeleteGame(game.id)}>
-                            <Trash2 className="h-4 w-4" />
-                          </Button>
-                        </div>
-                      </TableCell>
-                    </TableRow>
+                    <li
+                      key={game.id}
+                      id={`game-card-${game.id}`}
+                      className="scroll-mt-48 md:scroll-mt-64"
+                    >
+                      <GameCard
+                        game={game}
+                        stat={stat}
+                        isPro={isPro}
+                        selected={selectedGameIds.has(game.id)}
+                        onToggleSelect={() => toggleGameSelection(game.id)}
+                        onOpen={() => {
+                          const fullGame = games?.find(g => g.id === game.id);
+                          if (fullGame) setEditStatsGame(fullGame);
+                        }}
+                        onShareLink={() => handleShareBoxScore(game)}
+                        onShareCard={() => {
+                          setExportGame({
+                            gameId: game.id,
+                            playerName: stat.playerName,
+                            teamName: game.teamName,
+                            opponent: game.opponent,
+                            date: game.date,
+                            result: game.result,
+                            teamScore: game.teamScore,
+                            opponentScore: game.opponentScore,
+                            stat,
+                          });
+                        }}
+                        shareCardBusy={isExporting && exportGame?.gameId === game.id}
+                        shareCardDisabled={isExporting}
+                        onDelete={() => handleDeleteGame(game.id)}
+                      />
+                    </li>
                   );
                 })}
-              </TableBody>
-            </Table>
-          </div>
+              </ul>
+            )}
           </>
         )}
 
@@ -1601,6 +1776,187 @@ function TeamGamesAccordionItem({ team, playerId, isPro, selected, onToggleSelec
 }
 
 // ─── Edit Stats Dialog ────────────────────────────────────────────────────────
+
+function StatChip({ label, value, emphasis = false }: { label: string; value: string | number; emphasis?: boolean }) {
+  return (
+    <span
+      className={`inline-flex items-baseline gap-1 rounded-md px-1.5 sm:px-2 py-1 leading-none ${
+        emphasis ? "bg-primary/10 text-primary" : "bg-muted text-foreground"
+      }`}
+    >
+      <span className="font-bold tabular-nums text-sm">{value}</span>
+      <span className={`text-[0.625rem] font-semibold uppercase tracking-wide ${emphasis ? "text-primary/80" : "text-muted-foreground"}`}>{label}</span>
+    </span>
+  );
+}
+
+/**
+ * One game in the games list. Presentation only: every action calls back into
+ * TeamGamesAccordionItem's existing handlers (edit stats, merge-select, share,
+ * stat card export, delete) and the film link targets are unchanged.
+ */
+function GameCard({
+  game, stat, isPro, selected, onToggleSelect, onOpen, onShareLink, onShareCard,
+  shareCardBusy, shareCardDisabled, onDelete,
+}: {
+  game: Game;
+  stat: PlayerGameStatLine;
+  isPro: boolean;
+  selected: boolean;
+  onToggleSelect: () => void;
+  onOpen: () => void;
+  onShareLink: () => void;
+  onShareCard: () => void;
+  shareCardBusy: boolean;
+  shareCardDisabled: boolean;
+  onDelete: () => void;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const isWin = game.result === "W";
+  const fgMade = stat.twoMade + stat.threeMade;
+  const fgAttempted = stat.twoAttempted + stat.threeAttempted;
+  const dateLabel = new Date(game.date).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+  const detailsId = `game-${game.id}-more`;
+  const hasVideo = !!game.videoObjectPath;
+
+  return (
+    <div className={`flex items-stretch transition-colors ${selected ? "bg-primary/5" : ""}`}>
+      {/* Merge-select: its own tap target, separate from opening the game */}
+      <button
+        type="button"
+        onClick={onToggleSelect}
+        className="w-12 shrink-0 flex items-start justify-center pt-4 text-muted-foreground/50 hover:text-primary transition-colors"
+        title={selected ? "Deselect" : "Select to merge"}
+        aria-label={selected ? `Deselect game vs ${game.opponent}` : `Select game vs ${game.opponent} to merge`}
+        aria-pressed={selected}
+      >
+        {selected ? <SquareCheck className="h-5 w-5 text-primary" /> : <Square className="h-5 w-5" />}
+      </button>
+
+      <div className="flex-1 min-w-0 py-2 pr-3 md:pr-4">
+        {/* Whole summary opens the game's edit-stats view */}
+        <button
+          type="button"
+          onClick={onOpen}
+          className="block w-full text-left rounded-md -mx-1 px-1 py-1.5 hover:bg-muted/40 active:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-colors"
+          aria-label={`Open stats for ${dateLabel} vs ${game.opponent}, ${isWin ? "win" : "loss"} ${game.teamScore} to ${game.opponentScore}`}
+        >
+          <div className="flex items-start gap-3">
+            <div className="flex-1 min-w-0 md:flex md:items-baseline md:gap-3">
+              <div className="text-xs font-mono text-muted-foreground whitespace-nowrap">{dateLabel}</div>
+              <div className="text-base md:text-lg font-semibold leading-snug break-words [overflow-wrap:anywhere]">
+                vs {game.opponent}
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0 pt-0.5">
+              <span
+                className={`inline-flex h-6 min-w-6 px-1.5 items-center justify-center rounded text-xs font-bold ${
+                  isWin ? "bg-green-600/15 text-green-600" : "bg-red-600/15 text-red-600"
+                }`}
+              >
+                {game.result}
+              </span>
+              <span className="font-display text-xl md:text-2xl font-bold tabular-nums whitespace-nowrap leading-none">
+                {game.teamScore}–{game.opponentScore}
+              </span>
+            </div>
+          </div>
+
+          <div className="mt-1.5">
+            <span className="inline-block max-w-full rounded-full border border-border/70 px-2 py-0.5 text-[0.7rem] font-medium uppercase tracking-wide text-muted-foreground break-words">
+              {game.teamName}
+            </span>
+          </div>
+
+          <div className="mt-2 flex flex-wrap gap-1 sm:gap-1.5">
+            <StatChip label="PTS" value={stat.points} emphasis />
+            <StatChip label="REB" value={stat.rebounds} />
+            <StatChip label="AST" value={stat.assists} />
+            <StatChip label="STL" value={stat.steals} />
+            <StatChip label="BLK" value={stat.blocks} />
+          </div>
+        </button>
+
+        <div className="mt-1 flex items-center gap-2">
+          {hasVideo ? (
+            isPro ? (
+              <Button variant="outline" size="sm" className="h-10 text-primary border-primary/40" asChild>
+                <Link href={`/record/${game.id}`} title="Game Highlight Reel"><Film className="h-4 w-4 mr-1.5" /> Film</Link>
+              </Button>
+            ) : (
+              <Button variant="outline" size="sm" className="h-10 text-muted-foreground" asChild>
+                <Link href="/pricing" title="Game Highlight Reel (Pro)"><Lock className="h-3.5 w-3.5 mr-1.5" /> Film · Pro</Link>
+              </Button>
+            )
+          ) : (
+            <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground/60" title="No footage">
+              <VideoOff className="h-3.5 w-3.5" /> No video
+            </span>
+          )}
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-10 ml-auto text-muted-foreground"
+            onClick={() => setExpanded(e => !e)}
+            aria-expanded={expanded}
+            aria-controls={detailsId}
+          >
+            {expanded ? "Less" : "More"}
+            <ChevronDown className={`h-4 w-4 ml-1 transition-transform ${expanded ? "rotate-180" : ""}`} />
+          </Button>
+        </div>
+
+        {expanded && (
+          <div id={detailsId} className="mt-1 mb-1 space-y-3 rounded-lg bg-muted/30 p-3">
+            <div className="flex flex-wrap gap-1.5">
+              <StatChip label="TO" value={stat.turnovers} />
+              <StatChip label="FT" value={`${stat.ftMade}/${stat.ftAttempted}`} />
+              <StatChip label="FT%" value={pct(stat.ftMade, stat.ftAttempted)} />
+              <StatChip label="2P" value={`${stat.twoMade}/${stat.twoAttempted}`} />
+              <StatChip label="3P" value={`${stat.threeMade}/${stat.threeAttempted}`} />
+              <StatChip label="FG%" value={pct(fgMade, fgAttempted)} />
+              <StatChip label="3P%" value={pct(stat.threeMade, stat.threeAttempted)} />
+            </div>
+            <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-2">
+              <Button type="button" variant="outline" size="sm" className="h-10 justify-start" onClick={onOpen}>
+                <Pencil className="h-4 w-4 mr-2" /> Edit stats
+              </Button>
+              <Button type="button" variant="outline" size="sm" className="h-10 justify-start" onClick={onShareLink} title="Share box score">
+                <Link2 className="h-4 w-4 mr-2" /> Share link
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-10 justify-start"
+                onClick={onShareCard}
+                disabled={shareCardDisabled}
+                title="Share stat card"
+              >
+                {shareCardBusy ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Share2 className="h-4 w-4 mr-2" />} Stat card
+              </Button>
+              {!hasVideo && (
+                isPro ? (
+                  <Button variant="outline" size="sm" className="h-10 justify-start" asChild>
+                    <Link href={`/record/${game.id}`} title="Game Highlight Reel"><Film className="h-4 w-4 mr-2" /> Highlights</Link>
+                  </Button>
+                ) : (
+                  <Button variant="outline" size="sm" className="h-10 justify-start text-muted-foreground" asChild>
+                    <Link href="/pricing" title="Game Highlight Reel (Pro)"><Lock className="h-3.5 w-3.5 mr-2" /> Highlights · Pro</Link>
+                  </Button>
+                )
+              )}
+              <Button type="button" variant="outline" size="sm" className="h-10 justify-start text-destructive hover:text-destructive" onClick={onDelete}>
+                <Trash2 className="h-4 w-4 mr-2" /> Delete
+              </Button>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
 
 type EditableStatLine = {
   playerId: number;
