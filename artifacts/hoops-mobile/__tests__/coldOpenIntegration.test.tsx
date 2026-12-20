@@ -53,6 +53,9 @@ jest.mock('@clerk/expo', () => ({
 
 // ── RevenueCat — no-op ────────────────────────────────────────────────────────
 
+// The first-run guide gate has its own tests (firstRun.test.ts).
+jest.mock('@/lib/FirstRunGate', () => ({ FirstRunGate: () => null }));
+
 jest.mock('@/lib/revenuecat', () => ({
   initializeRevenueCat: jest.fn(),
   SubscriptionProvider: ({ children }: any) => children,

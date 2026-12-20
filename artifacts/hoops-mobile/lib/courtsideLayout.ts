@@ -78,18 +78,19 @@ export function computeCourtsideLayout(input: CourtsideLayoutInput): CourtsideLa
   // One rounding pixel keeps the computed panel from landing just under the
   // target after the width is floored for the rendered column.
   const minPhoneStatsWidth = contentPadding * 2 + primaryTarget * 3 + gap * 2 + 1;
-  // Give phone video about 70% in landscape when the scoring panel can still
-  // fit three tappable shot columns. Narrow phones keep more stats width rather
-  // than shrinking those controls below their tested touch target.
-  const cameraFraction = isTablet
-    ? 0.6
-    : isLandscape
-      ? Math.min(0.7, Math.max(0, 1 - (minPhoneStatsWidth + horizontalInset) / width))
-      : 0.7;
+  // Landscape gives video about 70% on phones and tablets (Steven, Dec 20),
+  // as long as the scoring panel can still fit three tappable shot columns.
+  // Narrow screens keep more stats width rather than shrinking those controls
+  // below their tested touch target.
+  const cameraFraction = isLandscape
+    ? Math.min(0.7, Math.max(0, 1 - (minPhoneStatsWidth + horizontalInset) / width))
+    : 0.7;
   const splitLandscape = recordVideo && previewVisible && isLandscape;
-  const portraitRatio = isTablet ? 0.42 : 0.7;
+  // Portrait gives video about 55% so the clock, score rows and player
+  // buttons still fit under it (Steven, Dec 20; 70% squeezed them).
+  const portraitRatio = 0.55;
   // cameraSectionPort adds topInset back in, so keep the full section near the
-  // target share of the screen instead of accidentally growing past 70%.
+  // target share of the screen instead of accidentally growing past it.
   const portraitCameraHeight = Math.max(
     MIN_COURTSIDE_TARGET + 12,
     Math.round(height * portraitRatio - (isTablet ? 0 : topInset)),

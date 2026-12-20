@@ -311,3 +311,36 @@ describe('saveGame(null) — createGame rejects (upload API down)', () => {
     expect(hapticsSpy).not.toHaveBeenCalled();
   });
 });
+
+describe('saveGame — free plan refuses saved video', () => {
+  const proError = Object.assign(
+    new Error('HTTP 403 : Saved game video is a Pro feature. Upgrade to Pro to save video with your games.'),
+    { status: 403, data: { code: 'UPGRADE_REQUIRED' } },
+  );
+
+  test('hands a video refusal to onUpgradeRequired instead of a raw "HTTP 403" alert', async () => {
+    const onUpgradeRequired = jest.fn();
+    const deps = makeDeps({
+      createGameMutateAsync: jest.fn().mockRejectedValue(proError),
+      onUpgradeRequired,
+    });
+    await saveGame('objects/game.mp4', deps);
+
+    expect(onUpgradeRequired).toHaveBeenCalledTimes(1);
+    expect(alertSpy).not.toHaveBeenCalled();
+    expect(deps.setSaving).toHaveBeenCalledWith(false);
+    expect(deps.routerReplace).not.toHaveBeenCalled();
+  });
+
+  test('a stats-only save never routes to the upgrade prompt', async () => {
+    const onUpgradeRequired = jest.fn();
+    const deps = makeDeps({
+      createGameMutateAsync: jest.fn().mockRejectedValue(proError),
+      onUpgradeRequired,
+    });
+    await saveGame(null, deps);
+
+    expect(onUpgradeRequired).not.toHaveBeenCalled();
+    expect(alertSpy).toHaveBeenCalledWith('Save failed', expect.any(String));
+  });
+});

@@ -43,40 +43,45 @@ const API_BASE = process.env.EXPO_PUBLIC_DOMAIN
 function ProfileRow({
   icon,
   label,
+  subtitle,
   value,
   onPress,
   destructive,
+  accent,
   colors,
 }: {
   icon: string;
   label: string;
+  /** Second line under the label, for longer helper text. */
+  subtitle?: string;
   value?: string;
   onPress?: () => void;
   destructive?: boolean;
+  /** Draws the row in the brand color, for a setup step still to do. */
+  accent?: boolean;
   colors: any;
 }) {
+  const labelColor = destructive ? colors.destructive : accent ? colors.primary : colors.foreground;
   const content = (
     <View
       style={[
         rowStyle.row,
-        { backgroundColor: colors.card, borderColor: colors.border },
+        { backgroundColor: colors.card, borderColor: accent ? colors.primary + '80' : colors.border },
       ]}
     >
       <View style={[rowStyle.iconWrap, { backgroundColor: destructive ? colors.destructive + '20' : colors.muted }]}>
         <Ionicons
           name={icon as any}
           size={18}
-          color={destructive ? colors.destructive : colors.foreground}
+          color={destructive ? colors.destructive : accent ? colors.primary : colors.foreground}
         />
       </View>
-      <Text
-        style={[
-          rowStyle.label,
-          { color: destructive ? colors.destructive : colors.foreground },
-        ]}
-      >
-        {label}
-      </Text>
+      <View style={rowStyle.textCol}>
+        <Text style={[rowStyle.label, { color: labelColor }]}>{label}</Text>
+        {subtitle ? (
+          <Text style={[rowStyle.subtitle, { color: colors.mutedForeground }]}>{subtitle}</Text>
+        ) : null}
+      </View>
       {value && (
         <Text style={[rowStyle.value, { color: colors.mutedForeground }]}>{value}</Text>
       )}
@@ -118,7 +123,11 @@ const rowStyle = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  label: { flex: 1, fontSize: 15, fontFamily: 'Inter_500Medium' },
+  // The text column takes the free width so a long subtitle wraps under the
+  // label instead of squeezing it to one letter per line.
+  textCol: { flex: 1, minWidth: 0 },
+  label: { fontSize: 15, fontFamily: 'Inter_500Medium' },
+  subtitle: { fontSize: 13, fontFamily: 'Inter_400Regular', lineHeight: 18, marginTop: 2 },
   value: { fontSize: 14, fontFamily: 'Inter_400Regular' },
   chevron: { marginLeft: 4 },
 });
@@ -452,6 +461,9 @@ export default function ProfileScreen() {
         <ProfileRow
           icon="basketball-outline"
           label="No team yet"
+          subtitle="Tap to finish setting up"
+          onPress={() => router.push('/welcome' as any)}
+          accent
           colors={colors}
         />
       )}
@@ -516,7 +528,7 @@ export default function ProfileScreen() {
         <ProfileRow
           icon="logo-youtube"
           label={ytActionLoading ? 'Connecting…' : 'Connect your channel'}
-          value="Optional for Live relay and highlight uploads"
+          subtitle="Optional for Live relay and highlight uploads"
           onPress={ytActionLoading ? undefined : handleConnectYoutube}
           colors={colors}
         />
