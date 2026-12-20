@@ -75,10 +75,15 @@ export default function WelcomeScreen() {
 
   function leave(then?: '/(tabs)' | '/(tabs)/record') {
     void markFirstRunSeen(userId);
-    const canBack = router.canGoBack();
-    if (canBack) router.back();
-    if (then) router.navigate(then as any);
-    else if (!canBack) router.replace('/(tabs)' as any);
+    if (then) {
+      // One action that closes the guide AND lands on the chosen tab. A
+      // back() followed by navigate() lost the second step on Android and
+      // left the coach on the Stats tab instead of Score/Rec.
+      router.dismissTo(then as any);
+      return;
+    }
+    if (router.canGoBack()) router.back();
+    else router.replace('/(tabs)' as any);
   }
 
   async function handleAddPlayer() {
