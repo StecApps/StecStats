@@ -170,7 +170,7 @@ patchedDependencies:
     hash: c330d27540899df32c929c5c0cd11a94af91f03b5140d1e15d9421a837d8c829
     path: patches/@daily-co__react-native-daily-js@0.87.1.patch
   '@daily-co/react-native-webrtc@124.0.6-daily.1':
-    hash: 0ab0217c88b8f9a47ef968fb9086e8914d24c8193d6ef949a5c52aa78927bc8b
+    hash: 8a3e3813272eb0fc6c591dc5f7fd77b9e3d2d1007604ea4a0131a0a7c2417461
     path: patches/@daily-co__react-native-webrtc@124.0.6-daily.1.patch
   react-native-worklets@0.5.1:
     hash: 4ac744e2e7e9e1b5a18bfb54c2ba9195d744af86534bf75325e2c3d9b3e09d30
@@ -301,10 +301,10 @@ importers:
         version: 0.0.11(expo@54.0.37)
       '@daily-co/react-native-daily-js':
         specifier: ^0.87.1
-        version: 0.87.1(patch_hash=c330d27540899df32c929c5c0cd11a94af91f03b5140d1e15d9421a837d8c829)(40aec1122a76e9a3cf5c57dcea178574)
+        version: 0.87.1(patch_hash=c330d27540899df32c929c5c0cd11a94af91f03b5140d1e15d9421a837d8c829)(c03ffffe9f4c5dfab3823b5204f80bbd)
       '@daily-co/react-native-webrtc':
         specifier: 124.0.6-daily.1
-        version: 124.0.6-daily.1(patch_hash=0ab0217c88b8f9a47ef968fb9086e8914d24c8193d6ef949a5c52aa78927bc8b)(react-native@0.81.5(patch_hash=b962401a29530bed92c6479f6287628a5d87eed03e0b9da85967921b381231a4)(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.0))
+        version: 124.0.6-daily.1(patch_hash=8a3e3813272eb0fc6c591dc5f7fd77b9e3d2d1007604ea4a0131a0a7c2417461)(react-native@0.81.5(patch_hash=b962401a29530bed92c6479f6287628a5d87eed03e0b9da85967921b381231a4)(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.0))
       '@expo-google-fonts/teko':
         specifier: ^0.4.1
         version: 0.4.1
@@ -5487,6 +5487,7 @@ packages:
 
   fontfaceobserver@2.3.0:
     resolution: {integrity: sha512-6FPvD/IVyT4ZlNe7Wcn5Fb/4ChigpucKYSvD6a+0iMoLn2inpo711eyIcKjmDtE5XNcgAkSH9uN/nfAeZzHEfg==}
+    deprecated: No longer maintained. All modern browsers support the CSS Font Loading API (document.fonts and FontFace); use that instead.
 
   for-each@0.3.5:
     resolution: {integrity: sha512-dKx12eRCVIzqCxFGplyFKJMPvLEWgmNtUrpTiJIR5u97zEhRG8ySrtboPHZXx7daLxQVrl643cTzbab2tkQjxg==}
@@ -5652,6 +5653,7 @@ packages:
   glob@13.0.6:
     resolution: {integrity: sha512-Wjlyrolmm8uDpm/ogGyXZXb1Z+Ca2B8NbJwqBVg0axK9GbBeoS7yGV6vjXnYdGm6X53iehEuxxbyiKp8QmN4Vw==}
     engines: {node: 18 || 20 || >=22}
+    deprecated: Old versions of glob are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting i@izs.me
 
   glob@7.2.3:
     resolution: {integrity: sha512-nFR0zLpU2YCaRxwoCJvL6UvCH2JFyFVIvwTLsIf21AuHlMskA1hhTdk+LlYJtOlYt9v6dvszD2BGRqBL+iQK9Q==}
@@ -8075,6 +8077,7 @@ packages:
 
   tw-animate-css@1.4.0:
     resolution: {integrity: sha512-7bziOlRqH0hJx80h/3mbicLW7o8qLsH5+RaLR2t+OHM3D0JlWGODQKQ4cxbK7WlvmUxpcj6Kgu6EKqjrGFe3QQ==}
+    deprecated: Versions prior to 1.5.0 are no longer maintained. Please update to version 1.5.0+
 
   type-detect@4.0.8:
     resolution: {integrity: sha512-0fr/mIH1dlO+x7TlcMy+bIDqKPsw/70tVyeHW787goQjhmqaZe10uwLujubK9q9Lg6Fiho1KUKDYz0Z7k7g5/g==}
@@ -9430,10 +9433,10 @@ snapshots:
       dequal: 2.0.3
       events: 3.3.0
 
-  '@daily-co/react-native-daily-js@0.87.1(patch_hash=c330d27540899df32c929c5c0cd11a94af91f03b5140d1e15d9421a837d8c829)(40aec1122a76e9a3cf5c57dcea178574)':
+  '@daily-co/react-native-daily-js@0.87.1(patch_hash=c330d27540899df32c929c5c0cd11a94af91f03b5140d1e15d9421a837d8c829)(c03ffffe9f4c5dfab3823b5204f80bbd)':
     dependencies:
       '@daily-co/daily-js': 0.92.2
-      '@daily-co/react-native-webrtc': 124.0.6-daily.1(patch_hash=0ab0217c88b8f9a47ef968fb9086e8914d24c8193d6ef949a5c52aa78927bc8b)(react-native@0.81.5(patch_hash=b962401a29530bed92c6479f6287628a5d87eed03e0b9da85967921b381231a4)(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.0))
+      '@daily-co/react-native-webrtc': 124.0.6-daily.1(patch_hash=8a3e3813272eb0fc6c591dc5f7fd77b9e3d2d1007604ea4a0131a0a7c2417461)(react-native@0.81.5(patch_hash=b962401a29530bed92c6479f6287628a5d87eed03e0b9da85967921b381231a4)(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.0))
       '@react-native-async-storage/async-storage': 2.2.0(react-native@0.81.5(patch_hash=b962401a29530bed92c6479f6287628a5d87eed03e0b9da85967921b381231a4)(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.0))
       '@types/react-native-background-timer': 2.0.2
       base-64: 1.0.0
@@ -9442,7 +9445,7 @@ snapshots:
       react-native-get-random-values: 1.11.0(react-native@0.81.5(patch_hash=b962401a29530bed92c6479f6287628a5d87eed03e0b9da85967921b381231a4)(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.0))
       react-native-url-polyfill: 1.3.0(react-native@0.81.5(patch_hash=b962401a29530bed92c6479f6287628a5d87eed03e0b9da85967921b381231a4)(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.0))
 
-  '@daily-co/react-native-webrtc@124.0.6-daily.1(patch_hash=0ab0217c88b8f9a47ef968fb9086e8914d24c8193d6ef949a5c52aa78927bc8b)(react-native@0.81.5(patch_hash=b962401a29530bed92c6479f6287628a5d87eed03e0b9da85967921b381231a4)(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.0))':
+  '@daily-co/react-native-webrtc@124.0.6-daily.1(patch_hash=8a3e3813272eb0fc6c591dc5f7fd77b9e3d2d1007604ea4a0131a0a7c2417461)(react-native@0.81.5(patch_hash=b962401a29530bed92c6479f6287628a5d87eed03e0b9da85967921b381231a4)(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.0))':
     dependencies:
       base64-js: 1.5.1
       debug: 4.3.4
