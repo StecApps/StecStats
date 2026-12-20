@@ -11,9 +11,9 @@ const currentRuntime = mobileAppConfig.expo.runtimeVersion;
 const live = `pk_live_${Buffer.from('clerk.stecstats.stecco.org$').toString('base64')}`;
 const app = {
   expo: {
-    runtimeVersion: '1.0.0-daily-20260968',
-    ios: { buildNumber: '20260968' },
-    android: { versionCode: 20260968 },
+    runtimeVersion: '1.0.0-daily-20260969',
+    ios: { buildNumber: '20260969' },
+    android: { versionCode: 20260969 },
   },
 };
 const eas = { build: { production: { environment: 'production', channel: 'production', env: { ...guard.REQUIRED } } } };

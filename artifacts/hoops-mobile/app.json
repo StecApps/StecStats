@@ -30,7 +30,7 @@
         ],
         "ITSAppUsesNonExemptEncryption": false
       },
-      "buildNumber": "20260968"
+      "buildNumber": "20260969"
     },
     "android": {
       "adaptiveIcon": {
@@ -54,7 +54,7 @@
         "android.permission.FOREGROUND_SERVICE_MICROPHONE"
       ],
       "package": "com.hoopsstats.coach",
-      "versionCode": 20260967
+      "versionCode": 20260969
     },
     "web": {
       "favicon": "./assets/images/icon.png"
@@ -133,7 +133,7 @@
       "enabled": true,
       "checkAutomatically": "ON_LOAD"
     },
-    "runtimeVersion": "1.0.0-daily-20260968",
+    "runtimeVersion": "1.0.0-daily-20260969",
     "extra": {
       "router": {
         "origin": "https://replit.com/"

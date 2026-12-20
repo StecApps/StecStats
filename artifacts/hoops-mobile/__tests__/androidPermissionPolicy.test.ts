@@ -16,7 +16,7 @@ describe('Android permission policy', () => {
       'android.permission.FOREGROUND_SERVICE_CAMERA',
       'android.permission.FOREGROUND_SERVICE_MICROPHONE',
     ]));
-    expect(appConfig.android.versionCode).toBe(20260967);
+    expect(appConfig.android.versionCode).toBe(20260969);
     const mediaLibrary = appConfig.plugins.find(
       (plugin: unknown) => Array.isArray(plugin) && plugin[0] === 'expo-media-library',
     );
