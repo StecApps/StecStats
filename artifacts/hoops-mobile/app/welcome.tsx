@@ -79,7 +79,13 @@ export default function WelcomeScreen() {
       // One action that closes the guide AND lands on the chosen tab. A
       // back() followed by navigate() lost the second step on Android and
       // left the coach on the Stats tab instead of Score/Rec.
-      router.dismissTo(then as any);
+      try {
+        router.dismissTo(then as any);
+      } catch (err) {
+        // Never let a navigation error close the app; the tabs are a safe landing.
+        console.warn('[FirstRun] Could not open the chosen tab', err);
+        router.replace('/(tabs)' as any);
+      }
       return;
     }
     if (router.canGoBack()) router.back();
