@@ -668,6 +668,9 @@ export default function RecordGame() {
   const assemblyCancelRef = useRef<(() => void) | null>(null);
   const [isUploadingVideo, setIsUploadingVideo] = useState(false);
   const [uploadFailed, setUploadFailed] = useState(false);
+  // Saved game video is a Pro feature on the server. A free account is asked
+  // before any upload instead of uploading a whole game the server refuses.
+  const [proVideoPromptOpen, setProVideoPromptOpen] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
   const [uploadStatusText, setUploadStatusText] = useState("Uploading video…");
   const [cameraError, setCameraError] = useState<string | null>(null);
@@ -3300,6 +3303,14 @@ export default function RecordGame() {
     // screen for the full upload duration (up to several minutes on mobile).
     // Edits keep the blocking upload so the in-place video is always consistent.
     const hasVideoToUpload = (segmentsToMerge || blobToUpload) && !skipVideo;
+    if (hasVideoToUpload && billingStatus?.plan === "free") {
+      // Nothing is saved or deleted yet: the stats stay on this page and the
+      // footage stays on this device until the coach picks an option.
+      savingRef.current = false;
+      setUploadFailed(true);
+      setProVideoPromptOpen(true);
+      return;
+    }
     if (hasVideoToUpload && !isEditing) {
       const bgPayload = {
         expectedRecordingDurationMs,
@@ -4543,6 +4554,39 @@ export default function RecordGame() {
       <div className="space-y-6">
         {statTrackerCards}
       </div>
+
+      <Dialog open={proVideoPromptOpen} onOpenChange={setProVideoPromptOpen}>
+        <DialogContent data-testid="pro-video-prompt">
+          <DialogHeader>
+            <DialogTitle>Saving video is a Pro feature</DialogTitle>
+          </DialogHeader>
+          <p className="text-sm text-muted-foreground">
+            Your stats are safe. Save them now without this game's video, or start a free trial to keep the video too.
+          </p>
+          <DialogFooter className="gap-2 sm:gap-2">
+            <Button
+              variant="outline"
+              onClick={() => {
+                // A new tab keeps this game and its footage open here.
+                window.open("/pricing", "_blank", "noopener");
+              }}
+              data-testid="button-pro-video-trial"
+            >
+              Start free trial
+            </Button>
+            <Button
+              onClick={() => {
+                setProVideoPromptOpen(false);
+                void handleSave({ skipVideo: true });
+              }}
+              disabled={createGame.isPending || updateGame.isPending}
+              data-testid="button-pro-video-stats-only"
+            >
+              Save stats only
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <div className="record-save-bar fixed left-0 right-0 p-4 bg-background/95 backdrop-blur-md border-t z-40 shadow-[0_-10px_40px_rgba(0,0,0,0.1)] bottom-[calc(4rem+env(safe-area-inset-bottom))] md:bottom-0">
         <div className="container max-w-screen-2xl mx-auto flex justify-between items-center gap-3">

@@ -35,6 +35,8 @@ jest.mock('expo-router', () => ({
 jest.mock('@workspace/api-client-react', () => ({
   useListPlayers:       jest.fn(),
   useCreateGame:        jest.fn(() => ({ mutateAsync: jest.fn() })),
+  useCreatePlayer: jest.fn(() => ({ mutateAsync: jest.fn() })),
+  getListPlayersQueryKey: jest.fn(() => ['players']),
   useRequestUploadUrl:  jest.fn(() => ({ mutateAsync: jest.fn() })),
 }));
 
@@ -147,6 +149,9 @@ jest.mock('react-native', () => {
       PERMISSIONS: { BLUETOOTH_CONNECT: 'android.permission.BLUETOOTH_CONNECT' },
       RESULTS: { GRANTED: 'granted' },
     },
+    TextInput:            hostEl('TextInput'),
+    KeyboardAvoidingView: hostEl('KeyboardAvoidingView'),
+    BackHandler:          { addEventListener: jest.fn(() => ({ remove: jest.fn() })) },
     ToastAndroid: { show: jest.fn(), LONG: 1, SHORT: 0 },
   };
 });

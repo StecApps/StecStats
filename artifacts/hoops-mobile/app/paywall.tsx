@@ -408,10 +408,17 @@ export default function PaywallScreen() {
 
 function makeStyles(colors: any, insets: any) {
   return StyleSheet.create({
-    root: { flex: 1, backgroundColor: colors.background },
+    // The status-bar inset sits on the root, outside the scroll view, so the
+    // headline can't scroll up under a see-through Android status bar or the
+    // camera cutout.
+    root: {
+      flex: 1,
+      backgroundColor: colors.background,
+      paddingTop: Platform.OS === 'web' ? 0 : insets.top,
+    },
     scrollView: { flex: 1 },
     content: {
-      paddingTop: insets.top + (Platform.OS === 'web' ? 67 : 8),
+      paddingTop: Platform.OS === 'web' ? insets.top + 67 : 8,
       paddingHorizontal: 16,
       paddingBottom: 20,
       gap: 12,

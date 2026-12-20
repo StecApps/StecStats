@@ -185,6 +185,9 @@ jest.mock('react-native-svg', () => {
 
 // ── Library stubs ─────────────────────────────────────────────────────────────
 
+// The first-run guide gate has its own tests (firstRun.test.ts).
+jest.mock('@/lib/FirstRunGate', () => ({ FirstRunGate: () => null }));
+
 jest.mock('@/lib/revenuecat', () => ({
   initializeRevenueCat: jest.fn(),
   loginRevenueCat: jest.fn(),

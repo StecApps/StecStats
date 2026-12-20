@@ -60,6 +60,14 @@
         "EXPO_PUBLIC_REVENUECAT_TEST_API_KEY": "test_NZPfECrhWMDtLkTfETBTxCaLznB",
         "npm_config_virtual_store_dir_max_length": "60"
       }
+    },
+    "emulator-test": {
+      "extends": "production-android",
+      "distribution": "internal",
+      "channel": "emulator-test",
+      "android": {
+        "buildType": "apk"
+      }
     }
   },
   "submit": {

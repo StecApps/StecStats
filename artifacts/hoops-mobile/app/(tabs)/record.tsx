@@ -16,7 +16,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useColors } from '@/hooks/useColors';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect, useRouter } from 'expo-router';
-import { useListTeams, useCreateTeam, getListTeamsQueryKey } from '@workspace/api-client-react';
+import { useListTeams, useCreateTeam, useListPlayers, getListTeamsQueryKey } from '@workspace/api-client-react';
 import { useQueryClient } from '@tanstack/react-query';
 import * as Haptics from 'expo-haptics';
 import { Ionicons, Feather } from '@expo/vector-icons';
@@ -31,6 +31,7 @@ export default function RecordScreen() {
 
   const { data: teams, isLoading: teamsLoading } = useListTeams();
   const createTeamMutation = useCreateTeam();
+  const { data: players } = useListPlayers();
 
   const [opponent, setOpponent] = useState('');
   const [teamIdx, setTeamIdx] = useState(0);
@@ -80,6 +81,19 @@ export default function RecordScreen() {
 
   async function handleStart() {
     if (!canStart || startingGameRef.current) return;
+    // A game is saved under a player, so send a brand-new account through
+    // the setup guide first instead of letting it record a game it can't save.
+    if (players && players.length === 0) {
+      Alert.alert(
+        'Add your player first',
+        'Games are saved under a player. It takes a few seconds.',
+        [
+          { text: 'Not now', style: 'cancel' },
+          { text: 'Add player', onPress: () => router.push('/welcome' as any) },
+        ],
+      );
+      return;
+    }
     startingGameRef.current = true;
     setStartingGame(true);
 

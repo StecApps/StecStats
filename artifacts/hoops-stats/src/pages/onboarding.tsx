@@ -15,7 +15,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Loader2, User, Trophy, ArrowRight, PartyPopper, Link, Plus, Zap, CheckCircle2, X } from "lucide-react";
+import { Loader2, User, Trophy, ArrowRight, PartyPopper, Link, Plus, Zap, CheckCircle2, X, PlayCircle } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { trackActivationMilestone, trackEvent } from "@/lib/analytics";
 
@@ -429,8 +429,17 @@ export default function Onboarding() {
               </CardContent>
             )}
 
-            <CardContent>
+            <CardContent className="space-y-2">
+              {/* Same last step as the phone app: go straight to a first game. */}
               <Button
+                className="w-full font-display uppercase tracking-wide"
+                onClick={() => setLocation("/record")}
+                data-testid="button-onboarding-start-game"
+              >
+                <PlayCircle className="w-4 h-4 mr-2" /> Start first game
+              </Button>
+              <Button
+                variant="outline"
                 className="w-full font-display uppercase tracking-wide"
                 onClick={() => setLocation("/dashboard")}
                 data-testid="button-onboarding-finish"

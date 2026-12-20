@@ -122,8 +122,8 @@ index 30dce82..f078904 100644
 +                    return;
 +                }
 +                try {
-+                    hoopsCameraTrackId = UUID.randomUUID().toString();
-+                    hoopsCameraStreamId = UUID.randomUUID().toString();
++                    hoopsCameraTrackId = java.util.UUID.randomUUID().toString();
++                    hoopsCameraStreamId = java.util.UUID.randomUUID().toString();
 +                    hoopsCameraVideoSource = mFactory.createVideoSource(false);
 +                    hoopsCameraVideoTrack = getUserMediaImpl.createHoopsCameraVideoTrack(
 +                            hoopsCameraTrackId, hoopsCameraVideoSource);

@@ -56,6 +56,12 @@ export interface SaveGameDeps {
    * If omitted the generic alert is shown as before.
    */
   onNetworkFailure?: () => Promise<void> | void;
+  /**
+   * Called instead of the generic 'Save failed' alert when the server refuses
+   * the game because its video needs Pro (HTTP 403 UPGRADE_REQUIRED). The
+   * caller can offer a trial or a stats-only save; nothing was saved yet.
+   */
+  onUpgradeRequired?: () => void;
   /** Runs only after the server has acknowledged the game/video attachment. */
   onVideoAttached?: (gameId: number) => Promise<void> | void;
   /** Runs only after the game save and navigation have succeeded. */
@@ -155,7 +161,20 @@ export async function saveGame(
       await deps.onNetworkFailure();
       return;
     }
+    if (videoObjectPath && deps.onUpgradeRequired && isUpgradeRequiredError(err)) {
+      setSaving(false);
+      deps.onUpgradeRequired();
+      return;
+    }
     Alert.alert('Save failed', err?.message ?? 'Could not save game');
     setSaving(false);
   }
+}
+
+/** The server's "this needs Pro" refusal (HTTP 403 with code UPGRADE_REQUIRED). */
+export function isUpgradeRequiredError(err: any): boolean {
+  if (err?.data?.code === 'UPGRADE_REQUIRED') return true;
+  if (err?.status === 403) return true;
+  const message = typeof err?.message === 'string' ? err.message : '';
+  return /\bHTTP 403\b/.test(message) || message.includes('UPGRADE_REQUIRED');
 }

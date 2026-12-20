@@ -33,6 +33,7 @@ import { useRevenueCatAuthSync } from '@/lib/useRevenueCatAuthSync';
 import { PendingPhotoRetry } from '@/components/PendingPhotoRetry';
 import { useOfflineQueueSync } from '@/lib/useOfflineQueueSync';
 import { ReelDownloadProvider } from '@/lib/reelDownloadManager';
+import { FirstRunGate } from '@/lib/FirstRunGate';
 
 SplashScreen.preventAutoHideAsync();
 import { Platform, AppState } from 'react-native';
@@ -189,6 +190,7 @@ function RootLayoutNav() {
     <ReelDownloadProvider accountId={isSignedIn ? userId : null} getToken={getToken}>
       <ApiAuthSetup />
       <AuthGate />
+      {isSignedIn ? <FirstRunGate /> : null}
       <PushNotificationSetup />
       <PendingPhotoRetry />
       <Stack screenOptions={{ headerShown: false }}>
@@ -201,6 +203,10 @@ function RootLayoutNav() {
         <Stack.Screen
           name="game/[id]"
           options={{ presentation: 'card', headerShown: true, title: '', headerBackTitle: 'Games' }}
+        />
+        <Stack.Screen
+          name="welcome"
+          options={{ presentation: 'fullScreenModal', animation: 'slide_from_bottom' }}
         />
         <Stack.Screen
           name="paywall"

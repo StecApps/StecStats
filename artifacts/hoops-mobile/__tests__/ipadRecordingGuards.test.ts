@@ -116,11 +116,11 @@ describe('iPad recording safeguards', () => {
     expect(source).toContain('liveMediaGenerationRef');
     expect(source).toContain('liveSessionGenerationRef');
     expect(source).toContain('if (!isCurrentSession()) return;');
-    expect(layoutSource).toContain('const cameraFraction = isTablet');
+    expect(layoutSource).toContain('const cameraFraction = isLandscape');
     expect(layoutSource).toContain('isLandscape');
-    expect(computeCourtsideLayout({ width: 1180, height: 820 }).cameraFraction).toBe(0.6);
+    expect(computeCourtsideLayout({ width: 1180, height: 820 }).cameraFraction).toBe(0.7);
     expect(computeCourtsideLayout({ width: 844, height: 390 }).cameraFraction).toBe(0.7);
-    expect(layoutSource).toContain('const portraitRatio = isTablet ? 0.42');
+    expect(layoutSource).toContain('const portraitRatio = 0.55');
     expect(source).toContain('setLiveMediaRecoveryGeneration((generation) => generation + 1)');
     expect(source).toContain("videoMode: 'webrtc' | 'mjpeg' | 'none'");
     expect(source).toContain("if (msg.type === 'broadcaster-joined')");

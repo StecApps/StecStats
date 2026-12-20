@@ -60,20 +60,25 @@ describe('courtsideLayout', () => {
 
   it('only splits landscape when the preview is visible', () => {
     expect(computeCourtsideLayout({ width: 844, height: 390 }).cameraFraction).toBe(0.7);
-    expect(computeCourtsideLayout({ width: 1180, height: 820 }).cameraFraction).toBe(0.6);
+    expect(computeCourtsideLayout({ width: 1180, height: 820 }).cameraFraction).toBe(0.7);
     expect(computeCourtsideLayout({ width: 844, height: 390, previewVisible: true }).splitLandscape).toBe(true);
     expect(computeCourtsideLayout({ width: 844, height: 390, previewVisible: false }).splitLandscape).toBe(false);
     expect(computeCourtsideLayout({ width: 390, height: 844, previewVisible: true }).splitLandscape).toBe(false);
   });
 
-  it('gives portrait phones about 70% video while accounting for the top inset', () => {
+  it('gives portrait phones about 55% video while accounting for the top inset', () => {
     for (const [width, height] of [[320, 568], [375, 667], [390, 844]]) {
       const topInset = height > 700 ? 59 : 24;
       const layout = computeCourtsideLayout({ width, height, topInset });
       const fullCameraSection = layout.portraitCameraHeight + topInset;
-      expect(fullCameraSection / height).toBeCloseTo(0.7, 1);
+      expect(fullCameraSection / height).toBeCloseTo(0.55, 1);
       expect(layout.portraitCameraHeight).toBeGreaterThan(0);
     }
+  });
+
+  it('gives portrait tablets about 55% video', () => {
+    const layout = computeCourtsideLayout({ width: 820, height: 1180, topInset: 24 });
+    expect(layout.portraitCameraHeight / 1180).toBeCloseTo(0.55, 2);
   });
 
   it('keeps scoring controls wide enough on narrow landscape phones', () => {
@@ -97,6 +102,6 @@ describe('courtsideLayout', () => {
       recordVideo: true,
       previewVisible: true,
     });
-    expect(layout.portraitCameraHeight + 59).toBeCloseTo(844 * 0.7, 0);
+    expect(layout.portraitCameraHeight + 59).toBeCloseTo(844 * 0.55, 0);
   });
 });

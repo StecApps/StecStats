@@ -108,6 +108,23 @@ export async function logoutRevenueCat(): Promise<void> {
   }
 }
 
+// Google Play Billing can leave a request hanging with no answer (for
+// example on a test build that wasn't installed from the Play Store). Give
+// up after a while so the paywall shows "Try again" instead of spinning.
+const REVENUECAT_TIMEOUT_MS = 15_000;
+function withRevenueCatTimeout<T>(work: Promise<T>, what: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(
+      () => reject(new Error(`Timed out loading ${what} from the store. Check your connection and try again.`)),
+      REVENUECAT_TIMEOUT_MS,
+    );
+    work.then(
+      (value) => { clearTimeout(timer); resolve(value); },
+      (error) => { clearTimeout(timer); reject(error); },
+    );
+  });
+}
+
 function useSubscriptionContext() {
   const configured = !!getRevenueCatApiKey();
   const queryClient = useQueryClient();
@@ -121,7 +138,7 @@ function useSubscriptionContext() {
     queryKey: ['revenuecat', 'customer-info'],
     queryFn: async () => {
       if (!configured) return null;
-      return Purchases.getCustomerInfo();
+      return withRevenueCatTimeout(Purchases.getCustomerInfo(), 'your subscription');
     },
     staleTime: 60 * 1000,
     refetchInterval: 30_000,
@@ -132,7 +149,7 @@ function useSubscriptionContext() {
     queryKey: ['revenuecat', 'offerings'],
     queryFn: async () => {
       if (!configured) return null;
-      const offerings = await Purchases.getOfferings();
+      const offerings = await withRevenueCatTimeout(Purchases.getOfferings(), 'plans');
       const current = offerings.current;
       const packageSummary = (current?.availablePackages ?? [])
         .map((pkg) => `${pkg.identifier}:${pkg.product.identifier}`)
@@ -143,6 +160,8 @@ function useSubscriptionContext() {
       return offerings;
     },
     staleTime: 300 * 1000,
+    // One quick retry, so a hung store answer ends in "Try again" within ~30s.
+    retry: 1,
   });
 
   const purchaseMutation = useMutation({

@@ -25,6 +25,7 @@ import {
   syncPendingMasterUpload,
   setPendingRecordingActive,
   setPendingUploadRetryHeld,
+  removePendingMasterUpload,
 } from '@/lib/pendingMasterUpload';
 import { preserveFinishedClip, recordingDirectory, setNativeRecordingContext, finishFallbackRecording } from '@/lib/durableRecordings';
 import { createCourtsideSession, nativeCourtsideDependencies } from '@/lib/courtsideSession';
@@ -46,6 +47,9 @@ import {
   findNodeHandle,
   PermissionsAndroid,
   ToastAndroid,
+  TextInput,
+  BackHandler,
+  KeyboardAvoidingView,
 } from 'react-native';
 import { useAuth, useUser } from '@clerk/expo';
 import { useLocalSearchParams, useRouter, useFocusEffect } from 'expo-router';
@@ -53,7 +57,7 @@ import { showNoVideoAlert } from '@/lib/noVideoAlert';
 import { uploadVideoFile, UPLOAD_CANCELLED_MSG } from '@/lib/uploadVideoFile';
 import { useColors } from '@/hooks/useColors';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useListPlayers, useCreateGame, useRequestUploadUrl } from '@workspace/api-client-react';
+import { useListPlayers, useCreateGame, useRequestUploadUrl, useCreatePlayer, getListPlayersQueryKey } from '@workspace/api-client-react';
 import { useQueryClient } from '@tanstack/react-query';
 import * as Haptics from 'expo-haptics';
 import { Ionicons } from '@expo/vector-icons';
@@ -353,6 +357,12 @@ export default function ScorekeeperScreen() {
     })();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [selectedPlayerId, setSelectedPlayerId] = useState<number | null>(null);
+  // Quick "add a player" sheet for a game started with an empty roster, so the
+  // coach can save the game (and its recording) instead of being stuck.
+  const createPlayerMutation = useCreatePlayer();
+  const [addPlayerVisible, setAddPlayerVisible] = useState(false);
+  const [newPlayerName, setNewPlayerName] = useState('');
+  const [addingPlayer, setAddingPlayer] = useState(false);
   const [stats, setStats] = useState<Record<number, StatLine>>({});
   const [events, setEvents] = useState<GameEvent[]>([]);
   const [gameStarted, setGameStarted] = useState(false);
@@ -3077,6 +3087,97 @@ export default function ScorekeeperScreen() {
     router.replace('/(tabs)/record' as any);
   }
 
+  // Saved game video is a Pro feature on the server. Ask the server for the
+  // current plan right before uploading, so a free account isn't made to
+  // upload a whole game only to be refused. null = unknown (let the server
+  // decide; its refusal is caught below too).
+  async function fetchServerPlan(): Promise<string | null> {
+    try {
+      const token = await getToken();
+      if (!token) return null;
+      const res = await fetch(`${API_BASE}/api/billing/status`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) return null;
+      const body = await res.json();
+      return typeof body?.plan === 'string' ? body.plan : null;
+    } catch {
+      return null;
+    }
+  }
+
+  async function saveStatsOnlyWithoutVideo(clientId?: string) {
+    // The video can't be attached on the free plan, so drop its upload
+    // marker; otherwise the background worker would keep re-uploading it
+    // only to be refused again.
+    const id = clientId ?? pendingMasterClientIdRef.current ?? undefined;
+    if (id) await removePendingMasterUpload(id).catch(() => undefined);
+    await doSaveGame(null, id);
+  }
+
+  function promptVideoNeedsPro(clientId?: string) {
+    setSaving(false);
+    setUploadProgress(null);
+    Alert.alert(
+      'Saving video is a Pro feature',
+      "Your stats are safe. Save them now without this game's video, or start a free trial to keep the video too.",
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Start free trial', onPress: () => router.push('/paywall') },
+        { text: 'Save stats only', onPress: () => void saveStatsOnlyWithoutVideo(clientId) },
+      ],
+    );
+  }
+
+  // A game can't be saved without a player. Offer to add one right here,
+  // keep working, or discard, so the coach is never left with only "OK".
+  function promptNoPlayers() {
+    Alert.alert(
+      'Add a player to save this game',
+      'Stats are saved under a player. Add one now and your game and video stay as they are.',
+      [
+        { text: 'Keep working', style: 'cancel' },
+        { text: 'Add a player', onPress: () => { setNewPlayerName(''); setAddPlayerVisible(true); } },
+        { text: 'Discard game', style: 'destructive', onPress: () => void discardGameAndExit() },
+      ],
+    );
+  }
+
+  async function handleAddPlayerInGame() {
+    const name = newPlayerName.trim();
+    if (!name || addingPlayer) return;
+    setAddingPlayer(true);
+    try {
+      await createPlayerMutation.mutateAsync({ data: { name } });
+      await qc.invalidateQueries({ queryKey: getListPlayersQueryKey() });
+      await refetchPlayers();
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+      setAddPlayerVisible(false);
+      setNewPlayerName('');
+    } catch (err: any) {
+      const message = err?.data?.error ?? err?.message ?? 'Please try again.';
+      Alert.alert('Could not add player', String(message).replace(/^HTTP \d+ [^:]*:\s*/, ''));
+    } finally {
+      setAddingPlayer(false);
+    }
+  }
+
+  // Android's back gesture/button acts like the Exit button instead of
+  // leaving the game without asking.
+  const handleCloseRef = useRef<() => void>(() => {});
+  // Only while this screen is focused, so a sheet opened on top (like the
+  // upgrade screen) still closes normally with back.
+  useFocusEffect(
+    useCallback(() => {
+      if (Platform.OS !== 'android') return undefined;
+      const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+        handleCloseRef.current();
+        return true;
+      });
+      return () => sub.remove();
+    }, []),
+  );
+
   function handleClose() {
     if (!saving) {
       const hasActivity =
@@ -3104,6 +3205,8 @@ export default function ScorekeeperScreen() {
     }
     void exitWhileUploading();
   }
+
+  handleCloseRef.current = handleClose;
 
   async function exitWhileUploading() {
     try {
@@ -3211,7 +3314,7 @@ export default function ScorekeeperScreen() {
 
   async function beginGameSave() {
     if (!players || (players as any[]).length === 0) {
-      Alert.alert('No players', 'Add players to your team before saving a game.');
+      promptNoPlayers();
       return;
     }
     const pendingClientId = pendingMasterClientIdRef.current ?? generateClientId();
@@ -3392,6 +3495,10 @@ export default function ScorekeeperScreen() {
       if (recordVideo && (!dailyRecordingCodeRef.current || recordedUrisRef.current.length > 0)) {
         if (recordedUrisRef.current.length === 0) {
           showNoVideoAlert(recordingStartedRef.current, setSaving, doSaveGame);
+          return;
+        }
+        if ((await fetchServerPlan()) === 'free') {
+          promptVideoNeedsPro();
           return;
         }
 
@@ -3642,6 +3749,7 @@ export default function ScorekeeperScreen() {
       expectedRecordingDurationMs: expectedRecordingDurationMs(),
       // Pass the stable ID so the server can store it and detect replays.
       clientId: saveClientId,
+      onUpgradeRequired: () => promptVideoNeedsPro(saveClientId),
       createGameMutateAsync: (args) => createGame.mutateAsync(args as any),
       invalidateQueries: (opts) => qc.invalidateQueries(opts),
       routerReplace: async (path) => {
@@ -3760,6 +3868,10 @@ export default function ScorekeeperScreen() {
   }
 
   function confirmSave() {
+    if (!players || (players as any[]).length === 0) {
+      promptNoPlayers();
+      return;
+    }
     Alert.alert(
       'Save Game',
       `${teamName} ${teamScore} – ${opponentScore} ${opponent}. Save?`,
@@ -3823,12 +3935,12 @@ export default function ScorekeeperScreen() {
       <View style={styles.clockStrip}>
         <TouchableOpacity
           onPress={handleClose}
-          style={[styles.closeBtn, { borderColor: colors.border }]}
+          style={[styles.closeBtn, { borderColor: colors.foreground + '55', backgroundColor: colors.muted }]}
           accessibilityRole="button"
           accessibilityLabel="Exit game"
         >
-          <Ionicons name="close" size={20} color={colors.mutedForeground} />
-          <Text style={[styles.closeBtnText, { color: colors.mutedForeground }]}>Exit</Text>
+          <Ionicons name="close" size={20} color={colors.foreground} />
+          <Text style={[styles.closeBtnText, { color: colors.foreground }]}>Exit</Text>
         </TouchableOpacity>
         <View style={styles.clockReadout}>
           <Text style={[styles.timer, { color: colors.foreground }]}>{formatTime(seconds)}</Text>
@@ -4813,6 +4925,58 @@ export default function ScorekeeperScreen() {
       ]}>
         {statArea}
       </View>
+
+      {/* ── Quick add player (game started with an empty roster) ── */}
+      <Modal
+        visible={addPlayerVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setAddPlayerVisible(false)}
+      >
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          style={styles.addPlayerOverlay}
+        >
+          <View style={[styles.addPlayerSheet, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            <Text style={[styles.addPlayerTitle, { color: colors.foreground }]}>Add a player</Text>
+            <Text style={[styles.addPlayerSub, { color: colors.mutedForeground }]}>
+              Your game and video stay as they are. Tap Save Game again when you're ready.
+            </Text>
+            <TextInput
+              style={[styles.addPlayerInput, { color: colors.foreground, borderColor: colors.border, backgroundColor: colors.background }]}
+              placeholder="Player name"
+              placeholderTextColor={colors.mutedForeground}
+              value={newPlayerName}
+              onChangeText={setNewPlayerName}
+              autoFocus
+              autoCapitalize="words"
+              returnKeyType="done"
+              onSubmitEditing={() => void handleAddPlayerInGame()}
+              testID="scorekeeper-add-player-name"
+            />
+            <View style={styles.addPlayerActions}>
+              <TouchableOpacity
+                onPress={() => setAddPlayerVisible(false)}
+                style={styles.addPlayerCancel}
+                accessibilityRole="button"
+              >
+                <Text style={[styles.addPlayerCancelText, { color: colors.mutedForeground }]}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() => void handleAddPlayerInGame()}
+                disabled={!newPlayerName.trim() || addingPlayer}
+                style={[styles.addPlayerSave, { backgroundColor: colors.primary, opacity: newPlayerName.trim() && !addingPlayer ? 1 : 0.4 }]}
+                accessibilityRole="button"
+                testID="scorekeeper-add-player-save"
+              >
+                {addingPlayer
+                  ? <ActivityIndicator color="#fff" size="small" />
+                  : <Text style={styles.addPlayerSaveText}>Add player</Text>}
+              </TouchableOpacity>
+            </View>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
     </View>
     </GestureHandlerRootView>
   );
@@ -4910,6 +5074,35 @@ function makeStyles(colors: any, insets: any, layout: CourtsideLayout) {
       borderWidth: 1,
     },
     closeBtnText: { fontSize: T ? 15 : 13, fontFamily: 'Inter_600SemiBold' },
+    addPlayerOverlay: {
+      flex: 1,
+      backgroundColor: 'rgba(0,0,0,0.6)',
+      justifyContent: 'center',
+      paddingHorizontal: 24,
+    },
+    addPlayerSheet: { borderRadius: 14, borderWidth: 1, padding: 20, gap: 12 },
+    addPlayerTitle: { fontSize: 18, fontFamily: 'Inter_700Bold' },
+    addPlayerSub: { fontSize: 14, fontFamily: 'Inter_400Regular', lineHeight: 20 },
+    addPlayerInput: {
+      minHeight: 48,
+      borderWidth: 1,
+      borderRadius: 10,
+      paddingHorizontal: 12,
+      fontSize: 16,
+      fontFamily: 'Inter_400Regular',
+    },
+    addPlayerActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 8 },
+    addPlayerCancel: { minHeight: 44, minWidth: 44, paddingHorizontal: 14, justifyContent: 'center' },
+    addPlayerCancelText: { fontSize: 15, fontFamily: 'Inter_500Medium' },
+    addPlayerSave: {
+      minHeight: 44,
+      minWidth: 110,
+      paddingHorizontal: 18,
+      borderRadius: 10,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    addPlayerSaveText: { fontSize: 15, fontFamily: 'Inter_700Bold', color: '#fff' },
     clockReadout: {
       flexGrow: 1,
       flexShrink: 1,
