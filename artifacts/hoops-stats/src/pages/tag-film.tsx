@@ -154,6 +154,7 @@ export default function TagFilm() {
   const earlyProgress = useSyncExternalStore(
     useCallback((cb: () => void) => earlyUpload?.subscribe(cb) ?? (() => {}), [earlyUpload]),
     () => earlyUpload?.progress ?? 0,
+    () => 0,
   );
 
   useEffect(() => {
