@@ -26,6 +26,7 @@ import Dashboard from "@/pages/dashboard";
 import Games from "@/pages/games";
 import RecordGame from "@/pages/record";
 import ImportData from "@/pages/import";
+import TagFilm from "@/pages/tag-film";
 import Billing from "@/pages/billing";
 import PrivacyPolicy from "@/pages/privacy";
 import TermsOfService from "@/pages/terms";
@@ -675,6 +676,7 @@ function ProtectedApp() {
               <Route path="/onboarding" component={Onboarding} />
               <Route path="/record" component={RecordGame} />
               <Route path="/record/:id" component={RecordGame} />
+              <Route path="/tag-film" component={TagFilm} />
               <Route path="/import" component={ImportData} />
               <Route path="/billing" component={Billing} />
               <Route component={NotFound} />

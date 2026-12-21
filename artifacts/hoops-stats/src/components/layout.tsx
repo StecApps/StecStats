@@ -1,5 +1,5 @@
 import { Link, useLocation } from "wouter";
-import { Trophy, FileUp, Activity, LogOut, Crown, CreditCard, Sparkles, Zap, List } from "lucide-react";
+import { Trophy, FileUp, Activity, LogOut, Crown, CreditCard, Sparkles, Zap, List, Film } from "lucide-react";
 import { useUser, useClerk } from "@clerk/react";
 import { useGetBillingStatus, useGetMe } from "@workspace/api-client-react";
 import { Badge } from "@/components/ui/badge";
@@ -68,11 +68,13 @@ export default function Layout({ children }: { children: React.ReactNode }) {
     { href: "/dashboard", label: "Dashboard", icon: Trophy },
     { href: "/games", label: "Games", icon: List },
     { href: "/record", label: "Record Game", icon: Activity },
+    { href: "/tag-film", label: "Upload Film", icon: Film },
     { href: "/import", label: "Import", icon: FileUp },
     { href: "/billing", label: "Billing", icon: CreditCard },
     { href: "/pricing", label: "Pricing", icon: Sparkles },
   ];
-  const mobileNavItems = navItems.filter(item => item.href !== "/pricing");
+  // The phone bar has room for five; Upload Film is reached from Games there.
+  const mobileNavItems = navItems.filter(item => item.href !== "/pricing" && item.href !== "/tag-film");
 
   return (
     <div className={cn("min-h-[100dvh] flex flex-col w-full", location.startsWith("/record") && "record-layout")}>

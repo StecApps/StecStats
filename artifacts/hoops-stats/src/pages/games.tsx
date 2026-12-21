@@ -507,6 +507,14 @@ export default function Games() {
               Every matchup, every result. Find a game and get straight to the numbers or the film.
             </p>
           </div>
+          <div className="flex shrink-0 flex-col items-stretch gap-2 sm:flex-row sm:items-center">
+          <Link
+            href="/tag-film"
+            data-testid="link-upload-film"
+            className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-md border border-primary/40 px-4 py-2 font-display text-lg uppercase leading-none tracking-wide text-foreground transition-colors hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background sm:px-5 sm:text-xl"
+          >
+            <Film className="h-4 w-4" aria-hidden="true" /> Upload film
+          </Link>
           <Link
             href="/record"
             data-testid="link-record-new-game"
@@ -514,6 +522,7 @@ export default function Games() {
           >
             <Plus className="h-4 w-4" aria-hidden="true" /> <span className="sm:hidden">New game</span><span className="hidden sm:inline">Record new game</span>
           </Link>
+          </div>
         </div>
       </header>
 
