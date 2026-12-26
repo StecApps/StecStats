@@ -32,6 +32,13 @@ Once the preview build is confirmed good, publish the same change to production:
 pnpm --filter @workspace/hoops-mobile run release:prod
 ```
 
+To update only the Google Play app, for example while Apple is reviewing a
+build that shares the same runtime:
+
+```bash
+pnpm --filter @workspace/hoops-mobile run release:prod:android
+```
+
 The guarded production release defaults to the runtime in `app.json`
 (`1.0.0-daily-20260968` for iOS TestFlight build 20260968). Older runtime
 `1.0.0-daily-20260966` builds are targeted only when explicitly selected:

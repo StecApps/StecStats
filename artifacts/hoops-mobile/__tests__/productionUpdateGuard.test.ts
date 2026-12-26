@@ -46,6 +46,27 @@ describe('production update environment guard', () => {
     expect(() => guard.parseReleaseOptions(['--runtime'])).toThrow('--runtime requires');
     expect(() => guard.parseReleaseOptions(['--other'])).toThrow('unsupported option');
   });
+  test('an Android-only update is spelled out and cannot be mistyped into a both-phones update', async () => {
+    expect(guard.parseReleaseOptions(['--platform', 'android'])).toEqual({ runtimeVersion: undefined, dryRun: false, platform: 'android' });
+    expect(guard.parseReleaseOptions(['--platform=ios'])).toMatchObject({ platform: 'ios' });
+    for (const bad of [['--platform'], ['--platform', 'andriod'], ['--platform='], ['--platform', 'android', '--platform', 'all']]) {
+      expect(() => guard.parseReleaseOptions(bad)).toThrow('--platform must be');
+    }
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'production-platform-'));
+    const configPath = path.join(directory, 'app.json');
+    fs.writeFileSync(configPath, `${JSON.stringify(mobileAppConfig, null, 2)}\n`);
+    const spawn = jest.fn().mockReturnValue({ status: 0 });
+    const log = jest.spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      await main({ prepare: async () => resolve(), spawn, configPath, platform: 'android' });
+      await main({ prepare: async () => resolve(), spawn, configPath });
+      const sentTo = spawn.mock.calls.map(([, args]) => args[args.indexOf('--platform') + 1]);
+      expect(sentTo).toEqual(['android', 'all']);
+    } finally {
+      log.mockRestore();
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+  });
   test('production release refuses to proceed if the Daily local-copy OTA fallback contract is missing', async () => {
     const validateNativeSafety = jest.fn(() => {
       throw new Error('Production guard stopped: Daily local-copy OTA capability fallback is missing or incomplete.');

@@ -21,10 +21,13 @@ import * as Haptics from 'expo-haptics';
 import * as AppleAuthentication from 'expo-apple-authentication';
 import { withAuthTimeout } from '@/lib/authTimeout';
 import { googlePlayReviewerSignIn } from '@workspace/api-client-react';
+import { tekoStyle } from '@/lib/tekoStyle';
 import { GOOGLE_PLAY_REVIEWER_EMAIL, isGooglePlayReviewerEmail } from '@/lib/googlePlayReviewer';
 
 type Phase = 'email' | 'otp';
 type Mode = 'signIn' | 'signUp';
+
+const RESEND_WAIT_SECONDS = 30;
 
 function isAlreadyVerifiedError(error: any) {
   return (error?.errors ?? []).some((item: any) =>
@@ -65,6 +68,14 @@ export default function AuthScreen() {
   const [appleAvailable, setAppleAvailable] = useState(false);
   const otpRef = useRef<TextInput>(null);
   const appleFlowInProgressRef = useRef(false);
+  const googleFlowInProgressRef = useRef(false);
+  const emailFactorRef = useRef<string | null>(null);
+  const [resendIn, setResendIn] = useState(0);
+  const [codeResent, setCodeResent] = useState(false);
+
+  // Google Play is where most new parents meet StecStats, so Android opens on
+  // what it does. iPhone keeps the screen Apple is reviewing.
+  const isAndroid = Platform.OS === 'android';
 
   const isLoaded = signInLoaded && signUpLoaded;
   const isGooglePlayReviewer =
@@ -75,6 +86,73 @@ export default function AuthScreen() {
       AppleAuthentication.isAvailableAsync().then(setAppleAvailable).catch(() => {});
     }
   }, []);
+
+  useEffect(() => {
+    if (resendIn <= 0) return;
+    const timer = setTimeout(() => setResendIn((seconds) => seconds - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [resendIn]);
+
+  function openCodeStep(nextMode: Mode) {
+    setMode(nextMode);
+    setPhase('otp');
+    setCodeResent(false);
+    setResendIn(RESEND_WAIT_SECONDS);
+    setTimeout(() => otpRef.current?.focus(), 300);
+  }
+
+  async function handleResend() {
+    if (!isLoaded || loading || resendIn > 0) return;
+    setLoading(true);
+    setError('');
+    setCodeResent(false);
+    try {
+      if (mode === 'signIn') {
+        await withAuthTimeout(
+          signIn!.prepareFirstFactor({ strategy: 'email_code', emailAddressId: emailFactorRef.current! }),
+          'sending your verification code',
+        );
+      } else {
+        await withAuthTimeout(
+          signUp!.prepareEmailAddressVerification({ strategy: 'email_code' }),
+          'sending your verification code',
+        );
+      }
+      setOtp('');
+      setCodeResent(true);
+      setResendIn(RESEND_WAIT_SECONDS);
+    } catch (err: any) {
+      setError(err?.errors?.[0]?.longMessage ?? err?.message ?? 'We couldn’t send a new code. Please try again.');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  // The website already offers Google. Without it here, a parent who joined
+  // that way had to guess that typing the same email would find their account.
+  async function handleGoogleSignIn() {
+    if (!isLoaded || loading || googleFlowInProgressRef.current) return;
+    googleFlowInProgressRef.current = true;
+    setLoading(true);
+    setError('');
+    try {
+      const result = await startSSOFlow({ strategy: 'oauth_google' });
+      const outcome = result.authSessionResult?.type;
+      if (outcome === 'cancel' || outcome === 'dismiss') return;
+      if (outcome !== 'success') throw new Error('Google sign-in did not finish. Try again, or use your email.');
+      await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    } catch (err: any) {
+      setError(
+        err?.errors?.[0]?.longMessage ??
+        err?.errors?.[0]?.message ??
+        err?.message ??
+        'Google sign-in did not finish. Try again, or use your email.',
+      );
+    } finally {
+      googleFlowInProgressRef.current = false;
+      setLoading(false);
+    }
+  }
 
   async function handleAppleSignIn() {
     if (!isLoaded || appleFlowInProgressRef.current) return;
@@ -169,9 +247,8 @@ export default function AuthScreen() {
           }),
           'sending your verification code',
         );
-        setMode('signIn');
-        setPhase('otp');
-        setTimeout(() => otpRef.current?.focus(), 300);
+        emailFactorRef.current = factor.emailAddressId;
+        openCodeStep('signIn');
       }
     } catch (err: any) {
       const code = err?.errors?.[0]?.code ?? '';
@@ -186,9 +263,7 @@ export default function AuthScreen() {
             signUp!.prepareEmailAddressVerification({ strategy: 'email_code' }),
             'sending your verification code',
           );
-          setMode('signUp');
-          setPhase('otp');
-          setTimeout(() => otpRef.current?.focus(), 300);
+          openCodeStep('signUp');
         } catch (suErr: any) {
           setError(suErr?.errors?.[0]?.longMessage ?? 'Could not create account');
         }
@@ -283,14 +358,43 @@ export default function AuthScreen() {
         />
         <Text style={styles.brandCredit}>StecStats by Stecco LLC</Text>
 
-        <Text style={styles.title}>
-          {phase === 'email' ? 'Sign in or create\nan account' : 'Check your email'}
-        </Text>
-        <Text style={styles.subtitle}>
-          {phase === 'email'
-            ? 'Enter your email to continue'
-            : `We sent a 6-digit code to\n${email}`}
-        </Text>
+        {phase === 'email' && isAndroid ? (
+          <>
+            <Text style={styles.heroTitle} accessibilityRole="header">
+              BE THERE FOR{'\n'}<Text style={styles.heroAccent}>EVERY BUCKET.</Text>
+            </Text>
+            <Text style={styles.heroText}>
+              Keep your player's stats, film the game, and let family watch live when they can't make the trip.
+            </Text>
+            <TouchableOpacity
+              style={[styles.googleBtn, (!isLoaded || loading) && styles.btnDisabled]}
+              onPress={handleGoogleSignIn}
+              disabled={!isLoaded || loading}
+              activeOpacity={0.85}
+              accessibilityRole="button"
+              testID="auth-google"
+            >
+              <Image source={require('@/assets/images/google-g.png')} style={styles.googleMark} contentFit="contain" />
+              <Text style={styles.googleText}>Continue with Google</Text>
+            </TouchableOpacity>
+            <View style={styles.dividerRow}>
+              <View style={[styles.dividerLine, { backgroundColor: colors.border }]} />
+              <Text style={styles.androidDivider}>or use your email</Text>
+              <View style={[styles.dividerLine, { backgroundColor: colors.border }]} />
+            </View>
+          </>
+        ) : (
+          <>
+            <Text style={styles.title}>
+              {phase === 'email' ? 'Sign in or create\nan account' : 'Check your email'}
+            </Text>
+            <Text style={styles.subtitle}>
+              {phase === 'email'
+                ? 'Enter your email to continue'
+                : `We sent a 6-digit code to\n${email}`}
+            </Text>
+          </>
+        )}
 
         {phase === 'email' ? (
           <>
@@ -298,7 +402,8 @@ export default function AuthScreen() {
               <Ionicons name="mail-outline" size={18} color={colors.mutedForeground} style={styles.inputIcon} />
               <TextInput
                 style={styles.input}
-                placeholder="coach@example.com"
+                placeholder="you@example.com"
+                accessibilityLabel="Email"
                 placeholderTextColor={colors.mutedForeground}
                 value={email}
                 onChangeText={(value) => {
@@ -310,7 +415,8 @@ export default function AuthScreen() {
                 autoCorrect={false}
                 returnKeyType="go"
                 onSubmitEditing={handleEmailSubmit}
-                autoFocus
+                autoComplete="email"
+                autoFocus={!isAndroid}
               />
             </View>
 
@@ -352,6 +458,10 @@ export default function AuthScreen() {
               )}
             </TouchableOpacity>
 
+            {isAndroid ? (
+              <Text style={styles.newHere}>New here? This creates your account. Free for one player, no card.</Text>
+            ) : null}
+
             {appleAvailable && (
               <>
                 <View style={styles.dividerRow}>
@@ -381,6 +491,7 @@ export default function AuthScreen() {
                 ref={otpRef}
                 style={styles.input}
                 placeholder="000000"
+                accessibilityLabel="6-digit code"
                 placeholderTextColor={colors.mutedForeground}
                 value={otp}
                 onChangeText={(t) => {
@@ -415,7 +526,22 @@ export default function AuthScreen() {
 
             <TouchableOpacity
               style={styles.back}
-              onPress={() => { setPhase('email'); setOtp(''); setError(''); }}
+              onPress={() => void handleResend()}
+              disabled={resendIn > 0 || loading}
+              accessibilityRole="button"
+              testID="auth-resend"
+            >
+              <Text style={resendIn > 0 ? styles.backText : styles.resendText}>
+                {resendIn > 0
+                  ? `${codeResent ? 'New code sent. ' : ''}Send another in ${resendIn}s`
+                  : 'Send a new code'}
+              </Text>
+            </TouchableOpacity>
+            {resendIn === 0 ? <Text style={styles.spamHint}>Nothing yet? Check your spam folder too.</Text> : null}
+
+            <TouchableOpacity
+              style={styles.back}
+              onPress={() => { setPhase('email'); setOtp(''); setError(''); setResendIn(0); }}
             >
               <Text style={styles.backText}>← Use a different email</Text>
             </TouchableOpacity>
@@ -454,6 +580,41 @@ function makeStyles(colors: ReturnType<typeof import('@/hooks/useColors').useCol
       color: colors.mutedForeground,
       marginBottom: 32,
       lineHeight: 22,
+    },
+    heroTitle: {
+      ...tekoStyle(52, 'semiBold'),
+      color: colors.foreground,
+      marginBottom: 6,
+    },
+    heroAccent: { color: colors.primary },
+    heroText: {
+      fontSize: 17,
+      lineHeight: 25,
+      fontFamily: 'Inter_400Regular',
+      color: colors.mutedForeground,
+      marginBottom: 26,
+    },
+    googleBtn: {
+      minHeight: 52,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 12,
+      borderRadius: colors.radius + 6,
+      borderWidth: 1,
+      borderColor: '#747775',
+      backgroundColor: '#FFFFFF',
+    },
+    googleMark: { width: 20, height: 20 },
+    googleText: { fontSize: 16, fontFamily: 'Inter_600SemiBold', color: '#1F1F1F' },
+    androidDivider: { fontSize: 14, fontFamily: 'Inter_400Regular', color: colors.mutedForeground },
+    newHere: {
+      marginTop: 14,
+      fontSize: 14,
+      lineHeight: 20,
+      textAlign: 'center',
+      fontFamily: 'Inter_400Regular',
+      color: colors.mutedForeground,
     },
     inputWrap: {
       flexDirection: 'row',
@@ -500,7 +661,9 @@ function makeStyles(colors: ReturnType<typeof import('@/hooks/useColors').useCol
       fontFamily: 'Inter_600SemiBold',
       color: colors.primaryForeground,
     },
-    back: { marginTop: 20, alignItems: 'center' },
+    back: { marginTop: 12, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+    resendText: { color: colors.primary, fontSize: 15, fontFamily: 'Inter_600SemiBold' },
+    spamHint: { color: colors.mutedForeground, fontSize: 14, textAlign: 'center', fontFamily: 'Inter_400Regular' },
     backText: { color: colors.mutedForeground, fontSize: 14, fontFamily: 'Inter_400Regular' },
     dividerRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginVertical: 16 },
     dividerLine: { flex: 1, height: 1 },

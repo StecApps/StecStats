@@ -92,6 +92,7 @@ try {
   // Expo Go — Daily's native media view is unavailable.
 }
 import { saveGame, type StatLine, type GameEvent } from '@/lib/saveGame';
+import { noteSavedGame } from '@/lib/notificationTiming';
 import {
   createVideoTimelineClock,
   readVideoTimelineMs,
@@ -3790,6 +3791,7 @@ export default function ScorekeeperScreen() {
         }
       },
       onSaveSuccess: async () => {
+        void noteSavedGame();
         dailyRecordingRef.current = null;
         dailyRecordingCodeRef.current = null;
         dailyCredentialsRef.current = null;

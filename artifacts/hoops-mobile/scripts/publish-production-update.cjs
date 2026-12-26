@@ -43,6 +43,7 @@ async function main({
   spawn = spawnSync,
   dryRun = false,
   runtimeVersion,
+  platform = 'all',
   configPath = path.join(MOBILE_ROOT, 'app.json'),
 } = {}) {
   try {
@@ -51,6 +52,7 @@ async function main({
       console.log('Guard only: nothing published.');
       return 0;
     }
+    console.log(`Sending to: ${platform === 'all' ? 'Android and iPhone' : platform === 'android' ? 'Android only' : 'iPhone only'}.`);
     console.log(`Temporarily targeting OTA runtime ${targetRuntime}; restoring native build runtime afterward.`);
     const result = withTemporaryOtaRuntime(configPath, targetRuntime, () => spawn(
       'pnpm',
@@ -62,6 +64,8 @@ async function main({
         'production',
         '--environment',
         'production',
+        '--platform',
+        platform,
         '--message',
         process.env.MESSAGE || 'production release',
       ],
