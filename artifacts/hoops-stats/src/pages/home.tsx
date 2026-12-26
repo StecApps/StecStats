@@ -46,8 +46,8 @@ const FAQ: { q: string; a: string }[] = [
     a: 'No. You send them a link and it opens in the browser on their phone, tablet or computer.',
   },
   {
-    q: 'Can I use film I already have?',
-    a: 'Yes. Upload it, press play and tap what happens. The stats are free. Saving the film and making reels from it needs Pro.',
+    q: 'What kind of game film can I upload?',
+    a: 'An MP4 or MOV video up to 4 GB, from a phone, a camcorder or the team. The stats you tap are free. Saving the film and making clips from it needs Pro.',
   },
   {
     q: 'What do I need to use it?',
@@ -58,6 +58,38 @@ const FAQ: { q: string; a: string }[] = [
     a: 'Your saved stats stay on your account, and you go back to the Free plan.',
   },
 ];
+
+// Where the taps sit along the sample film, in percent.
+const FILM_TAPS: { at: number; kind: 'make' | 'miss' | 'other' }[] = [
+  { at: 7, kind: 'make' }, { at: 15, kind: 'other' }, { at: 22, kind: 'miss' }, { at: 31, kind: 'make' },
+  { at: 38, kind: 'other' }, { at: 47, kind: 'make' }, { at: 53, kind: 'miss' }, { at: 61, kind: 'make' },
+];
+const FILM_LIST: { time: string; play: string; kind: 'make' | 'miss' | 'other' }[] = [
+  { time: '19:32', play: '3PT made', kind: 'make' },
+  { time: '16:58', play: '2PT missed', kind: 'miss' },
+  { time: '15:02', play: '2PT made', kind: 'make' },
+];
+
+/** A still of the Upload film screen, so a visitor sees what scoring film looks like. */
+function FilmPicture() {
+  return (
+    <div className="sh-filmshot" role="img" aria-label="Game film paused with each tapped play marked along the timeline">
+      <div className="sh-filmshot-frame">
+        <img src="/images/home-game-still-800.webp" alt="" width="800" height="450" loading="lazy" decoding="async" />
+        <b>19:32 / 32:00</b>
+      </div>
+      <div className="sh-reelbar">
+        <i style={{ width: '61%' }} />
+        {FILM_TAPS.map((tap) => <em key={tap.at} className={`sh-tap-${tap.kind}`} style={{ left: `${tap.at}%` }} />)}
+      </div>
+      <ul>
+        {FILM_LIST.map((tap) => (
+          <li key={tap.time}><em className={`sh-tap-${tap.kind}`} /><span>{tap.time}</span>{tap.play}</li>
+        ))}
+      </ul>
+    </div>
+  );
+}
 
 function SignupLink({ location, className, children }: { location: Parameters<typeof trackSignupCtaClick>[0]; className: string; children: React.ReactNode }) {
   return (
@@ -203,6 +235,18 @@ export default function Home() {
               <li><strong>Tap what happens</strong><span>Make, miss, rebound, assist. Missed one? Undo it and keep watching.</span></li>
               <li><strong>Save the game</strong><span>The box score is there when the buzzer sounds, and it adds to the season.</span></li>
             </ol>
+          </div>
+        </section>
+
+        <section className="sh-film" id="upload-film" aria-labelledby="film-title">
+          <div className="sh-wrap">
+            <div>
+              <h2 id="film-title">Already have the film? Score it at home.</h2>
+              <p>Upload a game you filmed, play it back and tap what happens. Slow it down, or skip back ten seconds when you miss one.</p>
+              <p>StecStats adds up the box score from your taps. That part is free. With Pro, it also saves the film and cuts a clip of every play you tapped.</p>
+              <SignupLink location="home_film" className="sh-button">Score a game free <ArrowRight size={18} aria-hidden="true" /></SignupLink>
+            </div>
+            <FilmPicture />
           </div>
         </section>
 

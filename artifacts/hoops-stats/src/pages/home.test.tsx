@@ -15,6 +15,8 @@ describe("home page", () => {
     expect(html).toContain("Family watches live");
     expect(html).toContain("Does it track stats by itself from the video?");
     expect(html).toContain("No. You tap each play");
+    expect(html).toContain("Already have the film? Score it at home.");
+    expect(html).toContain("from your taps");
     expect(html.match(/<h1/g)).toHaveLength(1);
     expect(html).toContain('href="/sign-up"');
   });
