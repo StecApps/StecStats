@@ -511,7 +511,9 @@ const MIN_TORSO_UPRIGHTNESS = 0.5;
 
 export function detectShotPose(
   landmarker: PoseLandmarker,
-  videoEl: HTMLVideoElement
+  videoEl: HTMLVideoElement,
+  /** Side of the raw frame that is physically up. Omit to go by how the device is held. */
+  frameUp?: "top" | "right"
 ): boolean {
   const vw = videoEl.videoWidth;
   const vh = videoEl.videoHeight;
@@ -567,9 +569,9 @@ export function detectShotPose(
   // the top of the frame.  In landscape mode, however, the physical "up"
   // direction maps to the portrait x-axis, so we must check x-displacement
   // rather than y-displacement for arm raises.
-  const deviceIsLandscape = window.innerWidth > window.innerHeight;
+  const upIsSideways = frameUp ? frameUp === "right" : window.innerWidth > window.innerHeight;
 
-  if (deviceIsLandscape) {
+  if (upIsSideways) {
     // In landscape mode the camera still delivers portrait-oriented pixels, so
     // physical "up" maps to the portrait x-axis.  We must determine WHICH
     // x-direction is "up" from the orientation API — checking both directions
@@ -579,7 +581,9 @@ export function detectShotPose(
     //   window.orientation -90 = landscape-left  → up = +x
     //   window.orientation  90 = landscape-right → up = -x
     let upIsPortraitRight = true;
-    if (typeof screen !== "undefined" && screen.orientation?.angle != null) {
+    if (frameUp) {
+      upIsPortraitRight = frameUp === "right";
+    } else if (typeof screen !== "undefined" && screen.orientation?.angle != null) {
       upIsPortraitRight = screen.orientation.angle !== 270;
     } else if (typeof (window as any).orientation === "number") {
       upIsPortraitRight = (window as any).orientation !== 90;

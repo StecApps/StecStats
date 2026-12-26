@@ -25,3 +25,11 @@ On iOS Safari, `getUserMedia` always reports `videoWidth < videoHeight` (portrai
 5. **Expo CameraView on iPad:** Let the native camera follow physical device orientation and enable its responsive-orientation behavior. Do not expose a control that only changes the React layout orientation without changing native capture orientation.
 
 **Why:** A layout-only portrait/landscape override can leave the preview and recorded rotation metadata out of sync, producing upside-down footage. Orientation churn can also leave native recording promises unsettled, so camera-switch waits must be bounded and reset their guards.
+
+## iPhone Duo inner screen (web)
+
+Opening the Duo turns the interface a quarter turn relative to the rear cameras. Safari without the fix for WebKit bug 329983 hands over frames turned 90° clockwise, in the same shape as the screen; Safari with it hands over upright frames in the opposite shape. `src/lib/cameraOrientation.ts` in hoops-stats compares the two shapes and turns only the first kind.
+
+**Why:** the regular rule leaves the first kind sideways and turns the second kind sideways. An iPad's cameras line up with its screen, so the iPad path does not cover this.
+
+**How to apply:** keep all web frame turning, film size and tap mapping in that file, and add any new device to its test table. Held wide, the inner screen gives a tall upright picture; film is trimmed top and bottom to 16:9.

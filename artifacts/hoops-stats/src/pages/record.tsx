@@ -6,6 +6,10 @@ import { backgroundUpload } from "@/lib/backgroundUpload";
 import { queuePendingRecording, removePendingEntry } from "@/lib/pendingVideoRecovery";
 import { selectRecordingParts, uploadRecordingParts, type RecordingSession } from "@/lib/recordingVideo";
 import { watchRecordingCapture } from "@/lib/recordingHealth";
+import {
+  detectVideoRotation, frameToTurned, isDuoInnerScreen, pictureScale, readScreenInfo,
+  recordingCanvasSize, turnedSize, turnedToFrame, type VideoRotation,
+} from "@/lib/cameraOrientation";
 import { uploadVideoBlob } from "@/lib/videoUpload";
 import FilmRoom from "@/components/film-room";
 import FullFilmActions from "@/components/full-film-actions";
@@ -1114,9 +1118,12 @@ export default function RecordGame() {
   const previewContainerRef = useRef<HTMLDivElement | null>(null);
   const pinchStartDistRef = useRef<number | null>(null);
   const pinchStartZoomRef = useRef(1);
-  const videoRotationRef = useRef<-90 | 0 | 90>(0);
+  const videoRotationRef = useRef<VideoRotation>(0);
+  const onDuoInnerScreenRef = useRef(false);
   const MAX_ZOOM = 5;
-  const IDEAL_VIDEO_CONSTRAINTS = recordingQuality === "high"
+  // The Duo's inner screen films with the camera's short side across, so it
+  // needs the larger capture for the film to be about as sharp as elsewhere.
+  const idealVideoConstraints = () => recordingQuality === "high" || isDuoInnerScreen(readScreenInfo())
     ? { width: { ideal: 1920 }, height: { ideal: 1080 }, aspectRatio: { ideal: 16 / 9 }, frameRate: { ideal: 30 } }
     : { width: { ideal: 1280 }, height: { ideal: 720  }, aspectRatio: { ideal: 16 / 9 }, frameRate: { ideal: 30 } };
   const VIDEO_BITS_PER_SECOND = recordingQuality === "high" ? 6_000_000 : 4_000_000;
@@ -1133,59 +1140,11 @@ export default function RecordGame() {
     setLensLabel(lens?.label ?? "");
   };
 
-  const detectVideoRotation = (videoWidth: number, videoHeight: number): -90 | 0 | 90 => {
-    const videoIsLandscape = videoWidth > videoHeight;
-
-    // Use orientation APIs rather than window.innerWidth/innerHeight.
-    // On iOS, innerWidth/innerHeight can lag by a full layout cycle after an
-    // orientationchange event — so the 350ms delayed callback still reads stale
-    // portrait dimensions.  screen.orientation.type and window.orientation
-    // update synchronously with the event.
-    let deviceIsLandscape: boolean;
-    if (typeof screen !== "undefined" && screen.orientation?.type) {
-      deviceIsLandscape = screen.orientation.type.startsWith("landscape");
-    } else if (typeof (window as any).orientation === "number") {
-      const wo = (window as any).orientation as number;
-      deviceIsLandscape = wo === 90 || wo === -90;
-    } else {
-      // Desktop fallback only — these browsers always have correct innerWidth.
-      deviceIsLandscape = window.innerWidth > window.innerHeight;
-    }
-
-    // If video and device orientations already match, no canvas rotation needed.
-    if (videoIsLandscape === deviceIsLandscape) return 0;
-
-    const angle = (
-      typeof screen !== "undefined" && screen.orientation?.angle != null
-        ? screen.orientation.angle
-        : typeof (window as any).orientation === "number"
-          ? (window as any).orientation
-          : 0
-    );
-    const normalized = ((angle % 360) + 360) % 360;
-
-    if (videoIsLandscape && !deviceIsLandscape) {
-      // Portrait device, landscape camera — original case (rare on iOS).
-      return normalized === 180 ? 90 : -90;
-    } else {
-      // Landscape device, portrait-reporting camera — iOS landscape quirk.
-      // iOS getUserMedia always reports the camera as portrait (sensor native),
-      // even when the device is held landscape.  We must rotate the canvas to
-      // produce correct landscape output.
-      //
-      // IMPORTANT: screen.orientation.angle and window.orientation use OPPOSITE
-      // conventions.  Do NOT mix them after normalization.
-      //   screen.orientation.angle: 90 = landscape-left → need -90°
-      //                            270 = landscape-right → need +90°
-      //   window.orientation (old iOS): -90 = landscape-left → need -90°
-      //                                  90 = landscape-right → need +90°
-      if (typeof screen !== "undefined" && screen.orientation?.angle != null) {
-        return screen.orientation.angle === 270 ? 90 : -90;
-      } else {
-        const wo = typeof (window as any).orientation === "number" ? (window as any).orientation : 0;
-        return wo === 90 ? 90 : -90;
-      }
-    }
+  const updateVideoRotation = (video: HTMLVideoElement) => {
+    const info = readScreenInfo();
+    onDuoInnerScreenRef.current = isDuoInnerScreen(info);
+    videoRotationRef.current = detectVideoRotation(video.videoWidth, video.videoHeight, info);
+    return info;
   };
 
   const stopMediaPipeline = () => {
@@ -1498,8 +1457,10 @@ export default function RecordGame() {
     const dismissed = sessionStorage.getItem("hoops-rotate-tip-dismissed") === "1";
     if (dismissed) return;
     const mq = window.matchMedia("(orientation: portrait) and (pointer: coarse)");
-    setShowRotateTip(mq.matches);
-    const onChange = (e: MediaQueryListEvent) => setShowRotateTip(e.matches && !dismissed);
+    // An open Duo already films wide when it is upright.
+    const shouldTip = (portrait: boolean) => portrait && !isDuoInnerScreen(readScreenInfo());
+    setShowRotateTip(shouldTip(mq.matches));
+    const onChange = (e: MediaQueryListEvent) => setShowRotateTip(shouldTip(e.matches));
     mq.addEventListener?.("change", onChange);
     return () => mq.removeEventListener?.("change", onChange);
   }, [isRecording]);
@@ -1589,18 +1550,28 @@ export default function RecordGame() {
 
   useEffect(() => {
     if (!isRecording) return;
+    const source = sourceVideoRef.current;
+    let timers: ReturnType<typeof setTimeout>[] = [];
+    const update = () => {
+      const src = sourceVideoRef.current;
+      if (src && src.videoWidth > 0) updateVideoRotation(src);
+    };
+    // Opening or closing a Duo sends a few resizes, one with a passing size,
+    // and need not send orientationchange. Read again once things settle.
     const recalc = () => {
-      setTimeout(() => {
-        const src = sourceVideoRef.current;
-        if (!src || src.videoWidth === 0) return;
-        videoRotationRef.current = detectVideoRotation(src.videoWidth, src.videoHeight);
-      }, 350);
+      timers.forEach(clearTimeout);
+      timers = [setTimeout(update, 350), setTimeout(update, 1000)];
     };
     window.addEventListener("orientationchange", recalc);
+    window.addEventListener("resize", recalc);
     screen.orientation?.addEventListener("change", recalc);
+    source?.addEventListener("resize", recalc); // the camera frame changed shape
     return () => {
+      timers.forEach(clearTimeout);
       window.removeEventListener("orientationchange", recalc);
+      window.removeEventListener("resize", recalc);
       screen.orientation?.removeEventListener("change", recalc);
+      source?.removeEventListener("resize", recalc);
     };
   }, [isRecording]);
 
@@ -1707,7 +1678,11 @@ export default function RecordGame() {
       const now = Date.now();
       if (now - lastShotPromptRef.current < SHOT_COOLDOWN_MS) return;
       try {
-        if (detectShotPose(lm, v)) {
+        // On the Duo's inner screen the frame's "up" follows from the turn it
+        // needs, not from the way the phone is held.
+        const up = !onDuoInnerScreenRef.current ? undefined
+          : videoRotationRef.current === -90 ? "right" : "top";
+        if (detectShotPose(lm, v, up)) {
           lastShotPromptRef.current = now;
           if (!isPro) {
             if (shotDetectionUsageRef.current >= FREE_TASTE_LIMIT) {
@@ -1779,9 +1754,7 @@ export default function RecordGame() {
           // the recorded file is never distorted, only black-bar padded.
           const cw = c.width;
           const ch = c.height;
-          const dispW = rot !== 0 ? vh : vw;
-          const dispH = rot !== 0 ? vw : vh;
-          const scale = Math.min(cw / dispW, ch / dispH);
+          const scale = pictureScale(turnedSize(vw, vh, rot), c, onDuoInnerScreenRef.current);
 
           if (autoFollowRef.current) {
             // Ease trackCenter*/trackZoom (what's actually drawn) toward
@@ -1954,7 +1927,7 @@ export default function RecordGame() {
     const nextLens = lenses[(idx + 1 + lenses.length) % lenses.length];
     try {
       const newStream = await navigator.mediaDevices.getUserMedia({
-        video: { deviceId: { exact: nextLens.id }, ...IDEAL_VIDEO_CONSTRAINTS },
+        video: { deviceId: { exact: nextLens.id }, ...idealVideoConstraints() },
         audio: false,
       });
       const src = sourceVideoRef.current;
@@ -1968,7 +1941,7 @@ export default function RecordGame() {
         src.onloadedmetadata = () => r();
         setTimeout(r, 1000);
       });
-      videoRotationRef.current = detectVideoRotation(src.videoWidth, src.videoHeight);
+      updateVideoRotation(src);
       currentDeviceIdRef.current = nextLens.id;
       syncLensLabel(nextLens.id);
       setZoom(1.3);
@@ -2021,22 +1994,18 @@ export default function RecordGame() {
 
     // raw → rotated-content-normalised (ndx ∈ [0,1], ndy ∈ [0,1]), against
     // the natural (unclamped) rotated content size (displayW x displayH).
-    let ndx: number, ndy: number;
-    if      (rot === -90) { ndx = 1 - (ry - cropTop) * z;  ndy = (rx - cropLeft) * z; }
-    else if (rot ===  90) { ndx = (ry - cropTop) * z;       ndy = 1 - (rx - cropLeft) * z; }
-    else                  { ndx = (rx - cropLeft) * z;      ndy = (ry - cropTop) * z; }
-    ndx = Math.max(0, Math.min(1, ndx));
-    ndy = Math.max(0, Math.min(1, ndy));
+    const turned = frameToTurned((rx - cropLeft) * z, (ry - cropTop) * z, rot);
+    const ndx = Math.max(0, Math.min(1, turned.x));
+    const ndy = Math.max(0, Math.min(1, turned.y));
 
     // Inner letterbox: the rotated content is "contain"-fit into the FIXED
     // recording canvas (see startDrawLoop) — it may not fill the canvas
     // after a mid-recording orientation change, so map ndx/ndy into
     // canvas-pixel space accounting for that.
-    const displayW = rot !== 0 ? vh : vw;
-    const displayH = rot !== 0 ? vw : vh;
+    const { width: displayW, height: displayH } = turnedSize(vw, vh, rot);
     const cw = canvas.width;
     const ch = canvas.height;
-    const innerScale = Math.min(cw / displayW, ch / displayH);
+    const innerScale = pictureScale({ width: displayW, height: displayH }, canvas, onDuoInnerScreenRef.current);
     const innerW = displayW * innerScale;
     const innerH = displayH * innerScale;
     const innerOffX = (cw - innerW) / 2;
@@ -2083,8 +2052,7 @@ export default function RecordGame() {
     // Natural (unclamped) rotated content dimensions.
     const vw = v.videoWidth;
     const vh = v.videoHeight;
-    const displayW = rot !== 0 ? vh : vw;
-    const displayH = rot !== 0 ? vw : vh;
+    const { width: displayW, height: displayH } = turnedSize(vw, vh, rot);
     const cw = canvas.width;
     const ch = canvas.height;
 
@@ -2103,7 +2071,7 @@ export default function RecordGame() {
     // Inner letterbox: the rotated content is "contain"-fit into the fixed
     // canvas (see startDrawLoop) — it may not fill the canvas after a
     // mid-recording orientation change.
-    const innerScale = Math.min(cw / displayW, ch / displayH);
+    const innerScale = pictureScale({ width: displayW, height: displayH }, canvas, onDuoInnerScreenRef.current);
     const innerW = displayW * innerScale;
     const innerH = displayH * innerScale;
     const innerOffX = (cw - innerW) / 2;
@@ -2116,12 +2084,9 @@ export default function RecordGame() {
     const cropTop  = Math.max(0, Math.min(1 - 1 / z, cy - 0.5 / z));
 
     // Canvas-normalised → raw-video-normalised (inverts the rotation + crop).
-    let rawX: number, rawY: number;
-    if      (rot === -90) { rawX = cropLeft + ndy / z;       rawY = cropTop + (1 - ndx) / z; }
-    else if (rot ===  90) { rawX = cropLeft + (1 - ndy) / z; rawY = cropTop + ndx / z; }
-    else                  { rawX = cropLeft + ndx / z;        rawY = cropTop + ndy / z; }
-    rawX = Math.max(0, Math.min(1, rawX));
-    rawY = Math.max(0, Math.min(1, rawY));
+    const frame = turnedToFrame(ndx, ndy, rot);
+    const rawX = Math.max(0, Math.min(1, cropLeft + frame.x / z));
+    const rawY = Math.max(0, Math.min(1, cropTop + frame.y / z));
 
     // Snap to the nearest detected person; fall back to the raw tap point.
     const found = detectPersonNear(det, v, rawX, rawY);
@@ -2210,7 +2175,7 @@ export default function RecordGame() {
     setCameraError(null);
     try {
       let rawStream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: "environment", ...IDEAL_VIDEO_CONSTRAINTS },
+        video: { facingMode: "environment", ...idealVideoConstraints() },
         audio: true,
       });
       currentDeviceIdRef.current = rawStream.getVideoTracks()[0]?.getSettings().deviceId ?? null;
@@ -2219,7 +2184,7 @@ export default function RecordGame() {
       if (wideId) {
         try {
           const wideStream = await navigator.mediaDevices.getUserMedia({
-            video: { deviceId: { exact: wideId }, ...IDEAL_VIDEO_CONSTRAINTS },
+            video: { deviceId: { exact: wideId }, ...idealVideoConstraints() },
             audio: false,
           });
           const wideTrack = wideStream.getVideoTracks()[0];
@@ -2262,8 +2227,7 @@ export default function RecordGame() {
 
         const trackW = sourceVideo.videoWidth || 1280;
         const trackH = sourceVideo.videoHeight || 720;
-        const rot = detectVideoRotation(trackW, trackH);
-        videoRotationRef.current = rot;
+        const screenInfo = updateVideoRotation(sourceVideo);
 
         // The recording canvas shape is locked to whatever orientation the
         // phone is in AT THE INSTANT "Record" is tapped (iteration 3 of this
@@ -2285,8 +2249,9 @@ export default function RecordGame() {
         // resolution mid-stream. We mitigate this with UX (the rotate tip
         // below tells users to pick their orientation BEFORE recording).
         const canvas = document.createElement("canvas");
-        canvas.width = rot !== 0 ? trackH : trackW;
-        canvas.height = rot !== 0 ? trackW : trackH;
+        const canvasSize = recordingCanvasSize(trackW, trackH, videoRotationRef.current, screenInfo);
+        canvas.width = canvasSize.width;
+        canvas.height = canvasSize.height;
         canvasRef.current = canvas;
         setZoom(1.3);
         zoomRef.current = 1.3;
