@@ -21,7 +21,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import * as Haptics from 'expo-haptics';
 import { Ionicons, Feather } from '@expo/vector-icons';
 import { tekoStyle } from '@/lib/tekoStyle';
-import { ScreenGlow, BasketballWatermark } from '@/lib/ScreenBackground';
+import { ScreenGlow, BasketballWatermark, StatusBarCover } from '@/lib/ScreenBackground';
 
 export default function RecordScreen() {
   const colors = useColors();
@@ -359,6 +359,10 @@ export default function RecordScreen() {
           </TouchableOpacity>
         ) : null}
       </ScrollView>
+      <StatusBarCover background={colors.background}>
+        <ScreenGlow primary={colors.primary} />
+        <BasketballWatermark color={colors.primary} />
+      </StatusBarCover>
     </View>
   );
 }

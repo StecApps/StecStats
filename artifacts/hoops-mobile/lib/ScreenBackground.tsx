@@ -4,7 +4,8 @@
  * to keep the visual language consistent across the app.
  */
 import React from 'react';
-import { View, StyleSheet } from 'react-native';
+import { View, StyleSheet, useWindowDimensions } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import Svg, { Circle, Path } from 'react-native-svg';
 
@@ -63,6 +64,26 @@ export function BasketballWatermark({ color }: { color: string }) {
           stroke={color} strokeWidth={SW} fill="none" strokeLinecap="round"
         />
       </Svg>
+    </View>
+  );
+}
+
+/**
+ * Scrolling screens run to the very top of the phone, so names and photos slid
+ * under the clock and the camera hole. This covers them with the top strip of the
+ * same background: pass the screen's own decorations, after its ScrollView.
+ */
+export function StatusBarCover({ background, children }: { background: string; children?: React.ReactNode }) {
+  const { top } = useSafeAreaInsets();
+  const { width, height } = useWindowDimensions();
+  if (top <= 0) return null;
+  return (
+    <View
+      pointerEvents="none"
+      testID="status-bar-cover"
+      style={{ position: 'absolute', top: 0, left: 0, right: 0, height: top, overflow: 'hidden', backgroundColor: background }}
+    >
+      <View style={{ width, height }}>{children}</View>
     </View>
   );
 }

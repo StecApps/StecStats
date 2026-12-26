@@ -36,6 +36,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { tekoStyle } from '@/lib/tekoStyle';
 import { GlossyButton } from '@/components/GlossyButton';
 import { useParentOffer } from '@/lib/useParentOffer';
+import { StatusBarCover } from '@/lib/ScreenBackground';
 import { playerPhotoPickerNeedsLibraryPermission } from '@/lib/playerPhotoPickerPermissions';
 
 // ─── Theme helpers ────────────────────────────────────────────────────────────
@@ -958,6 +959,10 @@ export default function DashboardScreen() {
           ? <PlayerDashboard player={activePlayer} />
           : <View style={styles.centered}><ActivityIndicator color={c.primary} /></View>}
       </ScrollView>
+      <StatusBarCover background={c.background}>
+        <ScreenGlow primary={c.primary} />
+        <BasketballWatermark color={c.primary} />
+      </StatusBarCover>
     </View>
   );
 }

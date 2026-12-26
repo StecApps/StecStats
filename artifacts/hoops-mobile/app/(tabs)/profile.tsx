@@ -23,7 +23,7 @@ import { useSubscription } from '@/lib/revenuecat';
 import * as Haptics from 'expo-haptics';
 import * as WebBrowser from 'expo-web-browser';
 import { Ionicons, Feather } from '@expo/vector-icons';
-import { ScreenGlow, BasketballWatermark } from '@/lib/ScreenBackground';
+import { ScreenGlow, BasketballWatermark, StatusBarCover } from '@/lib/ScreenBackground';
 import Constants from 'expo-constants';
 import { getManageBillingLabel, openStoreSubscriptions } from '@/lib/manageBilling';
 import { openContactSupport } from '@/lib/supportConfig';
@@ -618,6 +618,10 @@ export default function ProfileScreen() {
         colors={colors}
       />
     </ScrollView>
+      <StatusBarCover background={colors.background}>
+        <ScreenGlow primary={colors.primary} />
+        <BasketballWatermark color={colors.primary} />
+      </StatusBarCover>
 
     {/* ── Edit Name Modal ──────────────────────────────────────────────── */}
     <Modal

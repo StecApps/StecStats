@@ -1093,7 +1093,8 @@ function makeStyles(colors: any, insets: any, isLandscape = false) {
       paddingHorizontal: 14,
       paddingVertical: isLandscape ? 6 : 10,
     },
-    search: { flex: 1, fontSize: 14, fontFamily: 'Inter_400Regular', height: 24 },
+    // Android adds its own padding inside a text box, which hid the words in a row this short.
+    search: { flex: 1, fontSize: 14, fontFamily: 'Inter_400Regular', height: 24, paddingVertical: 0, includeFontPadding: false },
 
     // ── Game rows ────────────────────────────────────────────────────
     list: { paddingLeft: hPad, paddingRight: hPadR, paddingBottom: insets.bottom + 100, paddingTop: 2 },
