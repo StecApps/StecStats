@@ -35,6 +35,7 @@ import {
 } from './pendingMasterUpload';
 import { requestUploadUrl } from '@workspace/api-client-react';
 import { serializeGameEvents } from './serializeGameEvents';
+import { masterUploadProgress } from './masterUploadProgress';
 
 // ── Exported for testing ──────────────────────────────────────────────────────
 
@@ -145,6 +146,7 @@ export function useOfflineQueueSync(apiBase: string) {
           apiBase,
           getToken,
           requestUploadUrl: async (data) => requestUploadUrl(data),
+          onProgress: (percent) => masterUploadProgress.set({ clientId: pending.clientId, opponent: pending.opponent, percent }),
         });
         if (!result) continue; // lease belongs to the scorekeeper
         qc.invalidateQueries({ queryKey: getListAllGamesQueryKey() });
@@ -153,6 +155,8 @@ export function useOfflineQueueSync(apiBase: string) {
         // Keep this marker and try the next game; one damaged recording must
         // not prevent every other completed game from being recovered.
         console.warn('[PendingMaster] Upload deferred:', (err as Error).message);
+      } finally {
+        if (masterUploadProgress.getSnapshot()?.clientId === pending.clientId) masterUploadProgress.set(null);
       }
     }
   }

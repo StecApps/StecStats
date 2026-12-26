@@ -25,6 +25,7 @@ import { useListTeams, useListAllGames, useListPlayers, useDeleteGame } from '@w
 import { useQueryClient } from '@tanstack/react-query';
 import { Ionicons, Feather } from '@expo/vector-icons';
 import { tekoStyle } from '@/lib/tekoStyle';
+import { FilmUploadNote } from '@/components/FilmUploadNote';
 import { generateClientId, loadQueuedGames, type QueuedGame } from '@/lib/offlineQueue';
 import { ScreenGlow, BasketballWatermark } from '@/lib/ScreenBackground';
 import { useReelDownloads } from '@/lib/reelDownloadManager';
@@ -717,6 +718,7 @@ export default function GamesScreen() {
           <Feather name="plus" size={22} color="#fff" />
         </TouchableOpacity>
       </View>
+      <FilmUploadNote />
       {Platform.OS !== 'web' && downloads.length > 0 && (
         <View style={{ marginHorizontal: 16, marginBottom: 10, paddingHorizontal: 12, paddingVertical: 10, borderRadius: 12, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>

@@ -205,6 +205,7 @@ function RootLayoutNav() {
           name="game/[id]"
           options={{ presentation: 'card', headerShown: true, title: '', headerBackTitle: 'Games' }}
         />
+        <Stack.Screen name="tag-film" options={{ animation: 'slide_from_right' }} />
         <Stack.Screen
           name="welcome"
           options={{ presentation: 'fullScreenModal', animation: 'slide_from_bottom' }}
