@@ -128,6 +128,11 @@ describe("home-screen files", () => {
     expect(statSync(file("public/opengraph.jpg")).size).toBeLessThan(300_000);
   });
 
+  it("keeps text fields big enough that iOS does not zoom in on them", () => {
+    const css = readFileSync(file("src/index.css"), "utf8");
+    expect(css).toMatch(/@media \(pointer: coarse\) \{\s*input, textarea, select \{\s*font-size: max\(16px, 1em\);/);
+  });
+
   it("never saves account data or the version check", () => {
     expect(worker).toContain('url.pathname.startsWith("/api/")');
     expect(worker).toContain('url.pathname === "/version.json"');

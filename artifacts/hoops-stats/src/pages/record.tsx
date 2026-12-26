@@ -1470,6 +1470,18 @@ export default function RecordGame() {
     sessionStorage.setItem("hoops-rotate-tip-dismissed", "1");
   };
 
+  // The recording screen blocks pinching, so a page that is already zoomed in
+  // would leave its edge controls out of reach for the whole game. Capping the
+  // scale puts iOS back at normal size; other pages keep pinch zoom.
+  useEffect(() => {
+    if (!isRecording) return;
+    const viewport = document.querySelector<HTMLMetaElement>('meta[name="viewport"]');
+    if (!viewport) return;
+    const usual = viewport.content;
+    viewport.content = `${usual}, maximum-scale=1`;
+    return () => { viewport.content = usual; };
+  }, [isRecording]);
+
   useEffect(() => {
     zoomRef.current = zoom;
   }, [zoom]);
@@ -3588,13 +3600,13 @@ export default function RecordGame() {
 
     return (
       <Card key={pid} className="border-secondary/20 shadow-md overflow-hidden @container">
-        <div className="bg-muted/60 border-b border-border/60 px-4 py-2 tablet-landscape-lg:px-3 tablet-landscape-lg:py-1.5 flex justify-between items-center">
+        <div className="bg-muted/60 border-b border-border/60 px-4 py-2 tablet-landscape-lg:px-3 tablet-landscape-lg:py-1.5 duo-landscape:px-3 duo-landscape:py-1 flex justify-between items-center">
           <h3 className="font-display font-bold text-xl tablet-landscape-lg:text-base uppercase tracking-wide text-foreground">
             <span className="mr-1.5">{sportIcon}</span>{player?.name}
           </h3>
           <div className="font-display font-bold text-2xl tablet-landscape-lg:text-lg text-primary">{score} {sportProfile.scoreLabel}</div>
         </div>
-        <CardContent className="p-4 tablet-landscape-lg:p-2.5 grid grid-cols-2 @lg:grid-cols-4 @4xl:grid-cols-8 gap-4 tablet-landscape-lg:gap-2 bg-card">
+        <CardContent className="p-4 tablet-landscape-lg:p-2.5 grid grid-cols-2 @lg:grid-cols-4 @4xl:grid-cols-8 gap-4 tablet-landscape-lg:gap-2 duo-landscape:p-2.5 duo-landscape:gap-2.5 bg-card">
           {sportProfile.id === "basketball" ? (
             <>
               <StatCounter label="2PT" made={s.twoMade} attempt={s.twoAttempted}
@@ -3654,14 +3666,14 @@ export default function RecordGame() {
         <div className="flex flex-col gap-1.5">
           <div className="flex items-center gap-3">
             <Select value={focusPlayerId.toString()} onValueChange={v => setFocusPlayerId(parseInt(v, 10))}>
-              <SelectTrigger className="h-8 w-[45%] shrink-0"><SelectValue /></SelectTrigger>
+              <SelectTrigger className="h-8 duo-landscape:h-10 w-[45%] shrink-0"><SelectValue /></SelectTrigger>
               <SelectContent>
                 {selectedPlayerIds.map(pid => (
                   <SelectItem key={pid} value={pid.toString()}>{players?.find(p => p.id === pid)?.name}</SelectItem>
                 ))}
               </SelectContent>
             </Select>
-            <div className="flex flex-1 justify-around font-mono text-sm">
+            <div className="flex flex-1 justify-around font-mono text-sm duo-landscape:[&>span]:flex duo-landscape:[&>span]:flex-col duo-landscape:[&>span]:items-center duo-landscape:leading-tight">
               <span><span className="font-bold text-primary">{focusPts}</span> <span className="text-muted-foreground text-xs">PTS</span></span>
               <span><span className="font-bold">{focusStats.rebounds}</span> <span className="text-muted-foreground text-xs">REB</span></span>
               <span><span className="font-bold">{focusStats.assists}</span> <span className="text-muted-foreground text-xs">AST</span></span>
@@ -4865,7 +4877,7 @@ export default function RecordGame() {
             </div>
           </div>
 
-          <div style={{ paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))", paddingRight: "max(0.75rem, env(safe-area-inset-right))" }} className="flex-[3] md:flex-1 min-h-0 overscroll-contain tablet-landscape:min-w-0 tablet-landscape:w-[35%] tablet-landscape:flex-none tablet-landscape-lg:w-[300px] overflow-y-auto bg-background p-3 space-y-4 tablet-landscape-lg:p-2.5 tablet-landscape-lg:space-y-3">
+          <div style={{ paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))", paddingRight: "max(0.75rem, env(safe-area-inset-right))" }} className="flex-[3] md:flex-1 min-h-0 overscroll-contain tablet-landscape:min-w-0 tablet-landscape:w-[35%] tablet-landscape:flex-none tablet-landscape-lg:w-[300px] duo-landscape:w-[42%] overflow-y-auto bg-background p-3 space-y-4 tablet-landscape-lg:p-2.5 tablet-landscape-lg:space-y-3 duo-landscape:space-y-2.5">
             {liveScoreboardHud}
             {cameraError && <p className="text-sm text-destructive">{cameraError}</p>}
 
@@ -4897,7 +4909,10 @@ export default function RecordGame() {
               </div>
             )}
 
-            {rosterChips}
+            {/* One swipeable row on the Duo, so scoring starts higher up. */}
+            <div className="duo-landscape:[&>div]:flex-nowrap duo-landscape:[&>div]:overflow-x-auto duo-landscape:[&_button]:shrink-0">
+              {rosterChips}
+            </div>
 
             {shotPrompt && (
               <div className="rounded-xl border border-primary/40 bg-primary/5 px-4 py-3 space-y-2 animate-in slide-in-from-top-2 duration-200">
@@ -4959,38 +4974,38 @@ export default function RecordGame() {
 function StatCounter({ label, made, attempt, onMake, onMiss, onUndoMake, onUndoMiss }: any) {
   const misses = attempt - made;
   return (
-    <div className="flex flex-col border rounded-lg overflow-hidden bg-muted/20">
-      <div className="bg-muted text-center py-1 text-xs font-bold tracking-widest text-muted-foreground">{label}</div>
-      <div className="flex-1 flex flex-col items-center justify-center p-2 gap-1 tablet-landscape-lg:p-1.5">
+    <div className="flex flex-col duo-landscape:grid duo-landscape:grid-cols-[auto_1fr] border rounded-lg overflow-hidden bg-muted/20">
+      <div className="bg-muted text-center py-1 text-xs duo-landscape:flex duo-landscape:items-center duo-landscape:px-3 duo-landscape:text-sm font-bold tracking-widest text-muted-foreground">{label}</div>
+      <div className="flex-1 flex flex-col items-center justify-center p-2 gap-1 tablet-landscape-lg:p-1.5 duo-landscape:py-0.5">
         <div className="font-mono text-xl font-bold tracking-tighter tablet-landscape-lg:text-base">
           <span className="text-primary">{made}</span><span className="text-muted-foreground/50">/</span><span>{attempt}</span>
         </div>
       </div>
-      <div className="grid grid-cols-2 divide-x divide-black/20 border-t">
+      <div className="grid grid-cols-2 duo-landscape:col-span-2 divide-x divide-black/20 border-t">
         <Button
           variant="ghost"
-          className="rounded-none h-14 tablet-landscape-lg:h-10 min-w-0 flex flex-col items-center justify-center gap-0.5 bg-green-600 text-white hover:bg-green-500 active:bg-green-700"
+          className="rounded-none h-14 tablet-landscape-lg:h-10 duo-landscape:h-15 min-w-0 flex flex-col items-center justify-center gap-0.5 bg-green-600 text-white hover:bg-green-500 active:bg-green-700"
           onClick={onMake}
           onContextMenu={(e) => { e.preventDefault(); onUndoMake(); }}
         >
-          <Check className="w-4 h-4 tablet-landscape-lg:w-3.5 tablet-landscape-lg:h-3.5 shrink-0" />
-          <span className="text-[9px] font-bold leading-none whitespace-nowrap">MAKE</span>
+          <Check className="w-4 h-4 tablet-landscape-lg:w-3.5 tablet-landscape-lg:h-3.5 duo-landscape:w-5 duo-landscape:h-5 shrink-0" />
+          <span className="text-[9px] duo-landscape:text-xs font-bold leading-none whitespace-nowrap">MAKE</span>
         </Button>
         <Button
           variant="ghost"
-          className="rounded-none h-14 tablet-landscape-lg:h-10 min-w-0 flex flex-col items-center justify-center gap-0.5 bg-red-600 text-white hover:bg-red-500 active:bg-red-700"
+          className="rounded-none h-14 tablet-landscape-lg:h-10 duo-landscape:h-15 min-w-0 flex flex-col items-center justify-center gap-0.5 bg-red-600 text-white hover:bg-red-500 active:bg-red-700"
           onClick={onMiss}
           onContextMenu={(e) => { e.preventDefault(); onUndoMiss(); }}
         >
-          <X className="w-4 h-4 tablet-landscape-lg:w-3.5 tablet-landscape-lg:h-3.5 shrink-0" />
-          <span className="text-[9px] font-bold leading-none whitespace-nowrap">MISS</span>
+          <X className="w-4 h-4 tablet-landscape-lg:w-3.5 tablet-landscape-lg:h-3.5 duo-landscape:w-5 duo-landscape:h-5 shrink-0" />
+          <span className="text-[9px] duo-landscape:text-xs font-bold leading-none whitespace-nowrap">MISS</span>
         </Button>
       </div>
       {(made > 0 || misses > 0) && (
-        <div className="grid grid-cols-2 divide-x divide-border border-t bg-muted/40">
+        <div className="grid grid-cols-2 duo-landscape:col-span-2 divide-x divide-border border-t bg-muted/40">
           <Button
             variant="ghost"
-            className="rounded-none h-11 tablet-landscape-lg:h-6 min-w-0 text-[10px] font-semibold text-muted-foreground hover:text-green-400 hover:bg-green-950/40 disabled:opacity-30 disabled:pointer-events-none px-1"
+            className="rounded-none h-11 tablet-landscape-lg:h-6 min-w-0 text-[10px] duo-landscape:text-xs font-semibold text-muted-foreground hover:text-green-400 hover:bg-green-950/40 disabled:opacity-30 disabled:pointer-events-none px-1"
             onClick={onUndoMake}
             disabled={made <= 0}
             title="Undo last make"
@@ -4999,7 +5014,7 @@ function StatCounter({ label, made, attempt, onMake, onMiss, onUndoMake, onUndoM
           </Button>
           <Button
             variant="ghost"
-            className="rounded-none h-11 tablet-landscape-lg:h-6 min-w-0 text-[10px] font-semibold text-muted-foreground hover:text-red-400 hover:bg-red-950/40 disabled:opacity-30 disabled:pointer-events-none px-1"
+            className="rounded-none h-11 tablet-landscape-lg:h-6 min-w-0 text-[10px] duo-landscape:text-xs font-semibold text-muted-foreground hover:text-red-400 hover:bg-red-950/40 disabled:opacity-30 disabled:pointer-events-none px-1"
             onClick={onUndoMiss}
             disabled={misses <= 0}
             title="Undo last miss"
@@ -5026,14 +5041,14 @@ function ScoreControl({ label, score, onAdd, accent }: { label: string; score: n
   return (
     <div className={`flex-1 min-w-0 flex items-center gap-1.5 tablet-landscape-lg:gap-2 rounded-lg border px-2 py-1.5 tablet-landscape-lg:px-3 tablet-landscape-lg:py-2 ${accent ? "bg-primary/5 border-primary/20" : "bg-muted/20"}`}>
       <div className="min-w-0">
-        <div className="text-[10px] tablet-landscape-lg:text-sm font-bold uppercase tracking-wide truncate text-muted-foreground leading-none">{label}</div>
-        <div className={`font-mono font-bold text-2xl tablet-landscape-lg:text-5xl leading-tight ${accent ? "text-primary" : ""}`}>{score}</div>
+        <div className="text-[10px] tablet-landscape-lg:text-sm duo-landscape:text-xs font-bold uppercase tracking-wide truncate text-muted-foreground leading-none">{label}</div>
+        <div className={`font-mono font-bold text-2xl tablet-landscape-lg:text-5xl duo-landscape:text-4xl leading-tight ${accent ? "text-primary" : ""}`}>{score}</div>
       </div>
       <div className="flex items-center gap-1 tablet-landscape-lg:gap-1.5 ml-auto shrink-0">
         <Button
           variant="ghost"
           size="sm"
-          className="h-9 w-9 p-0 text-sm font-bold text-muted-foreground border border-dashed border-muted-foreground/30 hover:text-destructive hover:border-destructive/40"
+          className="h-9 w-9 duo-landscape:h-11 duo-landscape:w-11 p-0 text-sm font-bold text-muted-foreground border border-dashed border-muted-foreground/30 hover:text-destructive hover:border-destructive/40"
           onClick={() => onAdd(-1)}
           title="Subtract 1 (correct a mistake)"
         >
@@ -5042,13 +5057,13 @@ function ScoreControl({ label, score, onAdd, accent }: { label: string; score: n
         <Button
           variant="secondary"
           size="sm"
-          className="h-11 w-11 p-0 text-base font-bold"
+          className="h-11 w-11 duo-landscape:h-13 duo-landscape:w-13 p-0 text-base duo-landscape:text-lg font-bold"
           onClick={() => onAdd(1)}
         >
           +1
         </Button>
-        <Button variant="secondary" size="sm" className="h-11 w-11 p-0 text-base font-bold" onClick={() => onAdd(2)}>+2</Button>
-        <Button variant="secondary" size="sm" className="h-11 w-11 p-0 text-base font-bold" onClick={() => onAdd(3)}>+3</Button>
+        <Button variant="secondary" size="sm" className="h-11 w-11 duo-landscape:h-13 duo-landscape:w-13 p-0 text-base duo-landscape:text-lg font-bold" onClick={() => onAdd(2)}>+2</Button>
+        <Button variant="secondary" size="sm" className="h-11 w-11 duo-landscape:h-13 duo-landscape:w-13 p-0 text-base duo-landscape:text-lg font-bold" onClick={() => onAdd(3)}>+3</Button>
       </div>
     </div>
   );
@@ -5056,14 +5071,14 @@ function ScoreControl({ label, score, onAdd, accent }: { label: string; score: n
 
 function SingleStatCounter({ label, value, onInc, onDec }: any) {
   return (
-    <div className="flex flex-col border rounded-lg overflow-hidden bg-muted/20">
-      <div className="bg-muted text-center py-1 text-xs font-bold tracking-widest text-muted-foreground">{label}</div>
-      <div className="flex-1 flex items-center justify-center p-2 tablet-landscape-lg:p-1">
-        <div className="font-mono text-2xl tablet-landscape-lg:text-lg font-bold">{value}</div>
+    <div className="flex flex-col duo-landscape:grid duo-landscape:grid-cols-[auto_1fr] border rounded-lg overflow-hidden bg-muted/20">
+      <div className="bg-muted text-center py-1 text-xs duo-landscape:flex duo-landscape:items-center duo-landscape:px-3 duo-landscape:text-sm font-bold tracking-widest text-muted-foreground">{label}</div>
+      <div className="flex-1 flex items-center justify-center p-2 tablet-landscape-lg:p-1 duo-landscape:py-0.5">
+        <div className="font-mono text-2xl tablet-landscape-lg:text-lg duo-landscape:text-xl font-bold">{value}</div>
       </div>
-      <div className="grid grid-cols-2 divide-x border-t">
-        <Button variant="ghost" className="rounded-none h-12 tablet-landscape-lg:h-9 active:bg-muted" onClick={onDec}>-</Button>
-        <Button variant="ghost" className="rounded-none h-12 tablet-landscape-lg:h-9 active:bg-muted" onClick={onInc}>+</Button>
+      <div className="grid grid-cols-2 duo-landscape:col-span-2 divide-x border-t">
+        <Button variant="ghost" className="rounded-none h-12 tablet-landscape-lg:h-9 duo-landscape:h-15 duo-landscape:text-2xl active:bg-muted" onClick={onDec}>-</Button>
+        <Button variant="ghost" className="rounded-none h-12 tablet-landscape-lg:h-9 duo-landscape:h-15 duo-landscape:text-2xl active:bg-muted" onClick={onInc}>+</Button>
       </div>
     </div>
   );

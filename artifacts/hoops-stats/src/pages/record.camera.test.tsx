@@ -144,6 +144,18 @@ describe("recording page camera", () => {
     expect(films[0]).toMatchObject({ width: 1280, height: 720 });
   });
 
+  it("holds the page at normal zoom while recording, and only then", async () => {
+    document.head.innerHTML = '<meta name="viewport" content="width=device-width, initial-scale=1.0" />';
+    const viewport = document.querySelector<HTMLMetaElement>('meta[name="viewport"]')!;
+    device(867, 669, "landscape-secondary", 270);
+    Object.assign(camera, { width: 1920, height: 1080 });
+    await record();
+    expect(viewport.content).toContain("maximum-scale=1");
+    const stop = [...document.querySelectorAll("button")].find(b => b.textContent?.trim() === "Stop");
+    await act(async () => stop!.click());
+    expect(viewport.content).toBe("width=device-width, initial-scale=1.0");
+  });
+
   it("ordinary iPhone, both ways: films the frame as it comes", async () => {
     device(844, 390, "landscape-primary", 90);
     Object.assign(camera, { width: 1280, height: 720 });

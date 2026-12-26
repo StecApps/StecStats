@@ -28,6 +28,27 @@
  */
 @custom-variant tablet-landscape-lg (@media (orientation: landscape) and (pointer: coarse) and (min-width: 1000px));
 
+/*
+ * iPhone Duo's inner screen held sideways: an 867-951px wide page (iOS keeps
+ * the strip under the clock and camera out of a home-screen app's page), too
+ * narrow for `tablet-landscape-lg` and far taller than a phone on its side
+ * (440px at most). It has room for a wider scoring column with bigger targets.
+ */
+@custom-variant duo-landscape (@media (orientation: landscape) and (pointer: coarse) and (min-width: 780px) and (max-width: 999px) and (min-height: 500px));
+
+/* iOS zooms the page in on a text field under 16px and never zooms back out,
+ * which pushes the recording screen's controls off the edge. Kept out of a
+ * layer so it wins over the text-sm utilities on fields. */
+@media (pointer: coarse) {
+  input, textarea, select {
+    font-size: max(16px, 1em);
+  }
+
+  input.text-lg {
+    font-size: 1.125rem;
+  }
+}
+
 /* Short touch viewports need a setup form, not the desktop-sized chrome.
  * Scope this to game setup; the full-screen recording overlay keeps its own
  * camera/scoring layout, and full-height tablets/desktops remain unchanged. */
