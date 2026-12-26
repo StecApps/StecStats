@@ -103,6 +103,28 @@
 .sh-steps strong { font-size: 20px; line-height: 1.3; }
 .sh-steps li span { max-width: 34em; color: #3b2814; }
 
+.sh-film { padding: 68px 0; border-bottom: 1px solid var(--line); }
+.sh-film .sh-wrap { display: grid; gap: 34px; align-items: center; }
+.sh-film h2 { max-width: 15ch; }
+.sh-film p { max-width: 36em; margin-top: 16px; color: var(--soft); }
+.sh-film .sh-button { margin-top: 26px; }
+.sh-filmshot { padding: 12px 12px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
+.sh-filmshot-frame { position: relative; overflow: hidden; border-radius: 7px; aspect-ratio: 16 / 9; background: #22211e; }
+.sh-filmshot-frame img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.sh-filmshot-frame b { position: absolute; bottom: 10px; left: 10px; padding: 3px 10px; border-radius: 4px; background: rgba(12, 11, 9, .8); font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.sh-reelbar { position: relative; height: 26px; margin: 12px 4px 4px; }
+.sh-reelbar::before, .sh-reelbar i { position: absolute; top: 11px; left: 0; height: 4px; border-radius: 4px; background: rgba(242, 238, 227, .2); content: ""; }
+.sh-reelbar::before { width: 100%; }
+.sh-reelbar i { background: var(--orange); }
+.sh-reelbar em { position: absolute; top: 3px; width: 5px; height: 20px; margin-left: -2px; border-radius: 3px; box-shadow: 0 0 0 2px var(--panel); }
+.sh-filmshot li { display: flex; align-items: center; gap: 10px; padding: 9px 4px; border-top: 1px solid var(--line); font-size: 16px; font-weight: 600; }
+.sh-filmshot li:first-child { border-top: 0; }
+.sh-filmshot li em { width: 9px; height: 9px; border-radius: 50%; }
+.sh-filmshot li span { width: 52px; color: var(--soft); font-weight: 400; font-variant-numeric: tabular-nums; }
+.sh-tap-make { background: #4fb377; }
+.sh-tap-miss { background: #e0796a; }
+.sh-tap-other { background: #6fb1de; }
+
 .sh-plans { padding: 68px 0; }
 .sh-plans-list { display: grid; gap: 16px; margin-top: 30px; }
 .sh-plans article { display: flex; flex-direction: column; gap: 18px; padding: 24px 22px; border: 1px solid var(--line); border-radius: 12px; }
@@ -148,6 +170,7 @@
 @media (min-width: 860px) {
   .sh-steps ol { grid-template-columns: repeat(3, 1fr); gap: 36px; }
   .sh-gets-list { grid-template-columns: repeat(3, 1fr); gap: 36px; }
+  .sh-film .sh-wrap { grid-template-columns: 1fr 1fr; gap: 64px; }
   .sh-faq .sh-wrap { display: grid; grid-template-columns: .7fr 1.3fr; gap: 48px; }
   .sh-faq .sh-wrap > div { margin-top: 0; }
 }
