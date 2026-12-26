@@ -340,6 +340,24 @@ export default function RecordScreen() {
             {startingGame ? 'Starting…' : recordVideo ? 'Start & Record' : 'Start Game'}
           </Text>
         </TouchableOpacity>
+
+        {/* Android only until iPhone's file access has been built and tested. */}
+        {Platform.OS === 'android' ? (
+          <TouchableOpacity
+            onPress={() => router.push('/tag-film' as any)}
+            style={[styles.filmRow, { borderColor: colors.border, backgroundColor: colors.card }]}
+            activeOpacity={0.75}
+            accessibilityRole="button"
+            testID="open-upload-film"
+          >
+            <Ionicons name="film-outline" size={22} color={colors.primary} />
+            <View style={styles.toggleText}>
+              <Text style={[styles.toggleTitle, { color: colors.foreground }]}>Already have the film?</Text>
+              <Text style={[styles.filmSub, { color: colors.mutedForeground }]}>Play it back and tap the stats</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color={colors.mutedForeground} />
+          </TouchableOpacity>
+        ) : null}
       </ScrollView>
     </View>
   );
@@ -478,6 +496,18 @@ function makeStyles(colors: any, insets: any) {
       height: 58,
       borderRadius: 16,
     },
+    filmRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 14,
+      minHeight: 64,
+      borderRadius: 14,
+      borderWidth: 1,
+      paddingHorizontal: 16,
+      paddingVertical: 12,
+      marginTop: 18,
+    },
+    filmSub: { fontSize: 14, fontFamily: 'Inter_400Regular' },
     startText: { fontSize: 18, fontFamily: 'Inter_700Bold', color: '#fff' },
   });
 }

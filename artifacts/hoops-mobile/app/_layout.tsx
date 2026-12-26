@@ -34,6 +34,7 @@ import { PendingPhotoRetry } from '@/components/PendingPhotoRetry';
 import { useOfflineQueueSync } from '@/lib/useOfflineQueueSync';
 import { ReelDownloadProvider } from '@/lib/reelDownloadManager';
 import { FirstRunGate } from '@/lib/FirstRunGate';
+import { mayAskForNotifications, onFirstSavedGame } from '@/lib/notificationTiming';
 
 SplashScreen.preventAutoHideAsync();
 import { Platform, AppState } from 'react-native';
@@ -204,6 +205,7 @@ function RootLayoutNav() {
           name="game/[id]"
           options={{ presentation: 'card', headerShown: true, title: '', headerBackTitle: 'Games' }}
         />
+        <Stack.Screen name="tag-film" options={{ animation: 'slide_from_right' }} />
         <Stack.Screen
           name="welcome"
           options={{ presentation: 'fullScreenModal', animation: 'slide_from_bottom' }}
@@ -333,7 +335,7 @@ function NativePushNotificationSetup() {
         type _Perms = { granted: boolean };
         const existing = await Notifications.getPermissionsAsync() as unknown as _Perms;
         let isGranted = existing.granted;
-        if (!isGranted) {
+        if (!isGranted && await mayAskForNotifications()) {
           const requested = await Notifications.requestPermissionsAsync() as unknown as _Perms;
           isGranted = requested.granted;
         }
@@ -391,9 +393,11 @@ function NativePushNotificationSetup() {
     const foreground = AppState.addEventListener('change', (state) => {
       if (state === 'active') void registerPushToken();
     });
+    const stopWaiting = onFirstSavedGame(() => void registerPushToken());
     return () => {
       cancelled = true;
       foreground.remove();
+      stopWaiting();
     };
   }, [isSignedIn, getToken]);
 

@@ -69,11 +69,23 @@ function appConfigForOtaRuntime(app, runtimeVersion) {
 
 function parseReleaseOptions(args = []) {
   let runtimeVersion;
+  let platform;
   let dryRun = false;
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index];
     if (arg === '--dry-run') {
       dryRun = true;
+      continue;
+    }
+    // Both phones share one runtime, so an update meant for Google Play would
+    // also reach the build Apple is reviewing unless the platform is named.
+    if (arg === '--platform' || arg.startsWith('--platform=')) {
+      const value = arg === '--platform' ? args[index + 1] : arg.slice('--platform='.length);
+      if (platform || !['android', 'ios', 'all'].includes(value)) {
+        throw new Error('Production guard stopped: --platform must be android, ios or all and may be used once.');
+      }
+      platform = value;
+      if (arg === '--platform') index += 1;
       continue;
     }
     if (arg === '--runtime') {
@@ -93,7 +105,7 @@ function parseReleaseOptions(args = []) {
     }
     throw new Error(`Production guard stopped: unsupported option ${arg}.`);
   }
-  return { runtimeVersion, dryRun };
+  return { runtimeVersion, dryRun, ...(platform ? { platform } : {}) };
 }
 
 function walkSourceFiles(directory) {
