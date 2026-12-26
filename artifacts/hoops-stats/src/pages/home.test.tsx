@@ -1,0 +1,37 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { Router } from "wouter";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import Home, { tallyShots } from "./home";
+
+vi.mock("@/lib/marketingFunnel", () => ({ trackSignupCtaClick: vi.fn() }));
+
+const page = () => renderToStaticMarkup(<Router ssrPath="/"><Home /></Router>);
+
+describe("home page", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("leads with live viewing and says plainly that stats are tapped by hand", () => {
+    const html = page();
+    expect(html).toContain("Family watches live");
+    expect(html).toContain("Does it track stats by itself from the video?");
+    expect(html).toContain("No. You tap each play");
+    expect(html.match(/<h1/g)).toHaveLength(1);
+    expect(html).toContain('href="/sign-up"');
+  });
+
+  it("keeps the Google Play badge off until it is switched on", () => {
+    expect(page()).not.toContain("play.google.com");
+  });
+});
+
+describe("tallyShots", () => {
+  it("adds points and keeps free throws out of field goals", () => {
+    expect(tallyShots([])).toEqual({ points: 0, fieldMade: 0, fieldTried: 0 });
+    expect(tallyShots([
+      { type: "three", made: true },
+      { type: "two", made: false },
+      { type: "free", made: true },
+      { type: "free", made: false },
+    ])).toEqual({ points: 4, fieldMade: 1, fieldTried: 2 });
+  });
+});

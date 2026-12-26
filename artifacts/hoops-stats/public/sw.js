@@ -1,34 +1,89 @@
-const CACHE = "stec-stats-v2";
-const SHELL = ["/", "/favicon.svg", "/icon-192.png", "/icon-512.png", "/site.webmanifest"];
+// StecStats service worker.
+// - Pages: always ask the server first, so a publish shows up on the next open.
+//   Fall back to the saved app shell with no signal.
+// - Built files (/assets/): their names change with every publish, so a saved
+//   copy is always right and opens instantly.
+// - Never touches /api, uploads, video or other websites.
+const SHELL_CACHE = "stec-shell-v3";
+const ASSET_CACHE = "stec-assets-v1";
+const MAX_ASSETS = 150;
+const SHELL = ["/", "/site.webmanifest", "/icon-192.png", "/logo.png"];
 
-self.addEventListener("install", (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)));
+self.addEventListener("install", (event) => {
+  event.waitUntil(caches.open(SHELL_CACHE).then((cache) => cache.addAll(SHELL)));
   self.skipWaiting();
 });
 
-self.addEventListener("activate", (e) => {
-  e.waitUntil(
-    caches.keys().then((keys) =>
-      Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))
-    )
+self.addEventListener("activate", (event) => {
+  const keep = [SHELL_CACHE, ASSET_CACHE];
+  event.waitUntil(
+    caches.keys()
+      .then((keys) => Promise.all(keys.filter((key) => !keep.includes(key)).map((key) => caches.delete(key))))
+      .then(() => self.clients.claim()),
   );
-  self.clients.claim();
 });
 
-self.addEventListener("fetch", (e) => {
-  const url = new URL(e.request.url);
-  if (e.request.method !== "GET") return;
-  if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/api/live")) return;
+// The host answers a missing file with the home page, so check what came back.
+function isRealFile(response) {
+  return response.ok && response.type === "basic" &&
+    !(response.headers.get("content-type") || "").includes("text/html");
+}
 
-  e.respondWith(
-    fetch(e.request)
-      .then((res) => {
-        if (res.ok && res.type === "basic") {
-          const copy = res.clone();
-          caches.open(CACHE).then((c) => c.put(e.request, copy));
-        }
-        return res;
-      })
-      .catch(() => caches.match(e.request))
-  );
+async function trim(cache) {
+  const keys = await cache.keys();
+  await Promise.all(keys.slice(0, Math.max(0, keys.length - MAX_ASSETS)).map((key) => cache.delete(key)));
+}
+
+async function fromAssets(request) {
+  const cache = await caches.open(ASSET_CACHE);
+  const saved = await cache.match(request);
+  if (saved) return saved;
+  const response = await fetch(request);
+  if (isRealFile(response)) {
+    await cache.put(request, response.clone()).then(() => trim(cache)).catch(() => {});
+  }
+  return response;
+}
+
+async function fromShell(request) {
+  try {
+    const response = await fetch(request);
+    if (response.ok && response.type === "basic") {
+      const copy = response.clone();
+      caches.open(SHELL_CACHE).then((cache) => cache.put("/", copy)).catch(() => {});
+    }
+    return response;
+  } catch (error) {
+    const saved = await caches.match("/", { cacheName: SHELL_CACHE });
+    if (saved) return saved;
+    throw error;
+  }
+}
+
+async function fromNetwork(request) {
+  try {
+    return await fetch(request);
+  } catch (error) {
+    const saved = await caches.match(request);
+    if (saved) return saved;
+    throw error;
+  }
+}
+
+self.addEventListener("fetch", (event) => {
+  const { request } = event;
+  const url = new URL(request.url);
+  if (request.method !== "GET" || url.origin !== self.location.origin) return;
+  if (url.pathname === "/api" || url.pathname.startsWith("/api/")) return;
+  if (url.pathname === "/version.json" || request.headers.has("range")) return;
+
+  // Standalone files such as /print-cards.html are pages of their own.
+  if (request.mode === "navigate") {
+    if (/\.[a-z0-9]+$/i.test(url.pathname)) return;
+    event.respondWith(fromShell(request));
+  } else if (url.pathname.startsWith("/assets/")) {
+    event.respondWith(fromAssets(request));
+  } else {
+    event.respondWith(fromNetwork(request));
+  }
 });

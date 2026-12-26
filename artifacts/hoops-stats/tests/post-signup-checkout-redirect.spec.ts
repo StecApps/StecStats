@@ -13,7 +13,7 @@
  *
  * Relevant files:
  *   artifacts/hoops-stats/src/pages/pricing.tsx  (PENDING_CHECKOUT_KEY, encodeCheckoutIntent, decodeCheckoutIntent)
- *   artifacts/hoops-stats/src/App.tsx             (PendingCheckoutResumer)
+ *   artifacts/hoops-stats/src/signed-in-app.tsx   (PendingCheckoutResumer)
  */
 
 import { test, expect, type Page, type BrowserContext } from "@playwright/test";

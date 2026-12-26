@@ -1,49 +1,42 @@
-import { useEffect, useRef, useState, useCallback, Component, useSyncExternalStore } from "react";
-import PrintCards from "./pages/print-cards";
-import CardRender from "./pages/card-render";
+import { useEffect, useRef, useState, useCallback, Component } from "react";
 import type { ReactNode, ErrorInfo } from "react";
-import { Switch, Route, Redirect, Link, useLocation, Router as WouterRouter } from "wouter";
+import { Switch, Route, Redirect, useLocation, Router as WouterRouter } from "wouter";
 import { QueryClient, QueryClientProvider, useQueryClient } from "@tanstack/react-query";
-import { ClerkProvider, SignIn, SignUp, Show, useAuth, useClerk, useUser } from "@clerk/react";
+import { ClerkProvider, SignIn, SignUp, useAuth, useClerk, useUser } from "@clerk/react";
 import { publishableKeyFromHost } from "@clerk/react/internal";
 import { shadcn } from "@clerk/themes";
-import { useListPlayers, useCreateCheckoutSession } from "@workspace/api-client-react";
-import { Loader2, RefreshCw, CheckCircle2, AlertCircle, X } from "lucide-react";
+import { Loader2, RefreshCw } from "lucide-react";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { useToast } from "@/hooks/use-toast";
-import { backgroundUpload } from "@/lib/backgroundUpload";
-import { deleteSession } from "@/lib/recordingStore";
-import { pendingRecordingSessions, preparePendingRecording, readPendingQueue, removePendingEntry } from "@/lib/pendingVideoRecovery";
-import { uploadRecordingParts } from "@/lib/recordingVideo";
-import NotFound from "@/pages/not-found";
 import Home from "@/pages/home";
-import BasketballStatsTemplate from "@/pages/basketball-stats-template";
-import MarketLab from "@/pages/market-lab";
-import Pricing, { PENDING_CHECKOUT_KEY, FAILED_CHECKOUT_KEY, encodeCheckoutIntent, decodeCheckoutIntent } from "@/pages/pricing";
-import Onboarding from "@/pages/onboarding";
-import Dashboard from "@/pages/dashboard";
-import Games from "@/pages/games";
-import RecordGame from "@/pages/record";
-import ImportData from "@/pages/import";
-import TagFilm from "@/pages/tag-film";
-import Billing from "@/pages/billing";
-import PrivacyPolicy from "@/pages/privacy";
-import TermsOfService from "@/pages/terms";
-import AccountDeletion from "@/pages/account-deletion";
-import WatchStream from "@/pages/watch";
-import GamePublic from "@/pages/game-public";
-import AdminFeedback from "@/pages/admin";
-import Layout from "@/components/layout";
-import FeedbackButton from "@/components/feedback-button";
-import PlayerProfile from "@/pages/player-profile";
-import HighlightPublic, { LowlightPublic, FilmPublic } from "@/pages/highlight-public";
-import {
-  rememberTrialCheckoutSelection,
-  trackSignupStarted,
-  trackSignupCompleted,
-} from "@/lib/marketingFunnel";
+import { trackSignupStarted } from "@/lib/marketingFunnel";
 import { captureAdsAttributionFromUrl, getPendingAdsAttribution, submitPendingAdsAttribution } from "@/lib/adsAttribution";
+import { hasSessionHint, isInstalledApp } from "@/lib/installedApp";
+import { lazyPage, PageFallback, PageSpinner } from "@/lib/lazyPage";
+
+// Only the home page ships in the first download. Everything else arrives when
+// it's opened, so an ad click or a shared link isn't held up by the recorder.
+const loadSignedInApp = () => import("@/signed-in-app");
+const SignedInApp = lazyPage(loadSignedInApp);
+const FeedbackButton = lazyPage(() => import("@/components/feedback-button"));
+const BasketballStatsTemplate = lazyPage(() => import("@/pages/basketball-stats-template"));
+const MarketLab = import.meta.env.DEV ? lazyPage(() => import("@/pages/market-lab")) : null;
+const Pricing = lazyPage(() => import("@/pages/pricing"));
+const PrintCards = lazyPage(() => import("@/pages/print-cards"));
+const CardRender = lazyPage(() => import("@/pages/card-render"));
+const PrivacyPolicy = lazyPage(() => import("@/pages/privacy"));
+const TermsOfService = lazyPage(() => import("@/pages/terms"));
+const AccountDeletion = lazyPage(() => import("@/pages/account-deletion"));
+const WatchStream = lazyPage(() => import("@/pages/watch"));
+const GamePublic = lazyPage(() => import("@/pages/game-public"));
+const AdminFeedback = lazyPage(() => import("@/pages/admin"));
+const PlayerProfile = lazyPage(() => import("@/pages/player-profile"));
+const HighlightPublic = lazyPage(() => import("@/pages/highlight-public"));
+const LowlightPublic = lazyPage(() => import("@/pages/highlight-public").then((m) => ({ default: m.LowlightPublic })));
+const FilmPublic = lazyPage(() => import("@/pages/highlight-public").then((m) => ({ default: m.FilmPublic })));
+
+// Pages that say the same thing to everyone. They never wait for the server.
+const STATIC_PATHS = new Set(["/", "/pricing", "/privacy", "/terms", "/account-deletion", "/basketball-stats-template"]);
 
 const queryClient = new QueryClient();
 
@@ -51,6 +44,8 @@ const queryClient = new QueryClient();
 // Clerk can route a visitor into sign-up or another authentication redirect.
 if (typeof window !== "undefined") {
   captureAdsAttributionFromUrl(window.location.href);
+  // Someone who is already signed in is headed for their dashboard.
+  if (hasSessionHint()) void loadSignedInApp().catch(() => {});
 }
 
 // Shared logo mark used by all full-screen fallback screens
@@ -78,8 +73,10 @@ function AppLoadingScreen() {
   );
 }
 
-// Shown when the API is unreachable — gate screen (server not ready yet)
+// Shown when the API is unreachable: either the phone is offline or the server
+// isn't ready yet.
 function ServerWaitScreen({ onRetry }: { onRetry: () => void }) {
+  const offline = typeof navigator !== "undefined" && navigator.onLine === false;
   return (
     <div style={{
       minHeight: "100dvh", display: "flex", flexDirection: "column",
@@ -90,10 +87,12 @@ function ServerWaitScreen({ onRetry }: { onRetry: () => void }) {
       <LogoMark />
       <div>
         <p style={{ color: "hsl(0,0%,98%)", fontWeight: 700, fontSize: 18, margin: "0 0 6px" }}>
-          STEC STATS
+          {offline ? "You're offline" : "Connecting to StecStats"}
         </p>
-        <p style={{ color: "hsl(24,6%,70%)", fontSize: 14, margin: 0 }}>
-          Server starting up…
+        <p style={{ color: "hsl(24,6%,70%)", fontSize: 14, margin: 0, maxWidth: 320 }}>
+          {offline
+            ? "Game video saved on this device is still here. It uploads after you're back online."
+            : "This usually takes a few seconds."}
         </p>
       </div>
       <Loader2 style={{ width: 28, height: 28, color: "hsl(15,100%,55%)", animation: "spin 1s linear infinite" }} />
@@ -109,8 +108,8 @@ function ServerWaitScreen({ onRetry }: { onRetry: () => void }) {
         <RefreshCw style={{ width: 18, height: 18 }} />
         Try again
       </button>
-      <p style={{ color: "hsl(24,6%,50%)", fontSize: 12, margin: 0 }}>
-        Retrying automatically every few seconds…
+      <p style={{ color: "hsl(24,6%,62%)", fontSize: 12, margin: 0 }}>
+        Trying again every few seconds
       </p>
     </div>
   );
@@ -160,19 +159,22 @@ function AppCrashScreen({ onRetry, errorMsg }: { onRetry: () => void; errorMsg?:
 
 class AppErrorBoundary extends Component<
   { children: ReactNode },
-  { crashMsg: string | null }
+  { crashMsg: string | null; needsReload: boolean }
 > {
   constructor(props: { children: ReactNode }) {
     super(props);
-    this.state = { crashMsg: null };
+    this.state = { crashMsg: null, needsReload: false };
   }
   static getDerivedStateFromError(err: Error) {
-    return { crashMsg: `${err.name}: ${err.message}` };
+    const needsReload = err.name === "PageLoadError";
+    return { crashMsg: needsReload ? err.message : `${err.name}: ${err.message}`, needsReload };
   }
   componentDidCatch(err: Error, _info: ErrorInfo) {
     try { localStorage.setItem("__stec_last_crash", `${err.name}: ${err.message}`); } catch {}
   }
   handleRetry = () => {
+    // React keeps a failed page download failed until the page is loaded again.
+    if (this.state.needsReload) { window.location.reload(); return; }
     this.setState({ crashMsg: null });
   };
   render() {
@@ -183,7 +185,12 @@ class AppErrorBoundary extends Component<
   }
 }
 
+/**
+ * Holds pages that need our data until the server answers. The check also runs
+ * behind the static pages, so the server is awake by the time someone signs up.
+ */
 function ServerReadinessGate({ children }: { children: React.ReactNode }) {
+  const [location] = useLocation();
   const [status, setStatus] = useState<"checking" | "ready" | "unreachable">("checking");
 
   const check = useCallback(async () => {
@@ -224,6 +231,7 @@ function ServerReadinessGate({ children }: { children: React.ReactNode }) {
     check();
   }, [check]);
 
+  if (STATIC_PATHS.has(location)) return <>{children}</>;
   if (status === "checking") return <AppLoadingScreen />;
   if (status === "unreachable") return <ServerWaitScreen onRetry={softRetry} />;
   return <>{children}</>;
@@ -260,9 +268,8 @@ const clerkAppearance = {
   theme: shadcn,
   cssLayerName: "clerk",
   options: {
-    logoPlacement: "inside" as const,
-    logoLinkUrl: basePath || "/",
-    logoImageUrl: `${window.location.origin}${basePath}/logo.png`,
+    // The page already shows the logo above the form.
+    logoPlacement: "none" as const,
   },
   variables: {
     colorPrimary: "hsl(15, 100%, 55%)",
@@ -284,6 +291,8 @@ const clerkAppearance = {
     headerTitle: "text-foreground font-display text-3xl",
     headerSubtitle: "text-muted-foreground",
     socialButtonsBlockButtonText: "text-foreground",
+    // Apple's mark is black by default and disappears on our dark card.
+    socialButtonsProviderIcon__apple: "invert",
     formFieldLabel: "text-foreground",
     footerActionLink: "text-primary hover:text-primary/90",
     footerActionText: "text-muted-foreground",
@@ -291,8 +300,6 @@ const clerkAppearance = {
     identityPreviewEditButton: "text-primary",
     formFieldSuccessText: "text-foreground",
     alertText: "text-foreground",
-    logoBox: "flex justify-center py-4",
-    logoImage: "h-10 w-auto max-w-[200px] object-contain",
     socialButtonsBlockButton: "border-border hover:bg-accent",
     formButtonPrimary: "bg-primary hover:bg-primary/90 text-primary-foreground",
     formFieldInput: "bg-input text-foreground border-border",
@@ -305,195 +312,25 @@ const clerkAppearance = {
   },
 };
 
-function HomeRedirect() {
-  return (
-    <>
-      <Show when="signed-in">
-        <Redirect to="/dashboard" />
-      </Show>
-      <Show when="signed-out">
-        <Home />
-      </Show>
-    </>
-  );
-}
-
-// Fired-once checkout resumption for a user who picked a plan on the public
-// pricing page while signed out, then completed sign-up. Reads the pending
-// interval left in sessionStorage and immediately kicks off Stripe Checkout.
-function PendingCheckoutResumer() {
-  const { toast } = useToast();
-  const checkout = useCreateCheckoutSession();
-  const startedRef = useRef(false);
-
+// Shown while sign-in loads. If it never does (blocked script, dropped signal),
+// say so instead of leaving a blank screen.
+function AuthPendingScreen() {
+  const [slow, setSlow] = useState(false);
   useEffect(() => {
-    if (startedRef.current) return;
-    const intent = decodeCheckoutIntent(sessionStorage.getItem(PENDING_CHECKOUT_KEY));
-    if (!intent) return;
-    startedRef.current = true;
-    sessionStorage.removeItem(PENDING_CHECKOUT_KEY);
-    checkout
-      .mutateAsync({ data: { interval: intent.interval, tier: intent.tier } })
-      .then((res) => {
-        rememberTrialCheckoutSelection(intent.tier, intent.interval);
-        window.location.href = res.url;
-      })
-      .catch(() => {
-        try { localStorage.setItem(FAILED_CHECKOUT_KEY, encodeCheckoutIntent(intent)); } catch {}
-        toast({
-          title: "Checkout didn't open",
-          description: "No worries — head to Billing to start your free trial.",
-          variant: "destructive",
-        });
-      });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    const timer = setTimeout(() => setSlow(true), 10_000);
+    return () => clearTimeout(timer);
   }, []);
-
-  return null;
+  return slow ? <ServerWaitScreen onRetry={() => window.location.reload()} /> : <AppLoadingScreen />;
 }
 
-// Routes a brand-new signed-in user (no players yet) into the guided
-// onboarding flow instead of dropping them straight onto an empty dashboard.
-function OnboardingGate({ children }: { children: React.ReactNode }) {
-  const [location] = useLocation();
-  const { data: players, isLoading } = useListPlayers();
-
-  if (isLoading) {
-    return (
-      <div className="flex-1 flex items-center justify-center py-20">
-        <Loader2 className="w-8 h-8 animate-spin text-primary" />
-      </div>
-    );
-  }
-
-  const hasPlayers = (players?.length ?? 0) > 0;
-
-  if (!hasPlayers && location !== "/onboarding") {
-    return <Redirect to="/onboarding" />;
-  }
-
-  return <>{children}</>;
-}
-
-function VideoUploadBanner() {
-  const state = useSyncExternalStore(
-    backgroundUpload.subscribe,
-    backgroundUpload.getSnapshot,
-  );
-  if (!state) return null;
-
-  return (
-    <div className="fixed bottom-20 md:bottom-4 right-4 z-50 bg-zinc-900 border border-zinc-700 rounded-xl p-3 shadow-2xl flex items-center gap-3 w-72">
-      {state.status === "waiting" && (
-        <div>
-          <p className="text-sm font-medium text-white">Waiting for internet</p>
-          <p className="text-xs text-zinc-400">Your video will upload when Wi-Fi or internet returns. Keep StecStats open, or reopen it to resume.</p>
-          <p className="text-xs text-zinc-400 mt-1">Highlights and lowlights start automatically after upload for tagged plays.</p>
-        </div>
-      )}
-      {state.status === "uploading" && (
-        <>
-          <Loader2 className="w-4 h-4 animate-spin text-orange-500 flex-shrink-0" />
-          <div className="flex-1 min-w-0">
-            <p className="text-sm font-medium text-white">Uploading game video</p>
-            <div className="mt-1.5 h-1.5 bg-zinc-700 rounded-full overflow-hidden">
-              <div
-                className="h-full bg-orange-500 rounded-full transition-all duration-300"
-                style={{ width: `${state.progress}%` }}
-              />
-            </div>
-            <p className="text-xs text-zinc-400 mt-0.5">{state.progress}% · vs {state.opponent}</p>
-          </div>
-          {/* Let the user cancel a stalled upload so they can move somewhere
-              with better signal and tap Retry, instead of waiting 10 minutes
-              for the timeout. */}
-          <button
-            onClick={() => backgroundUpload.cancel()}
-            className="text-zinc-500 hover:text-white ml-1 shrink-0"
-            aria-label="Cancel upload"
-            title="Cancel and retry later"
-          >
-            <X className="w-3.5 h-3.5" />
-          </button>
-        </>
-      )}
-      {state.status === "attaching" && (
-        <>
-          <Loader2 className="w-4 h-4 animate-spin text-orange-500 flex-shrink-0" />
-          <div>
-            <p className="text-sm font-medium text-white">Saving video…</p>
-            <p className="text-xs text-zinc-400">vs {state.opponent}</p>
-          </div>
-        </>
-      )}
-      {state.status === "done" && (
-        <>
-          {state.recordingStatus === "verified"
-            ? <CheckCircle2 className="w-4 h-4 text-green-500 flex-shrink-0" />
-            : <AlertCircle className="w-4 h-4 text-amber-400 flex-shrink-0" />}
-          <div>
-            <p className="text-sm font-medium text-white">
-              {state.recordingStatus === "incomplete" ? "Upload saved — recording incomplete"
-                : state.recordingStatus === "verified" ? "Video saved — coverage checked" : "Upload saved — recording unverified"}
-            </p>
-            <p className="text-xs text-zinc-400">{state.recordingMessage || "Footage coverage matches the expected recording timeline. Reels use the tagged plays on film."}</p>
-            <Link href={`/record/${state.gameId}?video=film`} className="text-xs text-orange-400 underline">View saved recording status</Link>
-          </div>
-          <button onClick={() => backgroundUpload.dismiss()} className="text-zinc-500 hover:text-white ml-1 shrink-0" aria-label="Dismiss upload result">
-            <X className="w-3.5 h-3.5" />
-          </button>
-        </>
-      )}
-      {state.status === "retrying" && (
-        <>
-          <RefreshCw className="w-4 h-4 animate-spin text-orange-400 flex-shrink-0" />
-          <div className="flex-1 min-w-0">
-            <p className="text-sm font-medium text-white">Retrying upload…</p>
-            <p className="text-xs text-zinc-400">Attempt {(state.retryAttempt ?? 1) + 1} of 3 · vs {state.opponent}</p>
-          </div>
-        </>
-      )}
-      {state.status === "failed" && (
-        <>
-          <AlertCircle className="w-4 h-4 text-red-400 flex-shrink-0" />
-          <div className="flex-1 min-w-0">
-            <p className="text-sm font-medium text-white">Upload failed</p>
-            <p className="text-xs text-zinc-400">{state.error ?? "Check your connection and tap Retry"}</p>
-            <p className="text-xs text-zinc-400 mt-1">Keep StecStats open. Upload retries when internet returns; reopen StecStats if you leave.</p>
-          </div>
-          {backgroundUpload.hasRetry() && (
-            <button
-              onClick={() => backgroundUpload.retry()}
-              className="flex items-center gap-1 text-orange-400 hover:text-orange-300 ml-1 text-xs font-semibold whitespace-nowrap"
-              aria-label="Retry upload"
-            >
-              <RefreshCw className="w-3 h-3" />
-              Retry
-            </button>
-          )}
-          <button
-            onClick={() => backgroundUpload.dismiss()}
-            className="text-zinc-500 hover:text-white ml-1"
-            aria-label="Dismiss"
-          >
-            <X className="w-3.5 h-3.5" />
-          </button>
-        </>
-      )}
-    </div>
-  );
-}
-
-
-function SignupConversionTracker() {
-  const { user, isLoaded } = useUser();
-
-  useEffect(() => {
-    if (!isLoaded || !user) return;
-    trackSignupCompleted(user.id, user.createdAt?.getTime());
-  }, [isLoaded, user]);
-
-  return null;
+// A visitor sees the home page straight away. Only someone who looks signed in
+// waits for sign-in to load before going to their dashboard.
+function HomeRedirect() {
+  const { isLoaded, isSignedIn } = useAuth();
+  const [expectSignedIn] = useState(() => hasSessionHint());
+  if (isLoaded && isSignedIn) return <Redirect to="/dashboard" />;
+  if (!isLoaded && expectSignedIn) return <AuthPendingScreen />;
+  return <Home />;
 }
 
 function AdsAttributionSubmitter() {
@@ -553,143 +390,19 @@ function AdsAttributionSubmitter() {
   return null;
 }
 
-/**
- * On mount, picks up any game recordings that were saved but whose video
- * upload didn't complete (network drop, page reload, app close). Processes
- * them in sequence so all games from a multi-game session are recovered, not
- * just the most-recently saved one.
- */
-export function PendingVideoUploadRecoverer() {
-  const startedRef = useRef(false);
-
-  useEffect(() => {
-    const recover = () => {
-    if (startedRef.current) return;
-    if (navigator.onLine === false) return;
-
-    const queue = readPendingQueue();
-    if (queue.length === 0) return;
-
-    // Age alone is not permission to delete the only remaining copy.
-    const fresh = queue;
-
-    // Don't double-start if backgroundUpload is already running for the first
-    // entry in the queue (e.g. this component unmounted and remounted).
-    const current = backgroundUpload.getSnapshot();
-    if (current && ["waiting", "uploading", "retrying", "attaching"].includes(current.status)) return;
-    // Respect an explicit cancellation until Retry is tapped or the app reopens.
-    if (current?.status === "failed" && current.error?.startsWith("Upload cancelled")) return;
-
-    startedRef.current = true;
-
-    // Process all pending entries in sequence. Each awaits the previous so
-    // the upload banner only shows one game at a time.
-    (async () => {
-      for (const pending of fresh) {
-        try {
-          const recording = await preparePendingRecording(pending);
-          if (recording.kind === "attached") {
-            // Replay attachment so a response lost after linking the video (or
-            // a transient queueing failure) still starts its eligible reels.
-            const gameRes = await fetch(`/api/games/${pending.gameId}`);
-            if (!gameRes.ok) continue;
-            const game = await gameRes.json();
-            if (game.id !== pending.gameId || !game.videoObjectPath ||
-                game.videoObjectPath === pending.previousVideoObjectPath) continue;
-            await backgroundUpload.start(pending.gameId, pending.opponent, async () => game.videoObjectPath, async objectPath => {
-              const attached = await fetch(`/api/games/${pending.gameId}/video`, {
-                method: "PATCH",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ videoObjectPath: objectPath, expectedRecordingDurationMs: pending.expectedRecordingDurationMs }),
-              });
-              if (!attached.ok) throw new Error("Failed to confirm recovered video");
-              const result = await attached.json();
-              removePendingEntry(pending.gameId);
-              pendingRecordingSessions(pending).forEach(session => { deleteSession(session.sessionId).catch(() => {}); });
-              queryClient.invalidateQueries();
-              return result;
-            });
-            continue;
-          }
-
-          if (recording.kind !== "ready") continue;
-          const { gameId, opponent } = pending;
-
-          // Await so the next game in the queue only starts after this one
-          // completes or fails. On network failure the banner shows Retry;
-          // once dismissed the loop continues to the next game.
-          await backgroundUpload.start(
-            gameId,
-            opponent,
-            (onProgress, signal) => uploadRecordingParts(recording.parts, onProgress, signal),
-            async (objectPath) => {
-              const patchRes = await fetch(`/api/games/${gameId}/video`, {
-                method: "PATCH",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ videoObjectPath: objectPath, expectedRecordingDurationMs: pending.expectedRecordingDurationMs }),
-              });
-              if (!patchRes.ok) throw new Error("Failed to attach video to game");
-              const result = await patchRes.json();
-              pendingRecordingSessions(pending).forEach(session => {
-                deleteSession(session.sessionId).catch(() => {});
-              });
-              removePendingEntry(gameId);
-              queryClient.invalidateQueries();
-              // The server queued eligible reels before confirming attachment.
-              return result;
-            },
-          );
-        } catch {
-          // Network/parse error on this entry — leave it in localStorage for
-          // the next app load to retry.
-        }
-      }
-      startedRef.current = false;
-    })();
-    };
-    recover();
-    window.addEventListener("online", recover);
-    window.addEventListener("focus", recover);
-    window.addEventListener("stec:recording-ready", recover);
-    return () => {
-      window.removeEventListener("online", recover);
-      window.removeEventListener("focus", recover);
-      window.removeEventListener("stec:recording-ready", recover);
-    };
-  }, []);
-
-  return null;
+function ProtectedApp() {
+  const { isLoaded, isSignedIn } = useAuth();
+  if (!isLoaded) return <AuthPendingScreen />;
+  // The home-screen app goes to sign-in; a browser visitor goes to the home page.
+  if (!isSignedIn) return <Redirect to={isInstalledApp() ? "/sign-in" : "/"} />;
+  return <SignedInApp />;
 }
 
-function ProtectedApp() {
-  return (
-    <>
-      <Show when="signed-in">
-        <PendingCheckoutResumer />
-        <PendingVideoUploadRecoverer />
-        <SignupConversionTracker />
-        <Layout>
-          <OnboardingGate>
-            <Switch>
-              <Route path="/dashboard" component={Dashboard} />
-              <Route path="/games" component={Games} />
-              <Route path="/onboarding" component={Onboarding} />
-              <Route path="/record" component={RecordGame} />
-              <Route path="/record/:id" component={RecordGame} />
-              <Route path="/tag-film" component={TagFilm} />
-              <Route path="/import" component={ImportData} />
-              <Route path="/billing" component={Billing} />
-              <Route component={NotFound} />
-            </Switch>
-          </OnboardingGate>
-        </Layout>
-        <VideoUploadBanner />
-      </Show>
-      <Show when="signed-out">
-        <Redirect to="/" />
-      </Show>
-    </>
-  );
+// The home page has its own contact link, and the button used to cover its demo.
+function FeedbackButtonSlot() {
+  const [location] = useLocation();
+  if (location === "/") return null;
+  return <PageFallback fallback={null}><FeedbackButton /></PageFallback>;
 }
 
 function SignInPage() {
@@ -699,7 +412,7 @@ function SignInPage() {
         <img src="/logo.png" alt="StecStats" className="h-12 w-auto object-contain drop-shadow-[0_0_12px_rgba(249,115,22,0.5)]" />
         <p className="mt-1 text-xs text-muted-foreground">StecStats by Stecco LLC</p>
       </div>
-      <SignIn routing="path" path={`${basePath}/sign-in`} signUpUrl={`${basePath}/sign-up`} />
+      <SignIn routing="path" path={`${basePath}/sign-in`} signUpUrl={`${basePath}/sign-up`} fallback={<PageSpinner />} />
     </div>
   );
 }
@@ -712,7 +425,7 @@ function SignUpPage() {
   return (
     <div className="flex min-h-[100dvh] flex-col items-center justify-center bg-background px-4 gap-6">
       <img src="/logo.png" alt="StecStats" className="h-12 w-auto object-contain drop-shadow-[0_0_12px_rgba(249,115,22,0.5)]" />
-      <SignUp routing="path" path={`${basePath}/sign-up`} signInUrl={`${basePath}/sign-in`} />
+      <SignUp routing="path" path={`${basePath}/sign-up`} signInUrl={`${basePath}/sign-in`} fallback={<PageSpinner />} />
     </div>
   );
 }
@@ -750,14 +463,14 @@ function ClerkProviderWithRoutes() {
       localization={{
         signIn: {
           start: {
-            title: "Welcome back, coach",
-            subtitle: "Sign in to access your team dashboard",
+            title: "Welcome back",
+            subtitle: "Sign in to see your player's games and stats",
           },
         },
         signUp: {
           start: {
             title: "Create your account",
-            subtitle: "Set up your private team dashboard",
+            subtitle: "Free for one player. No credit card.",
           },
         },
       }}
@@ -768,28 +481,32 @@ function ClerkProviderWithRoutes() {
         <ClerkQueryClientCacheInvalidator />
         <AdsAttributionSubmitter />
         <TooltipProvider>
-          <Switch>
-            <Route path="/watch/:code" component={WatchStream} />
-            <Route path="/player/:shareToken" component={PlayerProfile} />
-            <Route path="/game/:shareToken" component={GamePublic} />
-        <Route path="/film/:shareToken" component={FilmPublic} />
-        <Route path="/highlight/:shareToken" component={HighlightPublic} />
-            <Route path="/lowlight/:shareToken" component={LowlightPublic} />
-            <Route path="/privacy" component={PrivacyPolicy} />
-            <Route path="/terms" component={TermsOfService} />
-            <Route path="/account-deletion" component={AccountDeletion} />
-            <Route path="/pricing" component={Pricing} />
-            <Route path="/basketball-stats-template" component={BasketballStatsTemplate} />
-            <Route path="/print-cards" component={PrintCards} />
-            <Route path="/card-render" component={CardRender} />
-            <Route path="/admin" component={AdminFeedback} />
-            {import.meta.env.DEV && <Route path="/market-lab" component={MarketLab} />}
-            <Route path="/" component={HomeRedirect} />
-            <Route path="/sign-in/*?" component={SignInPage} />
-            <Route path="/sign-up/*?" component={SignUpPage} />
-            <Route component={ProtectedApp} />
-          </Switch>
-          <FeedbackButton />
+          <ServerReadinessGate>
+            <PageFallback fallback={<AppLoadingScreen />}>
+              <Switch>
+                <Route path="/watch/:code" component={WatchStream} />
+                <Route path="/player/:shareToken" component={PlayerProfile} />
+                <Route path="/game/:shareToken" component={GamePublic} />
+                <Route path="/film/:shareToken" component={FilmPublic} />
+                <Route path="/highlight/:shareToken" component={HighlightPublic} />
+                <Route path="/lowlight/:shareToken" component={LowlightPublic} />
+                <Route path="/privacy" component={PrivacyPolicy} />
+                <Route path="/terms" component={TermsOfService} />
+                <Route path="/account-deletion" component={AccountDeletion} />
+                <Route path="/pricing" component={Pricing} />
+                <Route path="/basketball-stats-template" component={BasketballStatsTemplate} />
+                <Route path="/print-cards" component={PrintCards} />
+                <Route path="/card-render" component={CardRender} />
+                <Route path="/admin" component={AdminFeedback} />
+                {MarketLab && <Route path="/market-lab" component={MarketLab} />}
+                <Route path="/" component={HomeRedirect} />
+                <Route path="/sign-in/*?" component={SignInPage} />
+                <Route path="/sign-up/*?" component={SignUpPage} />
+                <Route component={ProtectedApp} />
+              </Switch>
+            </PageFallback>
+            <FeedbackButtonSlot />
+          </ServerReadinessGate>
           <Toaster />
         </TooltipProvider>
       </QueryClientProvider>
@@ -800,11 +517,9 @@ function ClerkProviderWithRoutes() {
 function App() {
   return (
     <AppErrorBoundary>
-      <ServerReadinessGate>
-        <WouterRouter base={basePath}>
-          <ClerkProviderWithRoutes />
-        </WouterRouter>
-      </ServerReadinessGate>
+      <WouterRouter base={basePath}>
+        <ClerkProviderWithRoutes />
+      </WouterRouter>
     </AppErrorBoundary>
   );
 }

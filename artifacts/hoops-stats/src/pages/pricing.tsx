@@ -10,36 +10,8 @@ import { Check, Sparkles, Loader2 } from "lucide-react";
 import MarketingHeader from "@/components/marketing-header";
 import { useToast } from "@/hooks/use-toast";
 import { trackEvent } from "@/lib/analytics";
-import { clearPendingCheckoutIntent, PENDING_CHECKOUT_KEY } from "@/lib/checkout-intent";
+import { clearPendingCheckoutIntent, encodeCheckoutIntent, PENDING_CHECKOUT_KEY } from "@/lib/checkout-intent";
 import { rememberTrialCheckoutSelection } from "@/lib/marketingFunnel";
-
-export { PENDING_CHECKOUT_KEY };
-export const FAILED_CHECKOUT_KEY = "stec-failed-checkout";
-
-export type CheckoutIntent = { interval: "month" | "year" | "season_pass"; tier: "pro" | "premium" };
-
-export function encodeCheckoutIntent(intent: CheckoutIntent): string {
-  return JSON.stringify(intent);
-}
-
-export function decodeCheckoutIntent(raw: string | null): CheckoutIntent | null {
-  if (!raw) return null;
-  try {
-    const parsed = JSON.parse(raw);
-    if (
-      (parsed.interval === "month" || parsed.interval === "year" || parsed.interval === "season_pass") &&
-      (parsed.tier === "pro" || parsed.tier === "premium")
-    ) {
-      return parsed as CheckoutIntent;
-    }
-  } catch {
-    // legacy plain-string format (interval only) — treat as pro
-    if (raw === "month" || raw === "year") {
-      return { interval: raw, tier: "pro" };
-    }
-  }
-  return null;
-}
 
 import { FREE_FEATURES, PRO_FEATURES, getPaywallCopy } from "@workspace/plan-copy";
 

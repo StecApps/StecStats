@@ -1,4 +1,4 @@
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import path from "path";
@@ -28,9 +28,25 @@ if (!isBuild && !basePath) {
   );
 }
 
+// Written to /version.json and compiled into the app, so a home-screen copy
+// that has been open for days can tell that a newer version was published.
+const appBuild = isBuild ? new Date().toISOString() : "dev";
+
+function versionFile(): Plugin {
+  return {
+    name: "stec-version-file",
+    apply: "build",
+    generateBundle() {
+      this.emitFile({ type: "asset", fileName: "version.json", source: JSON.stringify({ build: appBuild }) });
+    },
+  };
+}
+
 export default defineConfig({
   base: basePath,
+  define: { __APP_BUILD__: JSON.stringify(appBuild) },
   plugins: [
+    versionFile(),
     react(),
     tailwindcss({ optimize: false }),
     runtimeErrorOverlay(),

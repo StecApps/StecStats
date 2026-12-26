@@ -2,16 +2,22 @@
 <html lang="en" class="dark">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1" />
-    <title>StecStats | Youth Basketball Stats &amp; Game Video</title>
-    <meta name="description" content="Track youth basketball stats, record games, and share highlights from your phone or tablet browser. Start free with StecStats — no app store download needed." />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>StecStats | Basketball stats, game video and live viewing for families</title>
+    <meta name="description" content="Keep your player's basketball stats from the bleachers, film the game, share highlight reels and let family watch live from anywhere. Free for one player." />
     <meta name="robots" content="index, follow" />
-    <meta property="og:title" content="StecStats | Youth Basketball Stats &amp; Game Video" />
-    <meta property="og:description" content="Track youth basketball stats, record games, and share highlights in your browser. Start free — no app store download needed." />
+    <meta property="og:site_name" content="StecStats" />
+    <meta property="og:title" content="StecStats: be there for every bucket" />
+    <meta property="og:description" content="Keep your player's stats, film the game and let family watch live from anywhere. Free for one player." />
     <meta property="og:type" content="website" />
+    <meta property="og:image" content="https://stecstats.com/opengraph.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="StecStats: be there for every bucket" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="StecStats | Youth Basketball Stats &amp; Game Video" />
-    <meta name="twitter:description" content="Track youth basketball stats, record games, and share highlights in your browser. Start free — no app store download needed." />
+    <meta name="twitter:title" content="StecStats: be there for every bucket" />
+    <meta name="twitter:description" content="Keep your player's stats, film the game and let family watch live from anywhere. Free for one player." />
+    <meta name="twitter:image" content="https://stecstats.com/opengraph.jpg" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="icon" href="/favicon.ico" sizes="any" />
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
@@ -23,7 +29,7 @@
     <meta name="apple-mobile-web-app-title" content="StecStats" />
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Teko:wght@400;600;700&family=Inter:wght@400;500;600;700;800&family=Space+Mono:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet">
     <!-- Google tag (gtag.js) -->
     <script async src="https://www.googletagmanager.com/gtag/js?id=AW-11081270024"></script>
     <script>
@@ -34,7 +40,9 @@
     </script>
   </head>
   <body>
-    <div id="root"></div>
+    <!-- Shown until the app draws, so nobody sees an empty screen. React replaces it. -->
+    <div id="root"><div style="min-height:100vh;display:flex;align-items:center;justify-content:center;background:#11110f"><img src="/logo.png" alt="StecStats" width="214" height="43" /></div></div>
+    <noscript>StecStats needs JavaScript turned on to work.</noscript>
     <script type="module" src="/src/main.tsx"></script>
     <script>
       if ("serviceWorker" in navigator) {

@@ -1,203 +1,266 @@
 import './home.css';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Link } from 'wouter';
-import { ArrowRight, ChevronDown, RotateCcw, Undo2, LockKeyhole, CircleHelp, Play } from 'lucide-react';
-import { DemoShotCounter as StatCounter } from '@/components/marketing/demo-shot-counter';
+import { ArrowRight, Check, RotateCcw, Undo2, X } from 'lucide-react';
+import { FREE_FEATURES, PRO_FEATURES } from '@workspace/plan-copy';
 import { clearPendingCheckoutIntent } from '@/lib/checkout-intent';
 import { trackEvent } from '@/lib/analytics';
 import { trackSignupCtaClick } from '@/lib/marketingFunnel';
 import { GooglePlayBadge, GooglePlayTrademark } from '@/components/google-play-badge';
 
 type ShotType = 'two' | 'three' | 'free';
-type ShotCounts = Record<ShotType, { made: number; attempt: number }>;
-type ScoringAction = { type: ShotType; made: boolean };
+type Shot = { type: ShotType; made: boolean };
 
+const SHOTS: { type: ShotType; label: string; play: string; points: number }[] = [
+  { type: 'two', label: '2-pointer', play: '2PT', points: 2 },
+  { type: 'three', label: '3-pointer', play: '3PT', points: 3 },
+  { type: 'free', label: 'Free throw', play: 'FT', points: 1 },
+];
+const shotInfo = (type: ShotType) => SHOTS.find((shot) => shot.type === type)!;
 
-const openingCounts: ShotCounts = {
-  two: { made: 4, attempt: 6 },
-  three: { made: 0, attempt: 2 },
-  free: { made: 0, attempt: 0 },
-};
+// The sample game is already under way when a visitor arrives.
+const OPENING_SHOTS: Shot[] = [
+  { type: 'two', made: true }, { type: 'two', made: true }, { type: 'three', made: false },
+  { type: 'two', made: false }, { type: 'two', made: true },
+];
+const OPENING_TEAM_SCORE = 26;
+const OPPONENT_SCORE = 27;
 
-const pointsFor = (counts: ShotCounts) => counts.two.made * 2 + counts.three.made * 3 + counts.free.made;
+export function tallyShots(shots: Shot[]) {
+  const made = shots.filter((shot) => shot.made);
+  const field = shots.filter((shot) => shot.type !== 'free');
+  return {
+    points: made.reduce((sum, shot) => sum + shotInfo(shot.type).points, 0),
+    fieldMade: field.filter((shot) => shot.made).length,
+    fieldTried: field.length,
+  };
+}
 
-export default function Home() {
-  const [actions, setActions] = useState<ScoringAction[]>([]);
-  const [notice, setNotice] = useState('');
-  const demoEngagementTracked = useRef(false);
-  // The demo stays entirely in memory and never writes a real game.
-  const shots = useMemo(() => actions.reduce<ShotCounts>((counts, action) => {
-    counts[action.type].attempt += 1;
-    counts[action.type].made += action.made ? 1 : 0;
-    return counts;
-  }, structuredClone(openingCounts)), [actions]);
-  const points = pointsFor(shots);
-  useEffect(() => {
-    if (!notice) return;
-    const timer = window.setTimeout(() => setNotice(''), 1600);
-    return () => window.clearTimeout(timer);
-  }, [notice, actions]);
-  const playerScoreAtOpen = pointsFor(openingCounts);
-  const teamScore = 26 + points - playerScoreAtOpen;
-  const totalMade = shots.two.made + shots.three.made;
-  const totalAttempts = shots.two.attempt + shots.three.attempt;
+const FAQ: { q: string; a: string }[] = [
+  {
+    q: 'Does it track stats by itself from the video?',
+    a: "No. You tap each play and StecStats does the adding up. You can tap during the game, or later while you play back film you've uploaded.",
+  },
+  {
+    q: 'Does family need an account to watch live?',
+    a: 'No. You send them a link and it opens in the browser on their phone, tablet or computer.',
+  },
+  {
+    q: 'Can I use film I already have?',
+    a: 'Yes. Upload it, press play and tap what happens. The stats are free. Saving the film and making reels from it needs Pro.',
+  },
+  {
+    q: 'What do I need to use it?',
+    a: 'A phone or tablet with a browser. You can put StecStats on your home screen so it opens like any other app. There is an Android app on Google Play too.',
+  },
+  {
+    q: 'What happens to my stats if I cancel Pro?',
+    a: 'Your saved stats stay on your account, and you go back to the Free plan.',
+  },
+];
 
-  const recordShot = (type: ShotType, made: boolean) => {
-    if (!demoEngagementTracked.current) {
-      demoEngagementTracked.current = true;
-      trackEvent("sample_scoring_demo_used", { location: "home" });
+function SignupLink({ location, className, children }: { location: Parameters<typeof trackSignupCtaClick>[0]; className: string; children: React.ReactNode }) {
+  return (
+    <Link
+      href="/sign-up"
+      onClick={() => { trackSignupCtaClick(location); clearPendingCheckoutIntent(); }}
+      className={className}
+    >
+      {children}
+    </Link>
+  );
+}
+
+/** One tap on the parent's pad changes what the family sees. Nothing is saved. */
+function LiveDemo() {
+  const [taps, setTaps] = useState<Shot[]>([]);
+  const used = useRef(false);
+  const stats = useMemo(() => tallyShots([...OPENING_SHOTS, ...taps]), [taps]);
+  const teamScore = OPENING_TEAM_SCORE + tallyShots(taps).points;
+  const recent = taps.slice(-2);
+
+  const tap = (type: ShotType, made: boolean) => {
+    if (!used.current) {
+      used.current = true;
+      trackEvent('sample_scoring_demo_used', { location: 'home' });
     }
-    setActions((current) => [...current, { type, made }]);
-    setNotice(made ? 'Made shot added' : 'Miss recorded');
-  };
-
-  const undoAction = (actionIndex: number) => {
-    const action = actions[actionIndex];
-    if (!action) return;
-    setActions((current) => current.filter((_, index) => index !== actionIndex));
-    setNotice('Last tap undone');
-  };
-
-  const undoLast = () => undoAction(actions.length - 1);
-  const undoType = (type: ShotType, made: boolean) => {
-    setActions(current => {
-      const index = current.map(action => action.type === type && action.made === made).lastIndexOf(true);
-      return index < 0 ? current : current.filter((_, position) => position !== index);
-    });
-    setNotice('Tap undone');
-  };
-
-  const resetDemo = () => {
-    setActions([]);
-    setNotice('Demo reset');
+    setTaps((current) => [...current, { type, made }]);
   };
 
   return (
-    <div className="dark stec-home scoring-first">
-      <header className="sf-header">
-        <div className="sf-header-inner">
-          <Link href="/" className="sf-brand" aria-label="StecStats home">
-            <img src="/logo.png" alt="StecStats" />
+    <section className="sh-demo" aria-label="Try it with a sample game">
+      <figure className="sh-screen">
+        <div className="sh-video">
+          <picture>
+            <source type="image/webp" srcSet="/images/home-game-still-800.webp 800w, /images/home-game-still.webp 1280w" sizes="(max-width: 900px) 100vw, 660px" />
+            <img src="/images/home-game-still.jpg" width="1280" height="720" fetchPriority="high" alt="Youth basketball game filmed from the stands" />
+          </picture>
+          <span className="sh-live">Live</span>
+          <ul className="sh-plays" aria-live="polite">
+            {recent.map((shot, index) => (
+              <li key={taps.length - recent.length + index}>
+                <b>{shotInfo(shot.type).play} {shot.made ? 'made' : 'missed'}</b> Jordan Lee
+              </li>
+            ))}
+          </ul>
+          <div className="sh-scorebug">
+            <span>Westside</span><strong>{teamScore}</strong>
+            <i aria-hidden="true" />
+            <strong>{OPPONENT_SCORE}</strong><span>Riverside</span>
+          </div>
+        </div>
+        <figcaption>What family sees, wherever they are</figcaption>
+      </figure>
+
+      <div className="sh-pad">
+        <div className="sh-pad-top">
+          <div>
+            <p className="sh-pad-title">What you tap from your seat</p>
+            <p className="sh-pad-hint">Sample game. Go ahead, tap one.</p>
+          </div>
+          <dl className="sh-line">
+            <div><dt>PTS</dt><dd>{stats.points}</dd></div>
+            <div><dt>FG</dt><dd>{stats.fieldMade}/{stats.fieldTried}</dd></div>
+          </dl>
+        </div>
+        <div className="sh-shots">
+          {SHOTS.map((shot) => (
+            <div key={shot.type} role="group" aria-label={shot.label}>
+              <p>{shot.label}</p>
+              <button type="button" className="sh-make" onClick={() => tap(shot.type, true)}><Check size={18} aria-hidden="true" /> Make</button>
+              <button type="button" className="sh-miss" onClick={() => tap(shot.type, false)}><X size={18} aria-hidden="true" /> Miss</button>
+            </div>
+          ))}
+        </div>
+        <div className="sh-pad-foot">
+          <button type="button" onClick={() => setTaps((current) => current.slice(0, -1))} disabled={!taps.length}><Undo2 size={16} aria-hidden="true" /> Undo</button>
+          <button type="button" onClick={() => setTaps([])} disabled={!taps.length}><RotateCcw size={16} aria-hidden="true" /> Start over</button>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+export default function Home() {
+  return (
+    <div className="dark stec-home">
+      <header className="sh-header">
+        <div className="sh-wrap">
+          <Link href="/" className="sh-brand" aria-label="StecStats home">
+            <img src="/logo.png" alt="StecStats" width="856" height="171" />
           </Link>
-          <nav className="sf-nav" aria-label="Main navigation">
+          <nav aria-label="Main navigation">
             <Link href="/pricing">Pricing</Link>
             <Link href="/sign-in">Sign in</Link>
-            <Link href="/sign-up" onClick={() => { trackSignupCtaClick("home_header"); clearPendingCheckoutIntent(); }} className="sf-nav-cta">Start free <ArrowRight size={15} /></Link>
+            <SignupLink location="home_header" className="sh-button sh-button-small">Start free</SignupLink>
           </nav>
         </div>
       </header>
 
       <main>
-        <section className="sf-stage">
-          <div className="sf-stage-inner">
-            <div className="sf-intro">
-              <div className="sf-eyebrow"><span className="sf-eyebrow-dot" /> A better view from the bleachers</div>
-              <h1>Every bucket.<br /><em>Right there.</em></h1>
-              <p className="sf-intro-copy">A simple game log for the player you came to watch.</p>
-              <div className="sf-intro-actions">
-                <Link href="/sign-up" onClick={() => { trackSignupCtaClick("home_hero"); clearPendingCheckoutIntent(); }} className="sf-primary-cta">Create a free account <ArrowRight size={16} /></Link>
-                <span className="sf-no-card">No credit card</span>
-              </div>
-              <GooglePlayBadge />
-              <div className="sf-free-note">
-                <span className="sf-check">✓</span>
-                <span><strong>Free to follow one player</strong><br />One team · current-season stats</span>
-              </div>
-              <div className="sf-pro-note">
-                <LockKeyhole size={14} />
-                <span>Multi-team career stats and video are Pro. <Link href="/pricing">Try Pro free for 14 days</Link>.</span>
+        <section className="sh-hero">
+          <div className="sh-wrap">
+            <div className="sh-intro">
+              <h1>Be there for <em>every bucket.</em></h1>
+              <p>Keep your player&apos;s stats from the bleachers, film the game, and let family watch live when they can&apos;t make the trip.</p>
+              <div className="sh-actions">
+                <SignupLink location="home_hero" className="sh-button">Start free <ArrowRight size={18} aria-hidden="true" /></SignupLink>
+                <span>Free for one player.<br />No credit card.</span>
               </div>
             </div>
-
-            <section className="sf-demo" aria-label="Interactive sample scoring demonstration">
-              <div className="sf-demo-topline">
-                <div className="sf-live-label"><span className="sf-demo-dot" /> DEMO <span className="sf-demo-sep">/</span> SAMPLE GAME</div>
-                <button className="sf-reset" type="button" onClick={resetDemo} aria-label="Reset sample game">
-                  <RotateCcw size={14} /> Reset
-                </button>
-              </div>
-
-              <div className="sf-game-snapshot" aria-label="Still frame from a StecStats basketball game clip with a sample score overlay">
-                <img src="/images/home-game-still.jpg" width="1280" height="720" decoding="async" fetchPriority="high" alt="Youth basketball players on court during a real StecStats game clip" />
-                <div className="sf-video-sheen" />
-                <div className="sf-clip-caption"><Play size={12} fill="currentColor" /><span>GAME CLIP</span><i /> FRAME FROM A REAL GAME</div>
-                <div className="sf-video-scorebug">
-                  <span className="sf-scorebug-label">SAMPLE SCORE OVERLAY</span>
-                  <div className="sf-scorebug-match">
-                    <span>WESTSIDE</span><strong>{teamScore}</strong><i>–</i><strong>24</strong><span>RIVERSIDE</span>
-                  </div>
-                  <span className="sf-scorebug-clock">Q3 · 04:18</span>
-                </div>
-              </div>
-
-              <div className="sf-scoreboard">
-                <div className="sf-game-meta">
-                  <span>WESTSIDE SPARKS U13</span>
-                  <span className="sf-quarter">Q3 <i /> 04:18</span>
-                  <span>RIVERSIDE</span>
-                </div>
-                <div className="sf-scoreline">
-                  <div className="sf-side-score"><span className="sf-team-mark">W</span><strong>{teamScore}</strong></div>
-                  <div className="sf-score-dash">:</div>
-                  <div className="sf-side-score sf-opponent"><strong>24</strong><span className="sf-team-mark">R</span></div>
-                </div>
-                <div className="sf-player-line">
-                  <div className="sf-player-avatar">MC</div>
-                  <div className="sf-player-name"><strong>Maya Chen</strong><span>#12 · GUARD</span></div>
-                  <div className="sf-player-stat"><strong>{points}</strong><span>PTS</span></div>
-                  <div className="sf-player-stat"><strong>{totalMade}/{totalAttempts}</strong><span>FG</span></div>
-                  <div className="sf-player-stat sf-pct"><strong>{totalAttempts ? Math.round((totalMade / totalAttempts) * 100) : 0}%</strong><span>FG%</span></div>
-                </div>
-              </div>
-
-              <div className="sf-counter-heading">
-                <div><span className="sf-counter-title">Log a shot</span><span className="sf-counter-subtitle">Tap the result as it happens</span></div>
-                <div className="sf-count-hint"><span>MADE</span><span className="sf-count-slash">/</span><span>ATT</span></div>
-              </div>
-              <div className="sf-counters">
-                <div className="sf-counter-wrap">
-                  <StatCounter canUndoMake={actions.some(a => a.type === 'two' && a.made)} canUndoMiss={actions.some(a => a.type === 'two' && !a.made)} label="2-POINT" made={shots.two.made} attempt={shots.two.attempt} onMake={() => recordShot('two', true)} onMiss={() => recordShot('two', false)} onUndoMake={() => undoType('two', true)} onUndoMiss={() => undoType('two', false)} />
-                </div>
-                <div className="sf-counter-wrap">
-                  <StatCounter canUndoMake={actions.some(a => a.type === 'three' && a.made)} canUndoMiss={actions.some(a => a.type === 'three' && !a.made)} label="3-POINT" made={shots.three.made} attempt={shots.three.attempt} onMake={() => recordShot('three', true)} onMiss={() => recordShot('three', false)} onUndoMake={() => undoType('three', true)} onUndoMiss={() => undoType('three', false)} />
-                </div>
-                <div className="sf-counter-wrap sf-free-throw">
-                  <StatCounter canUndoMake={actions.some(a => a.type === 'free' && a.made)} canUndoMiss={actions.some(a => a.type === 'free' && !a.made)} label="FREE THROW" made={shots.free.made} attempt={shots.free.attempt} onMake={() => recordShot('free', true)} onMiss={() => recordShot('free', false)} onUndoMake={() => undoType('free', true)} onUndoMiss={() => undoType('free', false)} />
-                </div>
-              </div>
-              <div className="sf-demo-footer">
-                <button className="sf-undo" type="button" onClick={undoLast} disabled={!actions.length}><Undo2 size={14} /> Undo last tap</button>
-                <span className="sf-privacy"><CircleHelp size={13} /> Sample data only. Not a live game.</span>
-                <span className={`sf-notice ${notice ? 'is-visible' : ''}`} role="status">{notice}</span>
-              </div>
-            </section>
-          </div>
-          <div className="sf-stage-bottom">
-            <span>MADE FOR THE PARENTS IN THE STANDS</span>
-            <ChevronDown size={15} />
-            <span>Simple to start. Easy to keep.</span>
+            <LiveDemo />
           </div>
         </section>
 
-        <section className="sf-proof" aria-label="What you get">
-          <div className="sf-proof-inner">
-            <div className="sf-proof-lead"><span className="sf-section-mark">01</span><strong>One player.<br />A season of progress.</strong></div>
-            <div className="sf-proof-item"><span className="sf-proof-icon">01</span><div><strong>Track the game</strong><span>Shots, rebounds, assists and more.</span></div></div>
-            <div className="sf-proof-item"><span className="sf-proof-icon">02</span><div><strong>See the season</strong><span>Game-by-game stats, in one place.</span></div></div>
-            <div className="sf-proof-end"><Link href="/sign-up" onClick={() => { trackSignupCtaClick("home_proof"); clearPendingCheckoutIntent(); }}>Keep their season <ArrowRight size={15} /></Link></div>
+        <section className="sh-gets" aria-labelledby="gets-title">
+          <div className="sh-wrap">
+            <h2 id="gets-title">One phone at the game. Everybody gets something.</h2>
+            <div className="sh-gets-list">
+              <article>
+                <span className="sh-plan sh-plan-pro">Pro</span>
+                <h3>Family watches live</h3>
+                <p>Send one link. Grandparents tap it and see the game with the score on screen. They don&apos;t need an app or an account.</p>
+              </article>
+              <article>
+                <span className="sh-plan sh-plan-pro">Pro</span>
+                <h3>Your player gets a reel</h3>
+                <p>The plays you tap become clips. After the game StecStats puts them together into a highlight reel you can share.</p>
+              </article>
+              <article>
+                <span className="sh-plan">Free</span>
+                <h3>You get the season</h3>
+                <p>Points, shooting, rebounds, assists, steals and blocks, game by game. Pro keeps every team and every season together.</p>
+              </article>
+            </div>
+          </div>
+        </section>
+
+        <section className="sh-steps" aria-labelledby="steps-title">
+          <div className="sh-wrap">
+            <h2 id="steps-title">How game day goes</h2>
+            <ol>
+              <li><strong>Add your player</strong><span>A name and a team is all it takes. Do it in the parking lot.</span></li>
+              <li><strong>Tap what happens</strong><span>Make, miss, rebound, assist. Missed one? Undo it and keep watching.</span></li>
+              <li><strong>Save the game</strong><span>The box score is there when the buzzer sounds, and it adds to the season.</span></li>
+            </ol>
+          </div>
+        </section>
+
+        <section className="sh-plans" aria-labelledby="plans-title">
+          <div className="sh-wrap">
+            <h2 id="plans-title">Start free. Add Pro when you want video.</h2>
+            <div className="sh-plans-list">
+              <article>
+                <h3>Free</h3>
+                <ul>{FREE_FEATURES.map((feature) => <li key={feature}>{feature}</li>)}</ul>
+                <SignupLink location="home_plans" className="sh-button sh-button-quiet">Start free</SignupLink>
+              </article>
+              <article className="sh-pro">
+                <h3>Pro</h3>
+                <ul>{PRO_FEATURES.map((feature) => <li key={feature}>{feature}</li>)}</ul>
+                <Link href="/pricing" className="sh-button">Try Pro free for 14 days</Link>
+                <small>The trial needs a card and renews unless you cancel before it ends.</small>
+              </article>
+            </div>
+          </div>
+        </section>
+
+        <section className="sh-faq" aria-labelledby="faq-title">
+          <div className="sh-wrap">
+            <h2 id="faq-title">Good questions</h2>
+            <div>
+              {FAQ.map(({ q, a }) => (
+                <details key={q} onToggle={(event) => { if (event.currentTarget.open) trackEvent('home_faq_opened', { question: q }); }}>
+                  <summary>{q}</summary>
+                  <p>{a}</p>
+                </details>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        <section className="sh-last">
+          <div className="sh-wrap">
+            <h2>Next game, don&apos;t lose count.</h2>
+            <SignupLink location="home_footer" className="sh-button">Start free <ArrowRight size={18} aria-hidden="true" /></SignupLink>
+            <GooglePlayBadge />
           </div>
         </section>
       </main>
 
-      <footer className="sf-footer">
-        <span className="sf-footer-brand">StecStats <i /> Basketball, kept close. <i /> © Stecco LLC</span>
-        <GooglePlayTrademark />
-        <nav aria-label="Legal">
-          <Link href="/privacy">Privacy Policy</Link>
-          <Link href="/terms">Terms of Service</Link>
-          <Link href="/account-deletion">Account Deletion</Link>
-        </nav>
-        <Link href="/basketball-stats-template">Free stats templates</Link>
+      <footer className="sh-footer">
+        <div className="sh-wrap">
+          <nav aria-label="Footer">
+            <Link href="/pricing">Pricing</Link>
+            <Link href="/basketball-stats-template">Free stat sheets</Link>
+            <a href="mailto:support@stecstats.com">Contact us</a>
+            <Link href="/privacy">Privacy Policy</Link>
+            <Link href="/terms">Terms of Service</Link>
+            <Link href="/account-deletion">Account Deletion</Link>
+          </nav>
+          <p>StecStats by Stecco LLC</p>
+          <GooglePlayTrademark />
+        </div>
       </footer>
     </div>
   );

@@ -1,25 +1,23 @@
 {
+  "id": "/",
   "name": "StecStats",
   "short_name": "StecStats",
-  "description": "Basketball stats, video recording & live streaming for coaches",
-  "start_url": "/",
+  "description": "Keep your player's basketball stats, film the game and let family watch live.",
+  "start_url": "/dashboard?source=homescreen",
   "scope": "/",
   "display": "standalone",
-  "orientation": "portrait",
+  "orientation": "any",
   "background_color": "#0a0807",
   "theme_color": "#0a0807",
+  "categories": ["sports"],
   "icons": [
-    {
-      "src": "/icon-192.png",
-      "sizes": "192x192",
-      "type": "image/png",
-      "purpose": "any maskable"
-    },
-    {
-      "src": "/icon-512.png",
-      "sizes": "512x512",
-      "type": "image/png",
-      "purpose": "any maskable"
-    }
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-maskable-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+    { "src": "/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Record a game", "short_name": "Record", "url": "/record", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Games", "url": "/games", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] }
   ]
 }

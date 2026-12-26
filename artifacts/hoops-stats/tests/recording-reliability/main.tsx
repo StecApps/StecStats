@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Router, Route, Switch } from "wouter";
 import RecordGame from "../../src/pages/record";
-import { PendingVideoUploadRecoverer } from "../../src/App";
+import { PendingVideoUploadRecoverer } from "../../src/signed-in-app";
 import { Toaster } from "../../src/components/ui/toaster";
 import { TooltipProvider } from "../../src/components/ui/tooltip";
 import { backgroundUpload } from "../../src/lib/backgroundUpload";

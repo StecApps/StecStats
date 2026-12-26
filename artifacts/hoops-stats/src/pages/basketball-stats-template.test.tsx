@@ -10,6 +10,7 @@ const tracking = vi.hoisted(() => ({
 
 vi.mock("@clerk/react", () => ({
   Show: ({ children }: { children: React.ReactNode }) => children,
+  useAuth: () => ({ isLoaded: true, isSignedIn: false }),
 }));
 vi.mock("wouter", () => ({
   Link: (props: AnchorHTMLAttributes<HTMLAnchorElement>) => {

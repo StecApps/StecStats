@@ -8,8 +8,7 @@ import { Loader2, Check, Crown, Sparkles, Zap, X, Youtube, Link2Off, PartyPopper
 import { useToast } from "@/hooks/use-toast";
 import { useSearch, useLocation } from "wouter";
 import { useUser } from "@clerk/react";
-import { FAILED_CHECKOUT_KEY, decodeCheckoutIntent } from "@/pages/pricing";
-import type { CheckoutIntent } from "@/pages/pricing";
+import { FAILED_CHECKOUT_KEY, decodeCheckoutIntent, type CheckoutIntent } from "@/lib/checkout-intent";
 import { trackEvent } from "@/lib/analytics";
 import {
   clearTrialCheckoutSelection,

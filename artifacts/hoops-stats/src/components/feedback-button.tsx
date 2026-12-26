@@ -17,6 +17,7 @@ export default function FeedbackButton() {
   const [email, setEmail] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [done, setDone] = useState(false);
+  const [failed, setFailed] = useState(false);
 
   const displayName = user?.fullName ?? user?.firstName ?? "";
   const displayEmail = user?.primaryEmailAddress?.emailAddress ?? "";
@@ -25,6 +26,7 @@ export default function FeedbackButton() {
 
   function handleOpen() {
     setDone(false);
+    setFailed(false);
     setMessage("");
     setName(displayName);
     setEmail(displayEmail);
@@ -35,8 +37,9 @@ export default function FeedbackButton() {
     e.preventDefault();
     if (!message.trim()) return;
     setSubmitting(true);
+    setFailed(false);
     try {
-      await fetch("/api/feedback", {
+      const res = await fetch("/api/feedback", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -46,8 +49,11 @@ export default function FeedbackButton() {
           userId: user ? undefined : undefined,
         }),
       });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
       setDone(true);
     } catch {
+      // Keep what they wrote and say it didn't go through.
+      setFailed(true);
     } finally {
       setSubmitting(false);
     }
@@ -111,7 +117,7 @@ export default function FeedbackButton() {
                   <Label htmlFor="fb-name">Your name <span className="text-muted-foreground font-normal">(optional)</span></Label>
                   <Input
                     id="fb-name"
-                    placeholder="Coach Stec"
+                    placeholder="Your name"
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                   />
@@ -127,6 +133,8 @@ export default function FeedbackButton() {
                   />
                 </div>
               </div>
+
+              {failed && <p role="alert" className="text-sm text-destructive">That didn't send. Your message is still here, so try again in a moment.</p>}
 
               <div className="flex justify-end gap-2 pt-1">
                 <Button type="button" variant="outline" onClick={() => setOpen(false)}>

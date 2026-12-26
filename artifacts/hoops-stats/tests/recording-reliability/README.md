@@ -6,7 +6,7 @@ This is an **isolated Chromium synthetic-media integration check**, not an
 iPhone camera test, Safari certification, or a substitute for a full game on a
 phone. It mounts the real `src/pages/record.tsx`, its canvas/MP4 branch,
 MediaRecorder, IndexedDB chunk store, Save Game handler, background upload, and
-the real `App.tsx` pending-upload recovery component. Clerk hooks and HTTP
+the real `signed-in-app.tsx` pending-upload recovery component. Clerk hooks and HTTP
 responses are test fixtures; no real account, game row, or storage object is
 created. Upload PUT bodies are saved locally and merged by the same FFmpeg
 concat-demuxer/stream-copy operation used by the storage route. This does not

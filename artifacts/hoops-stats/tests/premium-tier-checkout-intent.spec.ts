@@ -15,7 +15,7 @@
  *
  * Relevant files:
  *   artifacts/hoops-stats/src/pages/pricing.tsx  (PENDING_CHECKOUT_KEY, encodeCheckoutIntent)
- *   artifacts/hoops-stats/src/App.tsx             (PendingCheckoutResumer)
+ *   artifacts/hoops-stats/src/signed-in-app.tsx   (PendingCheckoutResumer)
  *   artifacts/hoops-stats/src/pages/billing.tsx   (FAILED_CHECKOUT_KEY resume banner)
  */
 

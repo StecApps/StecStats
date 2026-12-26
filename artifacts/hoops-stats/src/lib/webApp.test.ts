@@ -1,0 +1,135 @@
+import { readFileSync, statSync } from "node:fs";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { isUpdateAvailable } from "./appUpdate";
+import { FAILED_CHECKOUT_KEY, PENDING_CHECKOUT_KEY, decodeCheckoutIntent, encodeCheckoutIntent } from "./checkout-intent";
+import { hasSessionHint, installPrompt, isIosSafari, watchForInstallPrompt } from "./installedApp";
+
+const upload = vi.hoisted(() => ({ state: null as null | { status: string } }));
+vi.mock("@/lib/backgroundUpload", () => ({ backgroundUpload: { getSnapshot: () => upload.state, subscribe: () => () => {} } }));
+const { loadPage, PageLoadError } = await import("./lazyPage");
+
+const file = (name: string) => new URL(`../../${name}`, import.meta.url);
+
+function memoryStorage() {
+  const map = new Map<string, string>();
+  return { getItem: (key: string) => map.get(key) ?? null, setItem: (key: string, value: string) => void map.set(key, value), removeItem: (key: string) => void map.delete(key) };
+}
+
+describe("loadPage", () => {
+  beforeEach(() => {
+    upload.state = null;
+    vi.stubGlobal("sessionStorage", memoryStorage());
+    vi.stubGlobal("navigator", { onLine: true });
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("retries once before giving up on a weak signal", async () => {
+    const load = vi.fn().mockRejectedValueOnce(new Error("dropped")).mockResolvedValue("page");
+    const reload = vi.fn();
+    await expect(loadPage(load, reload, 0)).resolves.toBe("page");
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it("reloads once after a publish, then shows Try again instead of looping", async () => {
+    const load = vi.fn().mockRejectedValue(new Error("gone"));
+    const reload = vi.fn();
+    void loadPage(load, reload, 0);
+    await vi.waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+    await expect(loadPage(load, reload, 0)).rejects.toBeInstanceOf(PageLoadError);
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["waiting", "uploading", "retrying", "attaching"])("never reloads over a video that is %s", async (status) => {
+    upload.state = { status };
+    const reload = vi.fn();
+    await expect(loadPage(() => Promise.reject(new Error("gone")), reload, 0)).rejects.toBeInstanceOf(PageLoadError);
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it("does not reload while offline", async () => {
+    vi.stubGlobal("navigator", { onLine: false });
+    const reload = vi.fn();
+    await expect(loadPage(() => Promise.reject(new Error("gone")), reload, 0)).rejects.toBeInstanceOf(PageLoadError);
+    expect(reload).not.toHaveBeenCalled();
+  });
+});
+
+describe("installed app", () => {
+  it("reads the sign-in hint without trusting a signed-out cookie", () => {
+    expect(hasSessionHint("a=1; __client_uat=1766772000")).toBe(true);
+    expect(hasSessionHint("__client_uat_AbC-12=1766772000; b=2")).toBe(true);
+    expect(hasSessionHint("__client_uat=0; __client_uat_AbC=0")).toBe(false);
+    expect(hasSessionHint("not__client_uat=5")).toBe(false);
+    expect(hasSessionHint("")).toBe(false);
+  });
+
+  it("gives the Share-menu steps only where they work", () => {
+    const safari = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1";
+    expect(isIosSafari(safari, 5)).toBe(true);
+    expect(isIosSafari(safari.replace("Version/18.0", "CriOS/130.0"), 5)).toBe(false);
+    const mac = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/18.0 Safari/605.1.15";
+    expect(isIosSafari(mac, 0)).toBe(false);
+    expect(isIosSafari(mac, 5)).toBe(true);
+    expect(isIosSafari("Mozilla/5.0 (Linux; Android 15) Chrome/130.0 Mobile Safari/537.36", 5)).toBe(false);
+  });
+
+  it("keeps Chrome's one install prompt until it is used", () => {
+    const target = new EventTarget();
+    watchForInstallPrompt(target as unknown as Window);
+    const event = new Event("beforeinstallprompt", { cancelable: true });
+    target.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(true);
+    expect(installPrompt.getSnapshot()).toBe(event);
+    target.dispatchEvent(new Event("appinstalled"));
+    expect(installPrompt.getSnapshot()).toBeNull();
+  });
+});
+
+describe("isUpdateAvailable", () => {
+  const reply = (body: string, type = "application/json", status = 200) =>
+    (async () => new Response(body, { status, headers: { "content-type": type } })) as typeof fetch;
+
+  it("offers an update only for a different published version", async () => {
+    expect(await isUpdateAvailable("a", reply('{"build":"b"}'))).toBe(true);
+    expect(await isUpdateAvailable("a", reply('{"build":"a"}'))).toBe(false);
+  });
+
+  it("ignores the home page, errors and no signal", async () => {
+    expect(await isUpdateAvailable("a", reply("<!doctype html>", "text/html"))).toBe(false);
+    expect(await isUpdateAvailable("a", reply('{"build":"b"}', "application/json", 500))).toBe(false);
+    expect(await isUpdateAvailable("a", (async () => { throw new Error("offline"); }) as typeof fetch)).toBe(false);
+    expect(await isUpdateAvailable("dev", reply('{"build":"b"}'))).toBe(false);
+  });
+});
+
+describe("checkout intent", () => {
+  it("survives the trip through sign-up", () => {
+    const intent = { tier: "pro", interval: "year" } as Parameters<typeof encodeCheckoutIntent>[0];
+    expect(decodeCheckoutIntent(encodeCheckoutIntent(intent))).toEqual(intent);
+    expect(decodeCheckoutIntent(null)).toBeNull();
+    expect(PENDING_CHECKOUT_KEY).not.toBe(FAILED_CHECKOUT_KEY);
+  });
+});
+
+describe("home-screen files", () => {
+  const manifest = JSON.parse(readFileSync(file("public/site.webmanifest"), "utf8"));
+  const html = readFileSync(file("index.html"), "utf8");
+  const worker = readFileSync(file("public/sw.js"), "utf8");
+
+  it("can turn sideways to film and has every icon it names", () => {
+    expect(manifest.orientation).toBe("any");
+    expect(manifest.icons.some((icon: { purpose: string }) => icon.purpose === "maskable")).toBe(true);
+    for (const icon of manifest.icons) expect(statSync(file(`public${icon.src}`)).size).toBeLessThan(200_000);
+  });
+
+  it("lets people zoom and gives shared links a picture", () => {
+    expect(html).not.toMatch(/maximum-scale|user-scalable/);
+    expect(html).toContain('property="og:image"');
+    expect(statSync(file("public/opengraph.jpg")).size).toBeLessThan(300_000);
+  });
+
+  it("never saves account data or the version check", () => {
+    expect(worker).toContain('url.pathname.startsWith("/api/")');
+    expect(worker).toContain('url.pathname === "/version.json"');
+  });
+});

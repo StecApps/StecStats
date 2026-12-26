@@ -4610,7 +4610,7 @@ export default function RecordGame() {
       </div>
 
       {isRecording && (
-        <div data-testid="recording-overlay" className="fixed inset-0 z-[9999] flex flex-col tablet-landscape:flex-row bg-black">
+        <div data-testid="recording-overlay" className="fixed inset-0 z-[9999] flex flex-col tablet-landscape:flex-row bg-black" style={{ touchAction: "pan-x pan-y" }}>
           <div ref={previewContainerRef} className="relative flex-[4] tablet-landscape:flex-1 min-h-0 tablet-landscape:min-w-0 bg-black" style={{ touchAction: "none" }} onPointerUp={handlePreviewTap}>
             <video
               ref={livePreviewRef}

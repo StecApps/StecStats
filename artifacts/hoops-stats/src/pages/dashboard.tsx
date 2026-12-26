@@ -41,6 +41,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { useToast } from "@/hooks/use-toast";
 import { Link, useLocation } from "wouter";
 import { trackActivationMilestone } from "@/lib/analytics";
+import InstallCard from "@/components/install-card";
 
 function videoObjectSrc(objectPath: string): string {
   return `/api/storage/objects/${objectPath.replace(/^\/objects\//, "")}`;
@@ -131,6 +132,7 @@ export default function Dashboard() {
 
   return (
     <div className="flex flex-col space-y-6 pb-20 md:pb-0">
+      {players && players.length > 0 && <InstallCard />}
       <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
         <div>
           <h1 className="text-4xl font-display font-bold uppercase tracking-tight text-secondary">Dashboard</h1>
