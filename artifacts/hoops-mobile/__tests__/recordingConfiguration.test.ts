@@ -30,6 +30,7 @@ test('native recording module sources are not excluded by the generated project 
 test('notifications open the game only after sign-in and registration errors are checked', () => {
   const source = fs.readFileSync(path.join(root, 'app/_layout.tsx'), 'utf8');
   expect(source).toContain('if (!lastResponse || !isSignedIn) return');
-  expect(source).toContain('router.replace(`/game/${gameId}`');
+  // Where each notification goes is covered by notificationRoute.test.ts.
+  expect(source).toContain('const route = notificationRoute(lastResponse);\n    if (route) router.replace(route as never);');
   expect(source).toContain('if (!registered.ok)');
 });

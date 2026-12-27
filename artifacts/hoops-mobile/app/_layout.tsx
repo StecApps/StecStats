@@ -35,6 +35,7 @@ import { useOfflineQueueSync } from '@/lib/useOfflineQueueSync';
 import { ReelDownloadProvider } from '@/lib/reelDownloadManager';
 import { FirstRunGate } from '@/lib/FirstRunGate';
 import { mayAskForNotifications, onFirstSavedGame } from '@/lib/notificationTiming';
+import { notificationRoute } from '@/lib/notificationRoute';
 
 SplashScreen.preventAutoHideAsync();
 import { Platform, AppState } from 'react-native';
@@ -285,7 +286,7 @@ export default function RootLayout() {
  *
  * Also handles notification taps — tapping a game highlight/lowlight
  * notification navigates directly to that game's film room; tapping a season
- * reel notification falls back to the Games tab.
+ * reel notification opens the Games tab. Any other launch stays on Stats.
  */
 function PushNotificationSetup() {
   // expo-notifications does not implement useLastNotificationResponse on web.
@@ -304,18 +305,10 @@ function NativePushNotificationSetup() {
   const lastResponse = Notifications.useLastNotificationResponse();
   useEffect(() => {
     if (!lastResponse || !isSignedIn) return;
-    const data = lastResponse.notification.request.content.data as
-      | Record<string, unknown>
-      | null
-      | undefined;
-    const gameId = data?.gameId;
-    if (gameId != null) {
-      // Game highlight or lowlight notification — open that game's film room.
-      router.replace(`/game/${gameId}` as never);
-    } else {
-      // Season reel or unknown notification — fall back to the Games tab.
-      router.replace('/(tabs)/games');
-    }
+    const route = notificationRoute(lastResponse);
+    if (route) router.replace(route as never);
+    // Handled once: signing out and back in must not open it again.
+    Notifications.clearLastNotificationResponse();
   }, [lastResponse, router, isSignedIn]);
 
   // Register for push notifications once signed in. Re-runs on sign-in so a
