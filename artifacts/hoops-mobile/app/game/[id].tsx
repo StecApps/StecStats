@@ -50,6 +50,7 @@ import { useAuth } from '@clerk/expo';
 import { ZoomableVideo } from '@/components/ZoomableVideo';
 import { reelDownloadManager, useReelDownloads } from '@/lib/reelDownloadManager';
 import { reelProgressText } from '@/lib/reelProgressText';
+import { isWatchingReel, streamBreakPosition } from '@/lib/reelPlayback';
 import { forgetLocalGameVideo, getLocalGameVideo } from '@/lib/localGameVideo';
 import { forgetSeekableGameFilm, getSeekableGameFilm, isSeekableGameFilm } from '@/lib/seekableGameFilm';
 
@@ -1296,6 +1297,8 @@ function LowlightSection({ gameId, colors }: { gameId: number; colors: any }) {
   const sourceAttachGenerationRef = useRef(0);
   const sourceAttachChainRef = useRef<Promise<void>>(Promise.resolve());
   const attachedSourceRef = useRef<string | null>(null);
+  const playbackPositionRef = useRef(0);
+  const pendingResumePositionRef = useRef(0);
 
   const player = useVideoPlayer('', configureReviewPlayer);
   const usesAppFullscreen = Platform.OS === 'ios' && streamIsHls;
@@ -1311,6 +1314,7 @@ function LowlightSection({ gameId, colors }: { gameId: number; colors: any }) {
   const lowlightDownload = downloads.find((item) => item.gameId === gameId && item.type === 'lowlight' && item.objectPath === lowlight?.lowlightObjectPath);
 
   const loadLowlightVideo = useCallback(async (forceFresh = false) => {
+    if (!forceFresh && isWatchingReel(attachedSourceRef.current, player)) return;
     const loadGeneration = ++loadGenerationRef.current;
     const isCurrentLoad = () => loadGeneration === loadGenerationRef.current;
     setPlaybackLoading(true);
@@ -1383,7 +1387,16 @@ function LowlightSection({ gameId, colors }: { gameId: number; colors: any }) {
     loadGenerationRef.current++;
     sourceAttachGenerationRef.current++;
     attachedSourceRef.current = null;
+    pendingResumePositionRef.current = 0;
   }, [lowlight?.lowlightObjectPath]);
+
+  useEffect(() => {
+    player.timeUpdateEventInterval = 0.5;
+    const subscription = player.addListener('timeUpdate', ({ currentTime }) => {
+      playbackPositionRef.current = currentTime;
+    });
+    return () => subscription.remove();
+  }, [player]);
 
   // Commit the local URI first so React has mounted the native VideoView before
   // AVPlayer receives the source. Serialize replacements so a stale async load
@@ -1401,9 +1414,20 @@ function LowlightSection({ gameId, colors }: { gameId: number; colors: any }) {
           setPlaybackLoading(false);
           return;
         }
+        if (isWatchingReel(attachedSourceRef.current, player)) {
+          setPlaybackLoading(false);
+          return;
+        }
+        const resumePosition = pendingResumePositionRef.current;
         await player.replaceAsync(playbackSource(sourceAttachRequest.url, streamIsHls));
         if (cancelled || generation !== sourceAttachGenerationRef.current) return;
         attachedSourceRef.current = sourceAttachRequest.url;
+        pendingResumePositionRef.current = 0;
+        playbackPositionRef.current = resumePosition;
+        if (resumePosition > 0) {
+          player.currentTime = Math.max(0, resumePosition - 0.25);
+          player.play();
+        }
         setPlaybackLoading(false);
       })
       .catch((error: any) => {
@@ -1415,7 +1439,11 @@ function LowlightSection({ gameId, colors }: { gameId: number; colors: any }) {
   }, [player, sourceAttachRequest, streamIsHls]);
 
   useEffect(() => {
-    if (!lowlightReady) return;
+    if (!lowlightReady) {
+      // A reel being remade can reuse the same path, so forget what was attached.
+      attachedSourceRef.current = null;
+      return;
+    }
     automaticRetryRef.current = false;
     void loadLowlightVideo();
   }, [lowlightReady, gameId, lowlightDownload?.status, lowlightDownload?.uri, loadLowlightVideo]);
@@ -1423,6 +1451,14 @@ function LowlightSection({ gameId, colors }: { gameId: number; colors: any }) {
   useEffect(() => {
     const subscription = player.addListener('statusChange', ({ status, error }) => {
       if (status !== 'error') return;
+      const resumeAt = streamBreakPosition(attachedSourceRef.current, playbackPositionRef.current, lowlightDownload?.status);
+      if (resumeAt != null) {
+        pendingResumePositionRef.current = resumeAt;
+        attachedSourceRef.current = null;
+        setPlaybackLoading(true);
+        if (lowlightDownload?.status === 'downloaded') void loadLowlightVideo();
+        return;
+      }
       // An empty player can emit a teardown error as this screen unmounts.
       // While the reel is still queued/downloading there is no attached source
       // to repair; forceFresh here would cancel the background transfer, delete
@@ -1894,6 +1930,7 @@ function HighlightSection({ gameId, colors }: { gameId: number; colors: any }) {
     forceFresh = false,
     disableCaching = false,
   ) => {
+    if (!forceFresh && isWatchingReel(attachedSourceRef.current, player)) return;
     const loadGeneration = ++loadGenerationRef.current;
     const isCurrentLoad = () => loadGeneration === loadGenerationRef.current;
     setPlaybackLoading(true);
@@ -2038,6 +2075,10 @@ function HighlightSection({ gameId, colors }: { gameId: number; colors: any }) {
           setPlaybackLoading(false);
           return;
         }
+        if (isWatchingReel(attachedSourceRef.current, player)) {
+          setPlaybackLoading(false);
+          return;
+        }
         const resumePosition = pendingResumePositionRef.current;
         playbackStartedRef.current = false;
         reachedEndRef.current = false;
@@ -2074,7 +2115,11 @@ function HighlightSection({ gameId, colors }: { gameId: number; colors: any }) {
   }, [player, sourceAttachRequest, streamIsHls]);
 
   useEffect(() => {
-    if (!highlightReady) return;
+    if (!highlightReady) {
+      // A reel being remade can reuse the same path, so forget what was attached.
+      attachedSourceRef.current = null;
+      return;
+    }
     let cancelled = false;
     automaticRetryRef.current = false;
     void loadHighlightVideo().then(() => {
@@ -2184,6 +2229,17 @@ function HighlightSection({ gameId, colors }: { gameId: number; colors: any }) {
   useEffect(() => {
     const subscription = player.addListener('statusChange', ({ status, error }) => {
       if (status !== 'error') return;
+      // The stream broke part-way through: carry on from the saved copy, now or
+      // as soon as it lands. Never forceFresh here, which deletes that copy.
+      const resumeAt = streamBreakPosition(attachedSourceRef.current, playbackPositionRef.current, highlightDownload?.status);
+      if (resumeAt != null) {
+        pendingResumePositionRef.current = resumeAt;
+        attachedSourceRef.current = null;
+        setPlaybackError(null);
+        setPlaybackLoading(true);
+        if (highlightDownload?.status === 'downloaded') void loadHighlightVideo();
+        return;
+      }
       // Ignore native player teardown errors until there is a real attached
       // source. Retrying an empty/downloading player is destructive because
       // forceFresh invalidates the active background download and its .part.
