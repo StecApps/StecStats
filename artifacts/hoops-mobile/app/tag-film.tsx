@@ -28,8 +28,8 @@ import {
 } from '@/lib/filmStorage';
 
 const SPEEDS = [0.5, 1, 1.5, 2];
-const KIND_COLOR: Record<TagKind, string> = { made: '#15803D', miss: '#7C3A12', other: '#33302D' };
-const KIND_DOT: Record<TagKind, string> = { made: '#4FB377', miss: '#F0A34A', other: '#6FB1DE' };
+const KIND_COLOR: Record<TagKind, string> = { made: '#15803D', miss: '#DC2626', other: '#33302D' };
+const KIND_DOT: Record<TagKind, string> = { made: '#4FB377', miss: '#F87171', other: '#6FB1DE' };
 
 function errorText(err: any, fallback: string): string {
   return String(err?.data?.error ?? err?.message ?? fallback).replace(/^HTTP \d+ [^:]*:\s*/, '');

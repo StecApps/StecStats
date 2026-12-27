@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   EarlyFilmUpload,
   FILM_DRAFT_KEY,
+  canReadFilm,
   clipWindowMs,
   draftMatchesFile,
   eventsFromTags,
@@ -123,5 +124,13 @@ describe("EarlyFilmUpload", () => {
     const early = new EarlyFilmUpload(new Blob(["film"]), upload as any);
     await expect(early.doUpload(() => {}, new AbortController().signal)).resolves.toBe("/objects/uploads/1/late");
     expect(upload).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("canReadFilm", () => {
+  it("tells a film the computer won't open from one in a format the browser can't play", async () => {
+    await expect(canReadFilm(new Blob(["film"]))).resolves.toBe(true);
+    const refused = { slice: () => ({ arrayBuffer: () => Promise.reject(new DOMException("denied", "NotReadableError")) }) };
+    await expect(canReadFilm(refused as unknown as Blob)).resolves.toBe(false);
   });
 });

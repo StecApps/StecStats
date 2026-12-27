@@ -26,6 +26,7 @@ import { backgroundUpload } from "@/lib/backgroundUpload";
 import { trackActivationMilestone, trackEvent } from "@/lib/analytics";
 import {
   EarlyFilmUpload,
+  canReadFilm,
   MAX_FILM_BYTES,
   TAG_BUTTONS,
   clearFilmDraft,
@@ -47,12 +48,16 @@ const SPEEDS = [0.5, 1, 1.5, 2] as const;
 
 const KIND_BUTTON: Record<TagKind, string> = {
   made: "bg-green-700 text-white hover:bg-green-600 active:bg-green-800",
-  miss: "bg-amber-900/70 text-amber-100 hover:bg-amber-800 active:bg-amber-950",
+  miss: "bg-red-600 text-white hover:bg-red-500 active:bg-red-700",
   other: "bg-muted text-foreground hover:bg-muted/70 active:bg-muted/50",
 };
+const TAG_BUTTON_ROWS = [
+  { className: "grid-cols-2", buttonClassName: "min-h-14 text-base", buttons: TAG_BUTTONS.filter(b => b.kind !== "other") },
+  { className: "grid-cols-5", buttonClassName: "min-h-12 text-xs", buttons: TAG_BUTTONS.filter(b => b.kind === "other") },
+];
 const KIND_DOT: Record<TagKind, string> = {
   made: "bg-green-500",
-  miss: "bg-amber-400",
+  miss: "bg-red-500",
   other: "bg-sky-400",
 };
 
@@ -112,6 +117,10 @@ export default function TagFilm() {
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState<number>(1);
   const [playbackError, setPlaybackError] = useState(false);
+  // Why the film won't play: still finding out, the computer won't hand the
+  // file over (macOS asks first for OneDrive and iCloud folders), or the format.
+  const [errorCause, setErrorCause] = useState<"checking" | "blocked" | "format">("checking");
+  const autoRetriedRef = useRef(false);
 
   useEffect(() => {
     if (!file) { setFilmUrl(null); return; }
@@ -120,6 +129,27 @@ export default function TagFilm() {
     setPlaybackError(false);
     return () => URL.revokeObjectURL(url);
   }, [file]);
+
+  // A new File object over the same film gives the player and the upload a fresh start.
+  const reopenFilm = useCallback(() => {
+    setFile(f => (f ? new File([f], f.name, { type: f.type, lastModified: f.lastModified }) : f));
+  }, []);
+
+  const onFilmError = async () => {
+    const failed = file;
+    setPlaying(false);
+    setErrorCause("checking");
+    setPlaybackError(true);
+    if (!failed) return;
+    const readable = await canReadFilm(failed);
+    if (readable && !autoRetriedRef.current) {
+      // The first try can fail while the "Allow" question is still on screen.
+      autoRetriedRef.current = true;
+      reopenFilm();
+      return;
+    }
+    setErrorCause(readable ? "format" : "blocked");
+  };
 
   useEffect(() => {
     if (videoRef.current) videoRef.current.playbackRate = speed;
@@ -184,6 +214,7 @@ export default function TagFilm() {
       setFileError(`This film is ${filmSizeLabel(picked.size)}. The limit is 4 GB, so trim it or export it at 1080p first.`);
       return;
     }
+    autoRetriedRef.current = false;
     setFile(picked);
     const draft = readFilmDraft();
     if (draftMatchesFile(draft, picked) && draft) {
@@ -485,7 +516,7 @@ export default function TagFilm() {
                 onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); void addPlayer(); } }}
                 placeholder="Add a player"
               />
-              <Button type="button" variant="outline" className="min-h-11" onClick={() => void addPlayer()} disabled={!newPlayerName.trim() || createPlayer.isPending}>
+              <Button type="button" variant="outline" className="min-h-11 [border-color:rgb(255_255_255/0.2)]" onClick={() => void addPlayer()} disabled={!newPlayerName.trim() || createPlayer.isPending}>
                 <Plus className="mr-1 h-4 w-4" aria-hidden="true" /> Add
               </Button>
             </div>
@@ -523,7 +554,7 @@ export default function TagFilm() {
           <p className="truncate font-semibold">vs. {opponent}</p>
           <p className="text-xs text-muted-foreground">
             {isPro
-              ? earlyProgress >= 100 ? "Film uploaded" : `Film uploading ${earlyProgress}%`
+              ? playbackError ? "Film not opened yet" : earlyProgress >= 100 ? "Film uploaded" : `Film uploading ${earlyProgress}%`
               : "Free plan: stats only, the film stays on this device"}
           </p>
         </div>
@@ -548,13 +579,25 @@ export default function TagFilm() {
                 onTimeUpdate={e => setCurrentMs(e.currentTarget.currentTime * 1000)}
                 onPlay={() => setPlaying(true)}
                 onPause={() => setPlaying(false)}
-                onError={() => setPlaybackError(true)}
+                onError={() => void onFilmError()}
                 data-testid="tag-film-video"
               />
             )}
             {playbackError && (
-              <div className="absolute inset-0 flex items-center justify-center bg-black/85 p-6 text-center text-sm text-white" role="alert">
-                This browser can't play this file. iPhone .mov film plays in Safari on a Mac or iPhone. On other computers, export it as an MP4 first.
+              <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 bg-black/85 p-6 text-center text-sm text-white" role="alert">
+                {errorCause === "checking" ? <p>Opening your film.</p> : (
+                  <>
+                    <p className="max-w-md">
+                      {errorCause === "blocked"
+                        ? "Your computer didn't let this browser open the film. If it asked for permission, choose Allow and try again. If not, move the film to your Downloads folder and choose it from there."
+                        : "This browser can't play this film. Try Safari on a Mac or iPhone, or save the film as an MP4 and choose that."}
+                    </p>
+                    <div className="flex flex-wrap justify-center gap-2">
+                      {errorCause === "blocked" && <Button className="h-11" onClick={reopenFilm}>Try again</Button>}
+                      <Button variant="outline" className="h-11 [border-color:rgb(255_255_255/0.4)]" onClick={() => setStage("setup")}>Choose another film</Button>
+                    </div>
+                  </>
+                )}
               </div>
             )}
             <span className="absolute bottom-2 left-2 rounded bg-black/70 px-2 py-1 text-xs font-semibold text-white">
@@ -585,16 +628,16 @@ export default function TagFilm() {
           </div>
 
           <div className="flex flex-wrap items-center justify-center gap-2">
-            <Button variant="outline" className="h-11 min-w-16" onClick={() => seekBy(-10000)}>
+            <Button variant="outline" className="h-11 min-w-20 [border-color:rgb(255_255_255/0.2)]" onClick={() => seekBy(-10000)}>
               <RotateCcw className="mr-1 h-4 w-4" aria-hidden="true" /> 10s
             </Button>
             <Button className="h-14 w-14 rounded-full" onClick={togglePlay} aria-label={playing ? "Pause film" : "Play film"} data-testid="button-play-film">
               {playing ? <Pause className="h-6 w-6" aria-hidden="true" /> : <Play className="h-6 w-6" aria-hidden="true" />}
             </Button>
-            <Button variant="outline" className="h-11 min-w-16" onClick={() => seekBy(10000)}>
+            <Button variant="outline" className="h-11 min-w-20 [border-color:rgb(255_255_255/0.2)]" onClick={() => seekBy(10000)}>
               10s <RotateCw className="ml-1 h-4 w-4" aria-hidden="true" />
             </Button>
-            <div className="flex overflow-hidden rounded-md border" role="group" aria-label="Playback speed">
+            <div className="flex overflow-hidden rounded-md border border-white/20" role="group" aria-label="Playback speed">
               {SPEEDS.map(s => (
                 <button
                   key={s}
@@ -628,17 +671,22 @@ export default function TagFilm() {
             </div>
           )}
 
-          <div className="grid grid-cols-3 gap-2" data-testid="tag-buttons">
-            {TAG_BUTTONS.map(b => (
-              <button
-                key={b.statField}
-                type="button"
-                onClick={() => addTag(b.statField)}
-                disabled={playbackError || activePlayerId == null}
-                className={`min-h-[52px] rounded-lg px-1 text-sm font-semibold transition-colors disabled:opacity-40 ${KIND_BUTTON[b.kind]}`}
-              >
-                {b.label}
-              </button>
+          {/* Made beside Miss for each shot, then everything else in one row. */}
+          <div className="space-y-2" data-testid="tag-buttons">
+            {TAG_BUTTON_ROWS.map(row => (
+              <div key={row.className} className={`grid gap-2 ${row.className}`}>
+                {row.buttons.map(b => (
+                  <button
+                    key={b.statField}
+                    type="button"
+                    onClick={() => addTag(b.statField)}
+                    disabled={playbackError || activePlayerId == null}
+                    className={`min-w-0 rounded-lg px-1 font-semibold transition-colors disabled:opacity-40 ${row.buttonClassName} ${KIND_BUTTON[b.kind]}`}
+                  >
+                    {b.label}
+                  </button>
+                ))}
+              </div>
             ))}
           </div>
 

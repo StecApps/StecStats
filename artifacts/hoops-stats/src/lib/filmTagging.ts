@@ -185,6 +185,15 @@ export function draftMatchesFile(draft: FilmTagDraft | null, file: { name: strin
   return !!draft && draft.fileName === file.name && draft.fileSize === file.size && draft.tags.length > 0;
 }
 
+/** False when the computer refuses the file itself, whatever its format. */
+export async function canReadFilm(film: Blob): Promise<boolean> {
+  try {
+    return (await film.slice(0, 1024).arrayBuffer()).byteLength > 0;
+  } catch {
+    return false;
+  }
+}
+
 // ── Early upload: Pro film starts uploading while the parent tags ───────────
 
 type UploadFn = typeof uploadVideoBlob;

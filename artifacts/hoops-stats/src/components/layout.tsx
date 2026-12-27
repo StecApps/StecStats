@@ -79,14 +79,14 @@ export default function Layout({ children }: { children: React.ReactNode }) {
   return (
     <div className={cn("min-h-[100dvh] flex flex-col w-full", location.startsWith("/record") && "record-layout")}>
       <header className="sticky top-0 z-50 w-full border-b border-border/40 bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60">
-        <div className="container mx-auto flex h-14 max-w-screen-2xl items-center px-4 md:min-h-24 md:h-auto md:py-3 xl:h-24 xl:px-8 xl:py-0">
-          {/* Desktop nav */}
-          <div className="hidden w-full flex-wrap items-center justify-between gap-y-2 md:flex xl:flex-nowrap xl:gap-x-4">
+        <div className="container mx-auto flex h-14 max-w-screen-2xl items-center px-4 md:min-h-24 md:h-auto md:py-3 xl:px-8 min-[1480px]:h-24 min-[1480px]:py-0">
+          {/* Desktop nav. One row needs about 1360px of room; below 1480px the links
+              take their own row so nothing runs past the edge of the page. */}
+          <div className="hidden w-full flex-wrap items-center justify-between gap-y-2 md:flex min-[1480px]:flex-nowrap min-[1480px]:gap-x-4">
             <Link href="/dashboard" className="order-1 flex shrink-0 items-center gap-3">
-              <img src="/logo.png" alt="StecStats" className="h-12 w-auto shrink-0 object-contain drop-shadow-[0_0_12px_rgba(249,115,22,0.5)] xl:h-16" />
-              <span className="hidden text-xs font-medium uppercase leading-none tracking-widest text-primary/70 2xl:block">Your all-in-one app</span>
+              <img src="/logo.png" alt="StecStats" className="h-12 w-auto shrink-0 object-contain drop-shadow-[0_0_12px_rgba(249,115,22,0.5)] min-[1480px]:h-16" />
             </Link>
-            <nav className="order-3 flex w-full items-center justify-center gap-5 text-xs font-medium xl:order-2 xl:w-auto xl:gap-6 xl:text-sm">
+            <nav className="order-3 flex w-full items-center justify-center gap-5 text-xs font-medium xl:gap-6 xl:text-sm min-[1480px]:order-2 min-[1480px]:w-auto">
               {navItems.map((item) => {
                 const isActive = location === item.href;
                 return (
@@ -104,7 +104,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                 );
               })}
             </nav>
-            <div className="order-2 shrink-0 xl:order-3"><UserMenu /></div>
+            <div className="order-2 shrink-0 min-[1480px]:order-3"><UserMenu /></div>
           </div>
 
           {/* Mobile nav — logo left, plan badge + icon-only log out right */}
