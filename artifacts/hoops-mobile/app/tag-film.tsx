@@ -92,6 +92,8 @@ export default function TagFilmScreen() {
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
   const [cannotPlay, setCannotPlay] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const endedRef = useRef(false);
   const [barWidth, setBarWidth] = useState(0);
   const [dragMs, setDragMs] = useState<number | null>(null);
   const resumeAtRef = useRef(0);
@@ -106,21 +108,30 @@ export default function TagFilmScreen() {
     const readDuration = () => {
       if (Number.isFinite(player.duration) && player.duration > 0) setDurationMs(player.duration * 1000);
     };
+    const onStatus = (status: string) => {
+      if (status === 'error') setCannotPlay(true);
+      if (status !== 'readyToPlay') return;
+      endedRef.current = false;
+      setLoading(false);
+      setCannotPlay(false);
+      readDuration();
+      if (resumeAtRef.current > 0) {
+        player.currentTime = resumeAtRef.current / 1000;
+        setPositionMs(resumeAtRef.current);
+        resumeAtRef.current = 0;
+      }
+    };
+    // A long film can take a while to open, so say so instead of showing black.
+    setLoading(true);
+    endedRef.current = false;
     const subscriptions = [
       player.addListener('timeUpdate', ({ currentTime }) => { setPositionMs(currentTime * 1000); readDuration(); }),
       player.addListener('playingChange', ({ isPlaying }) => setPlaying(isPlaying)),
-      player.addListener('statusChange', ({ status }) => {
-        if (status === 'error') setCannotPlay(true);
-        if (status !== 'readyToPlay') return;
-        setCannotPlay(false);
-        readDuration();
-        if (resumeAtRef.current > 0) {
-          player.currentTime = resumeAtRef.current / 1000;
-          setPositionMs(resumeAtRef.current);
-          resumeAtRef.current = 0;
-        }
-      }),
+      player.addListener('playToEnd', () => { endedRef.current = true; }),
+      player.addListener('statusChange', ({ status }) => onStatus(status)),
     ];
+    // Events only report changes, so catch up on one that came before this ran.
+    onStatus(player.status);
     return () => subscriptions.forEach((subscription) => subscription.remove());
   }, [player]);
   useEffect(() => { player.playbackRate = speed; }, [player, speed]);
@@ -233,13 +244,20 @@ export default function TagFilmScreen() {
   };
 
   // ── Tagging ────────────────────────────────────────────────────────────────
+  const togglePlay = () => {
+    if (playing) player.pause();
+    else if (endedRef.current) player.replay();
+    else player.play();
+  };
   const seekTo = (ms: number) => {
+    // Until it opens there is no length, and a skip could land past the end.
+    if (loading || durationMs <= 0) return;
     const next = Math.max(0, Math.min(ms, durationMs || ms));
     player.currentTime = next / 1000;
     setPositionMs(next);
   };
   const tap = (button: TagButton) => {
-    if (activePlayer == null || cannotPlay) return;
+    if (activePlayer == null || cannotPlay || loading) return;
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
     setTags((list) => [...list, {
       id: `${Date.now().toString(36)}-${list.length}`,
@@ -330,7 +348,7 @@ export default function TagFilmScreen() {
           <TouchableOpacity style={[styles.pick, film && styles.picked]} onPress={() => void chooseFilm()} disabled={picking} accessibilityRole="button" testID="film-choose">
             {picking ? <ActivityIndicator color={colors.primary} /> : <Ionicons name={film ? 'film' : 'cloud-upload-outline'} size={26} color={colors.primary} />}
             <View style={{ flexShrink: 1 }}>
-              <Text style={styles.cardTitle}>{film ? 'Film ready' : 'Choose your film'}</Text>
+              <Text style={styles.cardTitle}>{!film ? 'Choose your film' : loading ? 'Film chosen' : 'Film ready'}</Text>
               <Text style={styles.soft}>
                 {film
                   ? `${film.size ? filmSizeLabel(film.size) : 'Video'}${durationMs ? ` · ${formatFilmClock(durationMs)}` : ''} · Tap to change`
@@ -407,6 +425,12 @@ export default function TagFilmScreen() {
       <View style={[styles.video, wide && { maxHeight: height - insets.top - 176 }]}>
         <VideoView player={player} style={StyleSheet.absoluteFill} contentFit="contain" nativeControls={false} surfaceType="textureView" />
         {cannotPlay ? <Text style={styles.videoError}>This phone can't play that file. Go back and pick an MP4 copy of it.</Text> : null}
+        {loading && !cannotPlay ? (
+          <View style={styles.videoLoading} accessible pointerEvents="none" accessibilityLiveRegion="polite" testID="film-loading">
+            <ActivityIndicator color="#fff" size="large" />
+            <Text style={styles.videoLoadingText}>Opening your film. A long one can take a minute.</Text>
+          </View>
+        ) : null}
         <Text style={styles.clock}>{formatFilmClock(shownMs)}{durationMs ? ` / ${formatFilmClock(durationMs)}` : ''}</Text>
       </View>
       <View
@@ -433,7 +457,7 @@ export default function TagFilmScreen() {
         <TouchableOpacity style={styles.skip} onPress={() => seekTo(player.currentTime * 1000 - 10_000)} accessibilityRole="button" accessibilityLabel="Back 10 seconds">
           <Ionicons name="play-back" size={18} color={colors.foreground} /><Text style={styles.strong}>10s</Text>
         </TouchableOpacity>
-        <TouchableOpacity style={styles.play} onPress={() => (playing ? player.pause() : player.play())} accessibilityRole="button" accessibilityLabel={playing ? 'Pause film' : 'Play film'} testID="film-play">
+        <TouchableOpacity style={styles.play} onPress={togglePlay} accessibilityRole="button" accessibilityLabel={playing ? 'Pause film' : 'Play film'} testID="film-play">
           <Ionicons name={playing ? 'pause' : 'play'} size={26} color="#fff" />
         </TouchableOpacity>
         <TouchableOpacity style={styles.skip} onPress={() => seekTo(player.currentTime * 1000 + 10_000)} accessibilityRole="button" accessibilityLabel="Forward 10 seconds">
@@ -468,7 +492,7 @@ export default function TagFilmScreen() {
           ) : null}
           <View style={styles.grid}>
             {TAG_BUTTONS.map((button) => (
-              <TouchableOpacity key={button.statField} style={[styles.stat, { backgroundColor: KIND_COLOR[button.kind] }]} onPress={() => tap(button)} disabled={cannotPlay} activeOpacity={0.65} accessibilityRole="button" testID={`film-${button.statField}`}>
+              <TouchableOpacity key={button.statField} style={[styles.stat, { backgroundColor: KIND_COLOR[button.kind] }]} onPress={() => tap(button)} disabled={cannotPlay || loading} activeOpacity={0.65} accessibilityRole="button" testID={`film-${button.statField}`}>
                 <Text style={styles.statText} numberOfLines={1} adjustsFontSizeToFit>{button.label}</Text>
               </TouchableOpacity>
             ))}
@@ -592,6 +616,8 @@ function makeStyles(colors: ReturnType<typeof useColors>) {
     blocker: { ...text(14, 'Inter_400Regular', colors.mutedForeground), textAlign: 'center', marginTop: 10 },
     textButton: { minHeight: 48, alignItems: 'center', justifyContent: 'center' },
     save: { minHeight: 44, borderRadius: 10, paddingHorizontal: 20, justifyContent: 'center', backgroundColor: colors.primary, marginRight: 4 },
+    videoLoading: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center', gap: 10, paddingHorizontal: 24 },
+    videoLoadingText: { ...text(15, 'Inter_500Medium', '#fff'), textAlign: 'center' },
     video: { width: '100%', aspectRatio: 16 / 9, backgroundColor: '#000', justifyContent: 'center' },
     videoError: { ...text(15, 'Inter_500Medium', '#fff'), textAlign: 'center', padding: 24 },
     clock: { position: 'absolute', left: 10, bottom: 8, paddingHorizontal: 8, paddingVertical: 2, borderRadius: 4, overflow: 'hidden', backgroundColor: 'rgba(0,0,0,0.7)', color: '#fff', fontSize: 14, fontFamily: 'Inter_600SemiBold', fontVariant: ['tabular-nums'] },

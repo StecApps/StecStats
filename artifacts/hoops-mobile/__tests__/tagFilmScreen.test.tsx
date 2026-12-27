@@ -4,7 +4,7 @@ jest.mock('react-native', () => {
   ...Object.fromEntries(['View', 'Text', 'TextInput', 'TouchableOpacity', 'ScrollView', 'KeyboardAvoidingView', 'ActivityIndicator'].map((n) => [n, mockHost(n)])),
   Modal: ({ visible, children }: any) => (visible ? children : null),
   Alert: { alert: jest.fn() },
-  StyleSheet: { create: (s: any) => s, absoluteFill: {}, hairlineWidth: 1 },
+  StyleSheet: { create: (s: any) => s, absoluteFill: {}, absoluteFillObject: {}, hairlineWidth: 1 },
   Platform: { OS: 'android' },
   useWindowDimensions: () => ({ width: 390, height: 800 }),
   };
@@ -13,7 +13,11 @@ const mockRouter = { back: jest.fn(), push: jest.fn(), dismissTo: jest.fn() };
 jest.mock('expo-router', () => ({ useRouter: () => mockRouter }));
 jest.mock('@clerk/expo', () => ({ useAuth: () => ({ userId: 'u1' }) }));
 jest.mock('@tanstack/react-query', () => ({ useQueryClient: () => ({ invalidateQueries: jest.fn() }) }));
-const mockPlayer: any = { currentTime: 0, duration: 1800, play: jest.fn(), pause: jest.fn(), addListener: () => ({ remove() {} }) };
+const mockListeners: Record<string, (event?: any) => void> = {};
+const mockPlayer: any = {
+  currentTime: 0, duration: 1800, status: 'readyToPlay', play: jest.fn(), pause: jest.fn(), replay: jest.fn(),
+  addListener: (name: string, run: any) => { mockListeners[name] = run; return { remove() {} }; },
+};
 jest.mock('expo-video', () => ({ VideoView: () => null, useVideoPlayer: () => mockPlayer }));
 jest.mock('expo-haptics', () => ({ impactAsync: jest.fn().mockResolvedValue(undefined), ImpactFeedbackStyle: { Light: 'light' } }));
 jest.mock('@expo/vector-icons', () => ({ Ionicons: () => null }));
@@ -61,6 +65,8 @@ async function startTagging() {
 beforeEach(() => {
   mockBilling = { plan: 'free' };
   mockDraft = null;
+  mockPlayer.status = 'readyToPlay';
+  mockPlayer.replay.mockClear();
   mockPickFilm.mockReset().mockResolvedValue({ uri: 'content://film', size: 2e9, mov: false, filmedAt: new Date(2026, 10, 7, 12).getTime() });
   mockSaveFilmGame.mockReset().mockResolvedValue({ gameId: 88, film: 'not-kept' });
 });
@@ -115,4 +121,27 @@ test('an interrupted game picks up with its taps', async () => {
   await press('film-save-open');
   await press('film-save-stats');
   expect(mockSaveFilmGame.mock.calls[0][0]).toMatchObject({ clientId: 'c9', teamScore: 3 });
+});
+
+test('a film still opening says so, and takes no taps until it can play', async () => {
+  mockPlayer.status = 'loading';
+  await startTagging();
+  expect(byId('film-loading')).toHaveLength(1);
+  expect(byId('film-twoMade')[0].props.disabled).toBe(true);
+  await act(async () => { mockListeners.statusChange({ status: 'readyToPlay' }); });
+  expect(byId('film-loading')).toHaveLength(0);
+  expect(byId('film-twoMade')[0].props.disabled).toBe(false);
+});
+
+test('a film that failed before the screen was listening still says it cannot play', async () => {
+  mockPlayer.status = 'error';
+  await act(async () => { screen = renderer.create(<TagFilm />); });
+  expect(text()).toMatch(/play that file/);
+});
+
+test('play starts the film over once it has ended', async () => {
+  await startTagging();
+  await act(async () => { mockListeners.playToEnd(); });
+  await press('film-play');
+  expect(mockPlayer.replay).toHaveBeenCalledTimes(1);
 });
