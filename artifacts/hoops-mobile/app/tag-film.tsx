@@ -281,6 +281,7 @@ export default function TagFilmScreen() {
   const [theirScore, setTheirScore] = useState('');
   const [saving, setSaving] = useState<'' | 'stats' | 'film'>('');
 
+  const saveRef = useRef<(withFilm: boolean) => Promise<void>>(async () => {});
   const openSave = () => {
     player.pause();
     void refetchBilling();
@@ -317,11 +318,20 @@ export default function TagFilmScreen() {
         Alert.alert('Stats saved', `The box score is on your games list.${later}`, [{ text: 'OK', onPress: done }]);
       }
     } catch (err) {
+      if (err instanceof FilmSpaceError) {
+        Alert.alert('Not enough space for the film', `Free up about ${filmSizeLabel(err.neededBytes)} on this phone, then save again. Your taps are kept, even if you close StecStats.`, [
+          { text: 'Save stats only', onPress: () => void saveRef.current(false) },
+          { text: "I'll make room", style: 'cancel' },
+        ]);
+        return;
+      }
       Alert.alert("Couldn't save the game", `${errorText(err, 'Please try again.')} Your taps are still here.`);
     } finally {
       setSaving('');
     }
   }, [film, teamId, teamName, date, saving, durationMs, opponent, ourScore, theirScore, playerIds, tags, createGame, qc, router]);
+
+  saveRef.current = save;
 
   // ── Setup screen ───────────────────────────────────────────────────────────
   if (stage === 'setup') {

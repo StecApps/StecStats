@@ -120,11 +120,15 @@ export async function removeUnusedFilmCopies(): Promise<void> {
   }
 }
 
+async function checkSpace(film: PickedFilm): Promise<void> {
+  const free = await legacyFs().getFreeDiskStorageAsync().catch(() => Number.POSITIVE_INFINITY);
+  if (free < film.size + SPARE_BYTES) throw new FilmSpaceError(film.size + SPARE_BYTES - free);
+}
+
 /** The upload runs from our own copy: it must outlive the picker's permission and the original. */
 export async function copyFilm(film: PickedFilm, clientId: string): Promise<string> {
   const fs = legacyFs();
-  const free = await fs.getFreeDiskStorageAsync().catch(() => Number.POSITIVE_INFINITY);
-  if (free < film.size + SPARE_BYTES) throw new FilmSpaceError(film.size + SPARE_BYTES - free);
+  await checkSpace(film);
   const target = `${await recordingDirectory()}film-${clientId}.${film.mov ? 'mov' : 'mp4'}`;
   const partial = `${target}.partial`;
   await fs.deleteAsync(partial, { idempotent: true });
@@ -168,8 +172,12 @@ function isNoSignal(error: any): boolean {
 }
 
 /**
- * Stats first: they are safe on the server (or queued) before the film is
- * touched, so a full phone or a failed copy never costs an hour of tapping.
+ * A full phone is caught before anything is sent (FilmSpaceError), because a
+ * film can't be added to a game that is already saved. The taps stay in the
+ * draft, so the parent can make room and save both, or save the stats alone.
+ *
+ * Then stats first: they are safe on the server (or queued) before the film is
+ * touched, so a failed copy never costs an hour of tapping.
  * The film then joins the same queue as recorded games. It is one file, so it
  * skips the step that joins a recording's pieces together.
  */
@@ -178,6 +186,7 @@ export async function saveFilmGame(
   withFilm: boolean,
   createGame: (data: object) => Promise<{ id: number }>,
 ): Promise<SavedFilmGame> {
+  if (withFilm) await checkSpace(game.film);
   const stats = statsFromTags(game.tags, game.playerIds);
   const events = eventsFromTags(game.tags);
   const details = {

@@ -153,3 +153,21 @@ test('a web recording is explained before any waiting or tapping', async () => {
   expect(text()).toContain('(.webm)');
   expect(byId('film-start')[0].props.disabled).toBe(true);
 });
+
+test('a full phone offers to save the stats alone and keeps the taps', async () => {
+  const { FilmSpaceError } = require('@/lib/filmStorage');
+  const { Alert } = require('react-native');
+  mockBilling = { plan: 'pro' };
+  mockSaveFilmGame.mockRejectedValueOnce(Object.assign(new FilmSpaceError(), { neededBytes: 1.5 * 1024 ** 3 }));
+  await startTagging();
+  await press('film-steals');
+  await press('film-save-open');
+  Alert.alert.mockClear();
+  await press('film-save-with-film');
+  const [title, message, buttons] = Alert.alert.mock.calls[0];
+  expect(title).toBe('Not enough space for the film');
+  expect(message).toContain('1.5 GB');
+  await act(async () => { buttons[0].onPress(); });
+  expect(mockSaveFilmGame.mock.calls.map((call) => call[1])).toEqual([true, false]);
+  expect(mockSaveFilmGame.mock.calls[1][0].tags).toHaveLength(1);
+});

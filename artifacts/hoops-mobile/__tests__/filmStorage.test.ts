@@ -62,12 +62,13 @@ test('Pro queues one whole file for the saved game, so no pieces need joining', 
   expect(mockFiles.has(SOURCE)).toBe(true);
 });
 
-test('a full phone still keeps the stats', async () => {
+test('a full phone is caught before the game is saved, so the film can still go with it', async () => {
   mockFree = 1e9;
-  const saved = await saveFilmGame(game, true, async () => ({ id: 88 }));
-  expect(saved).toMatchObject({ gameId: 88, film: 'failed' });
-  expect(saved.filmError).toBeInstanceOf(FilmSpaceError);
+  const create = jest.fn().mockResolvedValue({ id: 88 });
+  await expect(saveFilmGame(game, true, create)).rejects.toBeInstanceOf(FilmSpaceError);
+  expect(create).not.toHaveBeenCalled();
   expect(mockStore.has(PENDING_UPLOAD_KEY)).toBe(false);
+  await expect(saveFilmGame(game, false, create)).resolves.toEqual({ gameId: 88, film: 'not-kept' });
 });
 
 test('a half-copied film is thrown away, never uploaded', async () => {
