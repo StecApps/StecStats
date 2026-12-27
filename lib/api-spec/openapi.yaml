@@ -392,6 +392,25 @@ paths:
               schema:
                 $ref: "#/components/schemas/Game"
 
+  /exports/season:
+    post:
+      operationId: createSeasonExport
+      tags: [games]
+      summary: Get a short-lived link that downloads the caller's own stats as an Excel file
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SeasonExportInput"
+      responses:
+        "200":
+          description: Download link, good for ten minutes
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SeasonExportLink"
+
   /games/{gameId}/film-download:
     get:
       operationId: getFullFilmDownload
@@ -1372,6 +1391,20 @@ components:
         saves: { type: integer, minimum: 0, default: 0 }
         yellowCards: { type: integer, minimum: 0, default: 0 }
         redCards: { type: integer, minimum: 0, default: 0 }
+
+    SeasonExportInput:
+      type: object
+      properties:
+        seasonYear: { type: integer, minimum: 1990, maximum: 2100, description: "The year the season starts. Leave out for every season." }
+        teamId: { type: integer }
+        playerId: { type: integer }
+
+    SeasonExportLink:
+      type: object
+      required: [path, fileName]
+      properties:
+        path: { type: string }
+        fileName: { type: string }
 
     Game:
       type: object

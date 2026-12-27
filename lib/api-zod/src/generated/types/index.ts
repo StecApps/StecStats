@@ -68,6 +68,8 @@ export * from './playerSummarySeasonScope';
 export * from './playerTeamGroup';
 export * from './playerUpdate';
 export * from './portalSessionResponse';
+export * from './seasonExportInput';
+export * from './seasonExportLink';
 export * from './shareFullFilm200';
 export * from './startLiveYoutube200';
 export * from './team';

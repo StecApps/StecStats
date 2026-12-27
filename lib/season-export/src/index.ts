@@ -1,6 +1,32 @@
-import type { Game, PlayerGameStatLine } from "@workspace/api-client-react";
+/** What a season file needs to know about a game. Both the website and the server's games fit this. */
+export type SeasonStatLine = {
+  playerId: number;
+  playerName: string;
+  points: number;
+  ftMade: number;
+  ftAttempted: number;
+  twoMade: number;
+  twoAttempted: number;
+  threeMade: number;
+  threeAttempted: number;
+  assists: number;
+  rebounds: number;
+  steals: number;
+  turnovers: number;
+  blocks: number;
+};
+export type SeasonGame = {
+  id: number;
+  teamName: string;
+  opponent: string;
+  date: string;
+  result: string;
+  teamScore: number;
+  opponentScore: number;
+  stats?: SeasonStatLine[];
+};
 
-type Column = { header: string; width: number; value: (game: Game, line: PlayerGameStatLine) => string | number };
+type Column = { header: string; width: number; value: (game: SeasonGame, line: SeasonStatLine) => string | number };
 
 /**
  * Same headings as the free stat sheet, so a downloaded season can be brought
@@ -29,7 +55,7 @@ export const GAME_COLUMNS: Column[] = [
 ];
 
 /** One row per player per game, oldest game first. */
-export function seasonRows(games: Game[], playerId?: number): (string | number)[][] {
+export function seasonRows(games: SeasonGame[], playerId?: number): (string | number)[][] {
   return [...games]
     .sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id)
     .flatMap((game) => (game.stats ?? [])
@@ -37,9 +63,11 @@ export function seasonRows(games: Game[], playerId?: number): (string | number)[
       .map((line) => GAME_COLUMNS.map((column) => column.value(game, line))));
 }
 
-export function seasonFileName(year: number, playerName?: string): string {
+/** Without a year, the file covers every season. */
+export function seasonFileName(year?: number | null, playerName?: string): string {
   const who = playerName?.replace(/[^\p{L}\p{N} '-]/gu, "").trim();
-  return `StecStats ${who ? `${who} ` : ""}${year}-${String(year + 1).slice(-2)}.xlsx`;
+  const when = year == null ? "all seasons" : `${year}-${String(year + 1).slice(-2)}`;
+  return `StecStats ${who ? `${who} ` : ""}${when}.xlsx`;
 }
 
 const columnLetter = (header: string) => String.fromCharCode(65 + GAME_COLUMNS.findIndex((column) => column.header === header));
@@ -116,18 +144,4 @@ export async function buildSeasonWorkbook(rows: (string | number)[][]) {
   });
   style(totals);
   return workbook;
-}
-
-export async function downloadSeason(rows: (string | number)[][], fileName: string) {
-  const workbook = await buildSeasonWorkbook(rows);
-  const buffer = await workbook.xlsx.writeBuffer();
-  const url = URL.createObjectURL(new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = fileName;
-  document.body.append(link);
-  link.click();
-  link.remove();
-  // Safari still needs the address for a moment after the click.
-  setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }

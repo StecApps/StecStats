@@ -1,15 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import ExcelJS from "exceljs";
-import type { Game } from "@workspace/api-client-react";
-import { buildSeasonWorkbook, GAME_COLUMNS, seasonFileName, seasonRows } from "./exportSeason";
+import { buildSeasonWorkbook, GAME_COLUMNS, seasonFileName, seasonRows, type SeasonGame } from "./index";
 
 const line = (playerId: number, playerName: string, over = {}) => ({
   playerId, playerName, ftMade: 1, ftAttempted: 2, twoMade: 3, twoAttempted: 6, threeMade: 1, threeAttempted: 4,
   points: 10, assists: 2, rebounds: 5, steals: 1, turnovers: 3, blocks: 0, ...over,
 });
 const game = (id: number, date: string, stats: unknown[]) =>
-  ({ id, teamId: 1, teamName: "Westside", opponent: "Riverside", date, result: "W", teamScore: 40, opponentScore: 31, stats, events: [], createdAt: date }) as unknown as Game;
+  ({ id, teamId: 1, teamName: "Westside", opponent: "Riverside", date, result: "W", teamScore: 40, opponentScore: 31, stats, events: [], createdAt: date }) as unknown as SeasonGame;
 const games = [
   game(2, "2026-12-05T00:00:00.000Z", [line(1, "Jordan Lee", { points: 21 }), line(2, "=Sam, \"C\"", { threeMade: 0, threeAttempted: 0 })]),
   game(1, "2026-11-01", [line(1, "Jordan Lee")]),
@@ -24,7 +23,7 @@ const reopen = async (rows: (string | number)[][]) => {
 
 describe("season download", () => {
   it("uses the stat sheet's headings, so the file can be imported again", () => {
-    const sheet = readFileSync(new URL("../../public/basketball-stats-template.csv", import.meta.url), "utf8").split(/\r?\n/)[0].split(",");
+    const sheet = readFileSync(new URL("../../../artifacts/hoops-stats/public/basketball-stats-template.csv", import.meta.url), "utf8").split(/\r?\n/)[0].split(",");
     expect(GAME_COLUMNS.map((column) => column.header).filter((header) => header !== "Points")).toEqual(sheet);
   });
 
@@ -54,6 +53,7 @@ describe("season download", () => {
 
   it("names the file by season and player", () => {
     expect(seasonFileName(2026)).toBe("StecStats 2026-27.xlsx");
+    expect(seasonFileName(null)).toBe("StecStats all seasons.xlsx");
     expect(seasonFileName(2025, "Jordan Lee/")).toBe("StecStats Jordan Lee 2025-26.xlsx");
   });
 });

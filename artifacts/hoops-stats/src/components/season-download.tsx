@@ -3,7 +3,8 @@ import { Download, Loader2 } from "lucide-react";
 import type { Game } from "@workspace/api-client-react";
 import { useToast } from "@/hooks/use-toast";
 import { trackEvent } from "@/lib/analytics";
-import { downloadSeason, seasonFileName, seasonRows } from "@/lib/exportSeason";
+import { seasonFileName, seasonRows } from "@workspace/season-export";
+import { downloadSeason } from "@/lib/downloadSeason";
 
 /** Saves the games shown for one season as an Excel file. */
 export default function SeasonDownload({ year, games, player }: {

@@ -53,6 +53,8 @@ import type {
   PlayerTeamGroup,
   PlayerUpdate,
   PortalSessionResponse,
+  SeasonExportInput,
+  SeasonExportLink,
   ShareFullFilm200,
   StartLiveYoutube200,
   Team,
@@ -1727,6 +1729,77 @@ export const useCreateGame = <TError = ErrorType<unknown>,
         TContext
       > => {
       return useMutation(getCreateGameMutationOptions(options));
+    }
+
+export const getCreateSeasonExportUrl = () => {
+
+
+
+
+  return `/api/exports/season`
+}
+
+/**
+ * @summary Get a short-lived link that downloads the caller's own stats as an Excel file
+ */
+export const createSeasonExport = async (seasonExportInput: SeasonExportInput, options?: RequestInit): Promise<SeasonExportLink> => {
+
+  return customFetch<SeasonExportLink>(getCreateSeasonExportUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(seasonExportInput)
+  }
+);}
+
+
+
+
+
+export const getCreateSeasonExportMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createSeasonExport>>, TError,{data: BodyType<SeasonExportInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createSeasonExport>>, TError,{data: BodyType<SeasonExportInput>}, TContext> => {
+
+const mutationKey = ['createSeasonExport'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createSeasonExport>>, {data: BodyType<SeasonExportInput>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  createSeasonExport(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateSeasonExportMutationResult = NonNullable<Awaited<ReturnType<typeof createSeasonExport>>>
+    export type CreateSeasonExportMutationBody = BodyType<SeasonExportInput>
+    export type CreateSeasonExportMutationError = ErrorType<unknown>
+
+    /**
+ * @summary Get a short-lived link that downloads the caller's own stats as an Excel file
+ */
+export const useCreateSeasonExport = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createSeasonExport>>, TError,{data: BodyType<SeasonExportInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof createSeasonExport>>,
+        TError,
+        {data: BodyType<SeasonExportInput>},
+        TContext
+      > => {
+      return useMutation(getCreateSeasonExportMutationOptions(options));
     }
 
 export const getGetFullFilmDownloadUrl = (gameId: number,) => {

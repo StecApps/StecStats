@@ -293,6 +293,22 @@ export interface PlayerGameStatInput {
   redCards?: number;
 }
 
+export interface SeasonExportInput {
+  /**
+     * The year the season starts. Leave out for every season.
+     * @minimum 1990
+     * @maximum 2100
+     */
+  seasonYear?: number;
+  teamId?: number;
+  playerId?: number;
+}
+
+export interface SeasonExportLink {
+  path: string;
+  fileName: string;
+}
+
 export type GameResult = typeof GameResult[keyof typeof GameResult];
 
 

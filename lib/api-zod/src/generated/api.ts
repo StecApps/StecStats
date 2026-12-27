@@ -672,6 +672,26 @@ export const CreateGameResponse = zod.object({
 
 
 /**
+ * @summary Get a short-lived link that downloads the caller's own stats as an Excel file
+ */
+export const createSeasonExportBodySeasonYearMin = 1990;
+export const createSeasonExportBodySeasonYearMax = 2100;
+
+
+
+export const CreateSeasonExportBody = zod.object({
+  "seasonYear": zod.number().min(createSeasonExportBodySeasonYearMin).max(createSeasonExportBodySeasonYearMax).optional().describe('The year the season starts. Leave out for every season.'),
+  "teamId": zod.number().optional(),
+  "playerId": zod.number().optional()
+})
+
+export const CreateSeasonExportResponse = zod.object({
+  "path": zod.string(),
+  "fileName": zod.string()
+})
+
+
+/**
  * @summary Get a download capability for the original full recording
  */
 export const GetFullFilmDownloadParams = zod.object({

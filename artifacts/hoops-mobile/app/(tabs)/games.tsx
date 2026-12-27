@@ -26,6 +26,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Ionicons, Feather } from '@expo/vector-icons';
 import { tekoStyle } from '@/lib/tekoStyle';
 import { FilmUploadNote } from '@/components/FilmUploadNote';
+import { SeasonExcelButton } from '@/components/SeasonExcelButton';
 import { generateClientId, loadQueuedGames, type QueuedGame } from '@/lib/offlineQueue';
 import { ScreenGlow, BasketballWatermark } from '@/lib/ScreenBackground';
 import { useReelDownloads } from '@/lib/reelDownloadManager';
@@ -913,7 +914,7 @@ export default function GamesScreen() {
           testID="games-season-totals"
           style={[styles.seasonTotals, { backgroundColor: colors.card, borderColor: colors.border }]}
         >
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.seasonTotalsContent}>
+          <ScrollView horizontal style={{ flex: 1 }} showsHorizontalScrollIndicator={false} contentContainerStyle={styles.seasonTotalsContent}>
             <Text style={[styles.seasonTotalsTitle, { color: colors.mutedForeground }]}>
               {selectedPlayerId === null ? 'ALL PLAYERS' : players?.find((player: any) => player.id === selectedPlayerId)?.name ?? 'PLAYER'}
             </Text>
@@ -921,6 +922,9 @@ export default function GamesScreen() {
               {seasonTotals.points} PTS · {seasonTotals.rebounds} REB · {seasonTotals.assists} AST · {seasonTotals.ppg.toFixed(1)} PPG
             </Text>
           </ScrollView>
+          {team?.sport !== 'soccer' && (
+            <SeasonExcelButton season={activeSeason} teamId={team?.id} playerId={selectedPlayerId} />
+          )}
         </View>
       )}
 
@@ -1066,6 +1070,8 @@ function makeStyles(colors: any, insets: any, isLandscape = false) {
       borderRadius: 10,
       borderWidth: 1,
       overflow: 'hidden',
+      flexDirection: 'row',
+      alignItems: 'center',
     },
     seasonTotalsContent: { paddingHorizontal: 10, paddingVertical: 8, flexDirection: 'row', alignItems: 'center', gap: 8 },
     seasonTotalsTitle: { fontSize: 9, fontFamily: 'Inter_700Bold', letterSpacing: 0.6 },
