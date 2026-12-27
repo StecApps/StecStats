@@ -22,8 +22,13 @@ jest.mock('expo-file-system/legacy', () => ({
   readDirectoryAsync: jest.fn(async (dir: string) => [...mockFiles.keys()].filter((k) => k.startsWith(dir)).map((k) => k.slice(dir.length))),
 }));
 
+const mockTypes: Record<string, string> = {};
+jest.mock('expo-file-system', () => ({
+  File: class { exists = true; size = 5; modificationTime = 0; type: string; constructor(public uri: string) { this.type = mockTypes[uri] ?? ''; } },
+}));
+
 import {
-  FILM_DRAFT_KEY, FilmSpaceError, clearFilmDraft, readFilmDraft, removeUnusedFilmCopies, saveFilmDraft, saveFilmGame, type FilmGame,
+  FILM_DRAFT_KEY, FilmSpaceError, clearFilmDraft, describeFilm, readFilmDraft, removeUnusedFilmCopies, saveFilmDraft, saveFilmGame, type FilmGame,
 } from '../lib/filmStorage';
 import { PENDING_UPLOAD_KEY } from '../lib/pendingMasterUpload';
 import { OFFLINE_GAME_QUEUE_KEY } from '../lib/offlineQueue';
@@ -104,4 +109,12 @@ test('taps come back only for the same account and only while fresh', async () =
   expect(await readFilmDraft('u1', Date.now() + 31 * 86_400_000)).toBeNull();
   await clearFilmDraft();
   expect(mockStore.has(FILM_DRAFT_KEY)).toBe(false);
+});
+
+test('web recordings are spotted by type or name; phone videos are not', () => {
+  mockTypes['content://downloads/document/msf%3A9'] = 'video/webm';
+  mockTypes['content://media/document/video%3A42'] = 'video/quicktime';
+  expect(describeFilm('content://downloads/document/msf%3A9')?.webRecording).toBe(true);
+  expect(describeFilm('content://downloads/document/raw%3A%2FDownload%2Fgame.webm')?.webRecording).toBe(true);
+  expect(describeFilm('content://media/document/video%3A42')).toMatchObject({ webRecording: false, mov: true });
 });

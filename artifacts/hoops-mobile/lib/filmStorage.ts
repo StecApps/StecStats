@@ -9,7 +9,14 @@ const DRAFT_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 /** Left free after copying, so the phone itself keeps working. */
 const SPARE_BYTES = 300 * 1024 * 1024;
 
-export interface PickedFilm { uri: string; size: number; mov: boolean; filmedAt: number | null }
+export interface PickedFilm {
+  uri: string;
+  size: number;
+  mov: boolean;
+  filmedAt: number | null;
+  /** WebM or MKV: browser recordings have no length or skip index, so Android can only play them from the start. */
+  webRecording?: boolean;
+}
 
 export class FilmSpaceError extends Error {
   constructor(public neededBytes: number) { super('Not enough free space for this film.'); this.name = 'FilmSpaceError'; }
@@ -46,6 +53,7 @@ export function describeFilm(uri: string): PickedFilm | null {
       size: file.size ?? 0,
       mov: file.type === 'video/quicktime' || /\.mov$/i.test(decodeURIComponent(uri)),
       filmedAt: Number.isFinite(modified) && modified > 0 ? modified : null,
+      webRecording: /^video\/(webm|x-matroska|matroska)$/i.test(file.type ?? '') || /\.(webm|mkv)$/i.test(decodeURIComponent(uri)),
     };
   } catch {
     return null;

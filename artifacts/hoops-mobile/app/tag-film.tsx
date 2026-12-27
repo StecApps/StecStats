@@ -157,6 +157,10 @@ export default function TagFilmScreen() {
         setFilmError(`This film is ${filmSizeLabel(picked.size)}. The limit is 4 GB, so trim it or export it at 1080p first.`);
         return;
       }
+      if (picked.webRecording) {
+        setFilmError("This is a web recording (.webm), and Android can't skip through those. Pick the video from your camera, or an MP4 copy.");
+        return;
+      }
       setFilm(picked);
       setCannotPlay(false);
       setDurationMs(0);

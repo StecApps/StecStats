@@ -145,3 +145,11 @@ test('play starts the film over once it has ended', async () => {
   await press('film-play');
   expect(mockPlayer.replay).toHaveBeenCalledTimes(1);
 });
+
+test('a web recording is explained before any waiting or tapping', async () => {
+  mockPickFilm.mockResolvedValue({ uri: 'content://web', size: 2e9, mov: false, filmedAt: null, webRecording: true });
+  await act(async () => { screen = renderer.create(<TagFilm />); });
+  await press('film-choose');
+  expect(text()).toContain('(.webm)');
+  expect(byId('film-start')[0].props.disabled).toBe(true);
+});
