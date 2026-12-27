@@ -2,7 +2,7 @@ import './home.css';
 import { useMemo, useRef, useState } from 'react';
 import { Link } from 'wouter';
 import { ArrowRight, Check, Maximize2, RotateCcw, Share2, Undo2, X } from 'lucide-react';
-import { FREE_FEATURES, PRO_FEATURES } from '@workspace/plan-copy';
+import { FREE_FEATURES, PRO_FEATURES, SEASON_PASS } from '@workspace/plan-copy';
 import { clearPendingCheckoutIntent } from '@/lib/checkout-intent';
 import { trackEvent } from '@/lib/analytics';
 import { trackSignupCtaClick } from '@/lib/marketingFunnel';
@@ -52,6 +52,10 @@ const FAQ: { q: string; a: string }[] = [
   {
     q: 'What do I need to use it?',
     a: 'A phone or tablet with a browser. You can put StecStats on your home screen so it opens like any other app. There is an Android app on Google Play too.',
+  },
+  {
+    q: 'Can I get Pro without a monthly subscription?',
+    a: `Yes. The Season Pass is one payment of ${SEASON_PASS.price} for ${SEASON_PASS.months} months of Pro. It doesn't renew, so there's nothing to cancel.`,
   },
   {
     q: 'What happens to my stats if I cancel Pro?',
@@ -302,6 +306,14 @@ export default function Home() {
                 <Link href="/pricing" className="sh-button">Try Pro free for 14 days</Link>
                 <small>The trial needs a card and renews unless you cancel before it ends.</small>
               </article>
+            </div>
+            <div className="sh-pass">
+              <div>
+                <h3>Just want it for the season?</h3>
+                <p>The Season Pass gives you everything in Pro for {SEASON_PASS.months} months. You pay once, about {SEASON_PASS.perMonth} a month, and it doesn&apos;t renew. There&apos;s no free trial with this one.</p>
+              </div>
+              <p className="sh-pass-price"><strong>{SEASON_PASS.price}</strong> once, for {SEASON_PASS.months} months</p>
+              <Link href="/pricing?plan=season_pass" className="sh-button">Get the Season Pass</Link>
             </div>
           </div>
         </section>

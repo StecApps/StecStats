@@ -153,6 +153,12 @@
 .sh-plans li::before { display: inline-block; width: 18px; color: var(--orange); text-indent: 0; content: "\2022"; }
 .sh-plans small { color: var(--soft); font-size: 14px; }
 
+/* A ticket stub: one price, one season. */
+.sh-pass { display: grid; gap: 18px; align-items: center; margin-top: 16px; padding: 24px 22px; border: 2px dashed rgba(217, 162, 106, .6); border-radius: 12px; }
+.sh-pass div p { max-width: 38em; margin-top: 8px; color: var(--soft); }
+.sh-pass-price { font-size: 16px; }
+.sh-pass-price strong { display: block; color: var(--wood); font-family: 'Teko', sans-serif; font-size: 52px; font-weight: 600; line-height: .95; }
+
 .sh-faq { padding: 60px 0 68px; border-top: 1px solid var(--line); }
 .sh-faq .sh-wrap > div { margin-top: 22px; border-bottom: 1px solid var(--line); }
 .sh-faq details { border-top: 1px solid var(--line); }
@@ -189,6 +195,7 @@
   .sh-steps ol { grid-template-columns: repeat(3, 1fr); gap: 36px; }
   .sh-gets-list { grid-template-columns: repeat(3, 1fr); gap: 36px; }
   .sh-film .sh-wrap { grid-template-columns: 1fr 1fr; gap: 64px; }
+  .sh-pass { grid-template-columns: 1fr auto auto; gap: 36px; padding: 26px 30px; }
   .sh-faq .sh-wrap { display: grid; grid-template-columns: .7fr 1.3fr; gap: 48px; }
   .sh-faq .sh-wrap > div { margin-top: 0; }
 }

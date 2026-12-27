@@ -16,11 +16,12 @@ import { rememberTrialCheckoutSelection } from "@/lib/marketingFunnel";
 import { FREE_FEATURES, PRO_FEATURES, getPaywallCopy } from "@workspace/plan-copy";
 
 export default function Pricing() {
-  const copy = getPaywallCopy(new URLSearchParams(useSearch()).get("context"));
+  const query = new URLSearchParams(useSearch());
+  const copy = getPaywallCopy(query.get("context"));
   const [, setLocation] = useLocation();
   const { toast } = useToast();
   const { isSignedIn, isLoaded } = useUser();
-  const [interval, setInterval] = useState<"month" | "year" | "season_pass">("month");
+  const [interval, setInterval] = useState<"month" | "year" | "season_pass">(query.get("plan") === "season_pass" ? "season_pass" : "month");
   const { data: prices, isLoading: pricesLoading } = useGetBillingPrices();
   const isPass = interval === "season_pass";
   const selectedPrice = isPass ? prices?.seasonPass : interval === "year" ? prices?.annual : prices?.monthly;
@@ -90,6 +91,16 @@ export default function Pricing() {
             <TabsTrigger value="season_pass" data-testid="tab-season-pass">Season Pass</TabsTrigger>
           </TabsList>
         </Tabs>
+
+        {!isPass && prices?.seasonPass.available && (
+          <p className="-mt-6 max-w-md text-center text-sm text-muted-foreground">
+            Rather not subscribe?{" "}
+            <button type="button" className="font-semibold text-primary underline underline-offset-4" onClick={() => setInterval("season_pass")} data-testid="link-season-pass">
+              Get 6 months of Pro for {priceLabel(prices.seasonPass)}
+            </button>
+            , paid once.
+          </p>
+        )}
 
         <div className="grid md:grid-cols-2 gap-6 max-w-3xl w-full">
           <Card>

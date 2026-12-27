@@ -1,4 +1,5 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { SEASON_PASS } from "@workspace/plan-copy";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Router } from "wouter";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -29,6 +30,17 @@ describe("home page", () => {
       expect(html).toContain(`/images/${name}`);
       expect(existsSync(new URL(`../../public/images/${name}`, import.meta.url))).toBe(true);
     }
+  });
+
+  it("offers the Season Pass at the price the server sells it for", () => {
+    const policy = readFileSync(new URL("../../../api-server/src/lib/seasonPassPolicy.ts", import.meta.url), "utf8");
+    const cents = Number(policy.match(/SEASON_PASS_CENTS = (\d+)/)![1]);
+    const months = Number(policy.match(/SEASON_PASS_MONTHS = (\d+)/)![1]);
+    expect(SEASON_PASS).toEqual({ price: `$${(cents / 100).toFixed(2)}`, perMonth: `$${Math.round(cents / 100 / months)}`, months });
+    const html = page();
+    expect(html).toContain(SEASON_PASS.price);
+    expect(html).toContain("doesn&#x27;t renew");
+    expect(html).toContain('href="/pricing?plan=season_pass"');
   });
 
   it("keeps the Google Play badge off until it is switched on", () => {
