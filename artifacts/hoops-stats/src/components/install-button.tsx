@@ -21,11 +21,23 @@ export default function InstallButton() {
     <Popover>
       <PopoverTrigger aria-label="Install on this computer" className={look}>{label}</PopoverTrigger>
       <PopoverContent align="end" className="w-72 text-sm">
-        <p className="font-semibold">Put StecStats in your Dock</p>
-        <ol className="mt-2 list-decimal space-y-1 pl-5 text-muted-foreground">
-          <li>Open the <strong className="text-foreground">File</strong> menu at the top of the screen.</li>
-          <li>Choose <strong className="text-foreground">Add to Dock</strong>.</li>
-        </ol>
+        {way === "mac-safari" ? <>
+          <p className="font-semibold">Put StecStats in your Dock</p>
+          <ol className="mt-2 list-decimal space-y-1 pl-5 text-muted-foreground">
+            <li>Open the <strong className="text-foreground">File</strong> menu at the top of the screen.</li>
+            <li>Choose <strong className="text-foreground">Add to Dock</strong>.</li>
+          </ol>
+        </> : <>
+          <p className="font-semibold">You may already have it</p>
+          <p className="mt-1 text-muted-foreground">Search this computer for <strong className="text-foreground">StecStats</strong>. It opens in its own window.</p>
+          <p className="mt-3 font-semibold">Not there?</p>
+          <ol className="mt-1 list-decimal space-y-1 pl-5 text-muted-foreground">
+            <li>Open the browser's menu, the three dots at the top right.</li>
+            {/Edg\//.test(navigator.userAgent)
+              ? <li>Choose <strong className="text-foreground">More tools</strong>, <strong className="text-foreground">Apps</strong>, then <strong className="text-foreground">Install this site as an app</strong>.</li>
+              : <li>Choose <strong className="text-foreground">Cast, save, and share</strong>, then <strong className="text-foreground">Install page as app</strong>.</li>}
+          </ol>
+        </>}
       </PopoverContent>
     </Popover>
   );

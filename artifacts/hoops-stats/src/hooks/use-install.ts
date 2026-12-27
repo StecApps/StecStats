@@ -1,18 +1,20 @@
 import { useState, useSyncExternalStore } from "react";
 import { trackEvent } from "@/lib/analytics";
-import { installPrompt, isComputer, isInstalledApp, isIosSafari, isMacSafari } from "@/lib/installedApp";
+import { installPrompt, isChromium, isComputer, isInstalledApp, isIosSafari, isMacSafari } from "@/lib/installedApp";
 
 /**
  * How this browser can install StecStats: "button" where Chrome or Edge lets
  * the page ask, "ios" or "mac-safari" where only the browser's own menu can,
- * and null where it is installed already or cannot be.
+ * "menu" on a computer where Chrome or Edge has not offered it (often because
+ * it is installed already), and null inside the installed app or elsewhere.
  */
 export function useInstall() {
   const prompt = useSyncExternalStore(installPrompt.subscribe, installPrompt.getSnapshot, () => null);
-  const [{ installed, ios, macSafari, computer }] = useState(() => ({
-    installed: isInstalledApp(), ios: isIosSafari(), macSafari: isMacSafari(), computer: isComputer(),
+  const [{ installed, ios, macSafari, computer, chromium }] = useState(() => ({
+    installed: isInstalledApp(), ios: isIosSafari(), macSafari: isMacSafari(), computer: isComputer(), chromium: isChromium(),
   }));
-  const way = installed ? null : prompt ? "button" as const : ios ? "ios" as const : macSafari ? "mac-safari" as const : null;
+  const way = installed ? null : prompt ? "button" as const : ios ? "ios" as const : macSafari ? "mac-safari" as const
+    : computer && chromium ? "menu" as const : null;
 
   const install = async (): Promise<boolean> => {
     if (!prompt) return false;

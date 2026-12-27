@@ -455,6 +455,8 @@ export default function Games() {
   );
   const grouped = useMemo(() => groupGames(filtered, teams), [filtered, teams]);
   const tally = record(filtered);
+  const selectedPlayer = playerId === "all" ? undefined : { id: Number(playerId), name: playerOptions.find(([id]) => id === Number(playerId))?.[1] ?? "" };
+  const basketballGames = grouped.flatMap((season) => season.teams.flatMap((team) => team.games.filter((game) => !isSoccerGame(team.sport, game.stats ?? []))));
   const filtersActive = teamId !== "all" || playerId !== "all" || search.trim() !== "";
   const resetFilters = () => { setTeamId("all"); setPlayerId("all"); setSearch(""); };
   const teamKey = (seasonYear: number, id: number) => `${seasonYear}-${id}`;
@@ -554,10 +556,13 @@ export default function Games() {
                   <span className="text-primary">{tally.wins}</span><span className="mx-1 text-muted-foreground/40">–</span>{tally.losses}
                 </strong>
               </div>
-              <div className="hidden flex-1 items-center justify-end gap-2 pr-2 text-xs text-muted-foreground lg:flex">
-                <Trophy className="h-4 w-4 text-primary" aria-hidden="true" />
-                {filtersActive ? "Record for the current selection" : "Your complete game history"}
-              </div>
+              <SeasonDownload
+                year={null}
+                games={basketballGames}
+                player={selectedPlayer}
+                label={filtersActive ? "Download these games for Excel" : "Download all games for Excel"}
+                className="col-span-2 sm:ml-auto sm:self-center"
+              />
             </div>
 
             <section aria-label="Filter games" className="grid grid-cols-2 gap-2.5 rounded-lg border border-border/70 bg-card/50 p-3 sm:gap-3 lg:grid-cols-[1fr_1fr_1.5fr_auto] lg:items-end">
@@ -720,7 +725,8 @@ export default function Games() {
                       <SeasonDownload
                         year={season.year}
                         games={season.teams.flatMap((team) => team.games.filter((game) => !isSoccerGame(team.sport, game.stats ?? [])))}
-                        player={playerId === "all" ? undefined : { id: Number(playerId), name: playerOptions.find(([id]) => id === Number(playerId))?.[1] ?? "" }}
+                        player={selectedPlayer}
+                        className="mt-2"
                       />
 
                       <div className="mt-4 space-y-3">

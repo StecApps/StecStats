@@ -32,6 +32,12 @@ describe("install offers", () => {
     expect(card).not.toContain("Install it");
   });
 
+  it("still shows a computer the button when the browser has not offered an install, but no card", () => {
+    set("menu", true);
+    expect(renderToStaticMarkup(<InstallButton />)).toContain("Install on this computer");
+    expect(renderToStaticMarkup(<InstallCard />)).toBe("");
+  });
+
   it("keeps the phone wording, with nothing added to the phone's bar", () => {
     set("button", false);
     expect(renderToStaticMarkup(<InstallButton />)).toBe("");

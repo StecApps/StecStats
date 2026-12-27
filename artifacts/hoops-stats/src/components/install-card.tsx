@@ -10,7 +10,8 @@ export default function InstallCard() {
   const { way, computer, install } = useInstall();
   const [hidden, setHidden] = useState(() => installDismissed());
 
-  if (hidden || way === null) return null;
+  // "menu" often means it is installed already, so only the top bar mentions it.
+  if (hidden || way === null || way === "menu") return null;
 
   const dismiss = () => {
     dismissInstall();

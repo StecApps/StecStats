@@ -72,6 +72,9 @@ describe("season download button", () => {
     const html = renderToStaticMarkup(<Games />);
     expect(html).toContain('data-testid="button-download-season-2025"');
     expect(html).not.toContain('data-testid="button-download-season-2024"');
+    // One for everything sits above the list, so nobody has to scroll to find it.
+    expect(html.indexOf("Download all games for Excel")).toBeGreaterThan(0);
+    expect(html.indexOf("Download all games for Excel")).toBeLessThan(html.indexOf('aria-label="Filter games"'));
   });
 });
 

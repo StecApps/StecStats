@@ -52,6 +52,10 @@ export function isMacSafari(ua = navigator.userAgent, touchPoints = navigator.ma
   return Number(/Version\/(\d+).*Safari\//.exec(ua)?.[1] ?? 0) >= 17;
 }
 
+export function isChromium(ua = navigator.userAgent): boolean {
+  return /Chrome\/|Edg\//.test(ua);
+}
+
 /** A laptop or desktop, as opposed to a phone or tablet. */
 export function isComputer(ua = navigator.userAgent, touchPoints = navigator.maxTouchPoints): boolean {
   return /Macintosh|Windows NT|CrOS|X11/.test(ua) && !/Android|Mobile/.test(ua) && !(/Macintosh/.test(ua) && touchPoints > 1);
