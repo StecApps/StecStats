@@ -360,9 +360,10 @@ export default function AuthScreen() {
 
         {phase === 'email' && isAndroid ? (
           <>
-            <Text style={styles.heroTitle} accessibilityRole="header">
-              BE THERE FOR{'\n'}<Text style={styles.heroAccent}>EVERY BUCKET.</Text>
-            </Text>
+            <View accessible accessibilityRole="header" accessibilityLabel="Be there for every bucket.">
+              <Text style={styles.heroTitle}>BE THERE FOR</Text>
+              <Text style={[styles.heroTitle, styles.heroAccent]}>EVERY BUCKET.</Text>
+            </View>
             <Text style={styles.heroText}>
               Keep your player's stats, film the game, and let family watch live when they can't make the trip.
             </Text>
@@ -586,7 +587,8 @@ function makeStyles(colors: ReturnType<typeof import('@/hooks/useColors').useCol
       color: colors.foreground,
       marginBottom: 6,
     },
-    heroAccent: { color: colors.primary },
+    // The safe Teko line height leaves a wide gap between two lines, so pull them together.
+    heroAccent: { color: colors.primary, marginTop: -26 },
     heroText: {
       fontSize: 17,
       lineHeight: 25,
