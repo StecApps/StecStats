@@ -24,7 +24,7 @@ jest.mock('expo-file-system/legacy', () => ({
 
 const mockTypes: Record<string, string> = {};
 jest.mock('expo-file-system', () => ({
-  File: class { exists = true; size = 5; modificationTime = 0; type: string; constructor(public uri: string) { this.type = mockTypes[uri] ?? ''; } },
+  File: jest.fn((mockUri: string) => ({ exists: true, size: 5, modificationTime: 0, type: mockTypes[mockUri] ?? '' })),
 }));
 
 import {
