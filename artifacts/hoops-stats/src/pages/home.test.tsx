@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Router } from "wouter";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -19,6 +20,15 @@ describe("home page", () => {
     expect(html).toContain("from your taps");
     expect(html.match(/<h1/g)).toHaveLength(1);
     expect(html).toContain('href="/sign-up"');
+  });
+
+  it("shows an app screen beside each thing a family gets", () => {
+    const html = page();
+    expect(html.match(/class="sh-phone"/g)).toHaveLength(3);
+    for (const name of ["home-reel.webp", "home-season.webp"]) {
+      expect(html).toContain(`/images/${name}`);
+      expect(existsSync(new URL(`../../public/images/${name}`, import.meta.url))).toBe(true);
+    }
   });
 
   it("keeps the Google Play badge off until it is switched on", () => {

@@ -1,7 +1,7 @@
 import './home.css';
 import { useMemo, useRef, useState } from 'react';
 import { Link } from 'wouter';
-import { ArrowRight, Check, RotateCcw, Undo2, X } from 'lucide-react';
+import { ArrowRight, Check, Maximize2, RotateCcw, Share2, Undo2, X } from 'lucide-react';
 import { FREE_FEATURES, PRO_FEATURES } from '@workspace/plan-copy';
 import { clearPendingCheckoutIntent } from '@/lib/checkout-intent';
 import { trackEvent } from '@/lib/analytics';
@@ -82,11 +82,39 @@ function FilmPicture() {
         <i style={{ width: '61%' }} />
         {FILM_TAPS.map((tap) => <em key={tap.at} className={`sh-tap-${tap.kind}`} style={{ left: `${tap.at}%` }} />)}
       </div>
+      <div className="sh-filmpad">
+        {['2PT', '3PT', 'FT'].map((shot) => (
+          <p key={shot}><span className="sh-make">{shot} Made</span><span className="sh-miss">{shot} Miss</span></p>
+        ))}
+      </div>
       <ul>
         {FILM_LIST.map((tap) => (
           <li key={tap.time}><em className={`sh-tap-${tap.kind}`} /><span>{tap.time}</span>{tap.play}</li>
         ))}
       </ul>
+    </div>
+  );
+}
+
+/** The page a relative lands on from the shared link, held upright. */
+function FamilyPhone() {
+  return (
+    <div className="sh-phone" role="img" aria-label="A relative's phone showing the live game with the score on top and Jordan Lee's latest plays">
+      <div className="sh-watch">
+        <p className="sh-watch-score"><span>Westside</span><b>28<i>-</i>27</b><span>Riverside</span><em>Live</em></p>
+        <p className="sh-watch-play"><b>3PT Made</b> Jordan Lee</p>
+        <p className="sh-watch-play"><b>Rebound</b> Jordan Lee</p>
+        <img src="/images/home-game-still-800.webp" alt="" width="800" height="450" loading="lazy" decoding="async" />
+        <p className="sh-watch-foot"><span><Share2 size={15} aria-hidden="true" /> Share</span><span><Maximize2 size={15} aria-hidden="true" /> Fill</span></p>
+      </div>
+    </div>
+  );
+}
+
+function AppPhone({ src, alt }: { src: string; alt: string }) {
+  return (
+    <div className="sh-phone">
+      <img src={src} alt={alt} width="640" height="1028" loading="lazy" decoding="async" />
     </div>
   );
 }
@@ -209,19 +237,28 @@ export default function Home() {
             <h2 id="gets-title">One phone at the game. Everybody gets something.</h2>
             <div className="sh-gets-list">
               <article>
-                <span className="sh-plan sh-plan-pro">Pro</span>
-                <h3>Family watches live</h3>
-                <p>Send one link. Grandparents tap it and see the game with the score on screen. They don&apos;t need an app or an account.</p>
+                <div>
+                  <span className="sh-plan sh-plan-pro">Pro</span>
+                  <h3>Family watches live</h3>
+                  <p>Send one link. Grandparents tap it and see the game with the score on screen. They don&apos;t need an app or an account.</p>
+                </div>
+                <FamilyPhone />
               </article>
               <article>
-                <span className="sh-plan sh-plan-pro">Pro</span>
-                <h3>Your player gets a reel</h3>
-                <p>The plays you tap become clips. After the game StecStats puts them together into a highlight reel you can share.</p>
+                <div>
+                  <span className="sh-plan sh-plan-pro">Pro</span>
+                  <h3>Your player gets a reel</h3>
+                  <p>The plays you tap become clips. After the game StecStats puts them together into a highlight reel you can share.</p>
+                </div>
+                <AppPhone src="/images/home-reel.webp" alt="Highlight reel screen for a 57 to 37 win over the Tigers, with a button to play every highlight" />
               </article>
               <article>
-                <span className="sh-plan">Free</span>
-                <h3>You get the season</h3>
-                <p>Points, shooting, rebounds, assists, steals and blocks, game by game. Pro keeps every team and every season together.</p>
+                <div>
+                  <span className="sh-plan">Free</span>
+                  <h3>You get the season</h3>
+                  <p>Points, shooting, rebounds, assists, steals and blocks, game by game. Pro keeps every team and every season together.</p>
+                </div>
+                <AppPhone src="/images/home-season.webp" alt="Season screen for Jordan Lee: 10.8 points and 6.1 rebounds a game, with shooting percentages" />
               </article>
             </div>
           </div>
