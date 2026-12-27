@@ -3,6 +3,8 @@ import { Trophy, FileUp, Activity, LogOut, Crown, CreditCard, Sparkles, Zap, Lis
 import { useUser, useClerk } from "@clerk/react";
 import { useGetBillingStatus, useGetMe } from "@workspace/api-client-react";
 import { Badge } from "@/components/ui/badge";
+import InstallButton from "@/components/install-button";
+import { useInstall } from "@/hooks/use-install";
 import { cn } from "@/lib/utils";
 
 const basePath = import.meta.env.BASE_URL.replace(/\/$/, "");
@@ -30,6 +32,7 @@ function UserMenu() {
   const { user, isLoaded } = useUser();
   const { signOut } = useClerk();
   const { data: meData } = useGetMe();
+  const canInstall = useInstall().way !== null;
 
   if (!isLoaded || !user) return null;
 
@@ -40,10 +43,12 @@ function UserMenu() {
 
   return (
     <div className="flex shrink-0 items-center gap-2 xl:gap-3">
+      <InstallButton />
       <PlanBadge />
+      {/* On one row there is space for the install button or the name, not both. */}
       <span
         data-testid="user-email-display"
-        className="hidden xl:inline max-w-[120px] truncate text-xs text-foreground/60 2xl:max-w-[160px]"
+        className={cn("hidden max-w-[120px] truncate text-xs text-foreground/60 2xl:max-w-[160px]", canInstall ? "xl:max-[1480px]:inline" : "xl:inline")}
       >
         {label}
       </span>

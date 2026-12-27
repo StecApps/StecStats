@@ -1,52 +1,49 @@
-import { useState, useSyncExternalStore } from "react";
-import { Share, Smartphone, X } from "lucide-react";
+import { useState } from "react";
+import { MonitorDown, Share, Smartphone, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useInstall } from "@/hooks/use-install";
 import { trackEvent } from "@/lib/analytics";
-import { dismissInstall, installDismissed, installPrompt, isInstalledApp, isIosSafari } from "@/lib/installedApp";
+import { dismissInstall, installDismissed } from "@/lib/installedApp";
 
-/** Offers the home-screen version once there is a player to come back for. */
+/** Offers the installed version, on a phone or a computer, once there is a player to come back for. */
 export default function InstallCard() {
-  const prompt = useSyncExternalStore(installPrompt.subscribe, installPrompt.getSnapshot, () => null);
-  const [hidden, setHidden] = useState(() => isInstalledApp() || installDismissed());
-  const [ios] = useState(() => isIosSafari());
+  const { way, computer, install } = useInstall();
+  const [hidden, setHidden] = useState(() => installDismissed());
 
-  if (hidden || (!prompt && !ios)) return null;
+  if (hidden || way === null) return null;
 
   const dismiss = () => {
     dismissInstall();
     setHidden(true);
-    trackEvent("install_card_dismissed", { platform: ios ? "ios" : "chrome" });
+    trackEvent("install_card_dismissed", { platform: way === "button" ? "chrome" : way });
   };
 
-  const install = async () => {
-    if (!prompt) return;
-    await prompt.prompt();
-    const { outcome } = await prompt.userChoice;
-    installPrompt.clear();
-    trackEvent("install_prompt_answered", { outcome });
-    if (outcome === "accepted") setHidden(true);
-  };
+  const title = computer ? "Put StecStats on your computer" : "Put StecStats on your home screen";
+  const why = computer ? "It opens in its own window, one click from your games." : "It opens full screen, one tap from tip-off.";
+  const Icon = computer ? MonitorDown : Smartphone;
 
   return (
     <section
-      aria-label="Put StecStats on your home screen"
+      aria-label={title}
       data-testid="install-card"
-      className="flex items-start gap-3 rounded-xl border border-primary/30 bg-card p-4 md:hidden"
+      className="flex items-start gap-3 rounded-xl border border-primary/30 bg-card p-4"
     >
       <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/15 text-primary">
-        <Smartphone className="h-5 w-5" aria-hidden="true" />
+        <Icon className="h-5 w-5" aria-hidden="true" />
       </span>
-      <div className="min-w-0 flex-1">
-        <p className="font-semibold text-foreground">Put StecStats on your home screen</p>
-        {ios ? (
+      <div className="min-w-0 flex-1 md:flex md:items-center md:justify-between md:gap-6">
+        <div>
+          <p className="font-semibold text-foreground">{title}</p>
           <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
-            Tap <Share className="mx-0.5 inline h-4 w-4 align-[-2px] text-primary" aria-label="Share" /> in Safari, then <strong className="text-foreground">Add to Home Screen</strong>. It opens full screen, one tap from tip-off.
+            {way === "ios" && <>Tap <Share className="mx-0.5 inline h-4 w-4 align-[-2px] text-primary" aria-label="Share" /> in Safari, then <strong className="text-foreground">Add to Home Screen</strong>. </>}
+            {way === "mac-safari" && <>In Safari, open the <strong className="text-foreground">File</strong> menu, then choose <strong className="text-foreground">Add to Dock</strong>. </>}
+            {why}
           </p>
-        ) : (
-          <>
-            <p className="mt-1 text-sm leading-relaxed text-muted-foreground">It opens full screen, one tap from tip-off.</p>
-            <Button size="sm" className="mt-3 min-h-11" onClick={() => void install()}>Add it</Button>
-          </>
+        </div>
+        {way === "button" && (
+          <Button size="sm" className="mt-3 min-h-11 shrink-0 md:mt-0" onClick={() => void install().then((added) => { if (added) setHidden(true); })}>
+            {computer ? "Install it" : "Add it"}
+          </Button>
         )}
       </div>
       <button

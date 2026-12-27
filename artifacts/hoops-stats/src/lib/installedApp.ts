@@ -46,6 +46,17 @@ export function isIosSafari(ua = navigator.userAgent, touchPoints = navigator.ma
   return ios && /Safari\//.test(ua) && !/CriOS|FxiOS|EdgiOS|GSA|FBAN|FBAV|Instagram/.test(ua);
 }
 
+/** Safari 17 and later on a Mac installs from its File menu; it has no button for it. */
+export function isMacSafari(ua = navigator.userAgent, touchPoints = navigator.maxTouchPoints): boolean {
+  if (!/Macintosh/.test(ua) || touchPoints > 1 || /Chrome|Chromium|CriOS|Edg|Firefox|OPR/.test(ua)) return false;
+  return Number(/Version\/(\d+).*Safari\//.exec(ua)?.[1] ?? 0) >= 17;
+}
+
+/** A laptop or desktop, as opposed to a phone or tablet. */
+export function isComputer(ua = navigator.userAgent, touchPoints = navigator.maxTouchPoints): boolean {
+  return /Macintosh|Windows NT|CrOS|X11/.test(ua) && !/Android|Mobile/.test(ua) && !(/Macintosh/.test(ua) && touchPoints > 1);
+}
+
 export function installDismissed(now = Date.now()): boolean {
   try {
     const at = Number(localStorage.getItem(DISMISSED_KEY) ?? 0);

@@ -2,7 +2,7 @@ import { readFileSync, statSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { isUpdateAvailable } from "./appUpdate";
 import { FAILED_CHECKOUT_KEY, PENDING_CHECKOUT_KEY, decodeCheckoutIntent, encodeCheckoutIntent } from "./checkout-intent";
-import { hasSessionHint, installPrompt, isIosSafari, watchForInstallPrompt } from "./installedApp";
+import { hasSessionHint, installPrompt, isComputer, isIosSafari, isMacSafari, watchForInstallPrompt } from "./installedApp";
 
 const upload = vi.hoisted(() => ({ state: null as null | { status: string } }));
 vi.mock("@/lib/backgroundUpload", () => ({ backgroundUpload: { getSnapshot: () => upload.state, subscribe: () => () => {} } }));
@@ -71,6 +71,18 @@ describe("installed app", () => {
     expect(isIosSafari(mac, 0)).toBe(false);
     expect(isIosSafari(mac, 5)).toBe(true);
     expect(isIosSafari("Mozilla/5.0 (Linux; Android 15) Chrome/130.0 Mobile Safari/537.36", 5)).toBe(false);
+  });
+
+  it("knows a computer, and which Mac Safari can add to the Dock", () => {
+    const safari = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15";
+    const chromeMac = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36";
+    const edge = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36 Edg/143.0.0.0";
+    const android = "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/143.0.0.0 Mobile Safari/537.36";
+    expect([safari, chromeMac, edge, android].map((ua) => isComputer(ua, 0))).toEqual([true, true, true, false]);
+    expect(isComputer(safari, 5)).toBe(false); // an iPad
+    expect([safari, chromeMac, edge, android].map((ua) => isMacSafari(ua, 0))).toEqual([true, false, false, false]);
+    expect(isMacSafari(safari.replace("18.1", "16.6"), 0)).toBe(false);
+    expect(isMacSafari(safari, 5)).toBe(false);
   });
 
   it("keeps Chrome's one install prompt until it is used", () => {
