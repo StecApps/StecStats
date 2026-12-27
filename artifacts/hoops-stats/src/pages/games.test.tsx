@@ -65,6 +65,16 @@ beforeEach(() => {
   setPageGames();
 });
 
+describe("season download button", () => {
+  it("shows for a season with stats and not for one without", () => {
+    const stats = [{ playerId: 1, playerName: "Jordan Lee", ftMade: 0, ftAttempted: 0, twoMade: 1, twoAttempted: 1, threeMade: 0, threeAttempted: 0, points: 2, assists: 0, rebounds: 0, steals: 0, turnovers: 0, blocks: 0 }];
+    pageData.games = [{ ...game, id: 101, date: "2025-10-12", stats }, { ...game, id: 103, date: "2025-01-19" }];
+    const html = renderToStaticMarkup(<Games />);
+    expect(html).toContain('data-testid="button-download-season-2025"');
+    expect(html).not.toContain('data-testid="button-download-season-2024"');
+  });
+});
+
 describe("All Games archive helpers", () => {
   it("reports team dates in chronological order and formats a single-date range once", () => {
     const earlier = { ...game, id: 11, date: "2023-10-14T18:00:00.000Z" };

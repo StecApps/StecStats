@@ -36,6 +36,7 @@ import { Button } from "@/components/ui/button";
 import { PlayerTeamDetails } from "@/pages/dashboard";
 import GameVideoLinks from "@/components/game-video-links";
 import FullFilmActions from "@/components/full-film-actions";
+import SeasonDownload from "@/components/season-download";
 
 /** Basketball seasons run August 1 through July 31. Parse the date, not local midnight. */
 export function seasonYearStart(date: string): number {
@@ -716,6 +717,11 @@ export default function Games() {
                           />
                         </div>
                       </details>
+                      <SeasonDownload
+                        year={season.year}
+                        games={season.teams.flatMap((team) => team.games.filter((game) => !isSoccerGame(team.sport, game.stats ?? [])))}
+                        player={playerId === "all" ? undefined : { id: Number(playerId), name: playerOptions.find(([id]) => id === Number(playerId))?.[1] ?? "" }}
+                      />
 
                       <div className="mt-4 space-y-3">
                         {season.teams.map((team, teamIndex) => {

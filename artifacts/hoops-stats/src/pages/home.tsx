@@ -54,6 +54,10 @@ const FAQ: { q: string; a: string }[] = [
     a: 'A phone or tablet with a browser. You can put StecStats on your home screen so it opens like any other app. There is an Android app on Google Play too.',
   },
   {
+    q: 'Can I get my stats in Excel?',
+    a: 'Yes, on any plan. On the Games page of the website, download a season and you get every game plus the totals and averages in one Excel file.',
+  },
+  {
     q: 'Can I get Pro without a monthly subscription?',
     a: `Yes. The Season Pass is one payment of ${SEASON_PASS.price} for ${SEASON_PASS.months} months of Pro. It doesn't renew, so there's nothing to cancel.`,
   },
@@ -260,7 +264,7 @@ export default function Home() {
                 <div>
                   <span className="sh-plan">Free</span>
                   <h3>You get the season</h3>
-                  <p>Points, shooting, rebounds, assists, steals and blocks, game by game. Pro keeps every team and every season together.</p>
+                  <p>Points, shooting, rebounds, assists, steals and blocks, game by game. Download the season for Excel whenever you want it. Pro keeps every season together.</p>
                 </div>
                 <AppPhone src="/images/home-season.webp" alt="Season screen for Jordan Lee: 10.8 points and 6.1 rebounds a game, with shooting percentages" />
               </article>
