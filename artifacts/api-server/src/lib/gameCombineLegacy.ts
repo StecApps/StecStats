@@ -25,11 +25,25 @@ function statsFromEvents(events: SavedEvent[]): StatLine[] {
   }));
 }
 
-const sameStats = (a: StatLine[], b: StatLine[]) => {
-  const key = (lines: StatLine[]) => lines.filter((l) => STAT_FIELDS.some((f) => l[f] !== 0))
-    .map((l) => JSON.stringify([l.playerId, ...STAT_FIELDS.map((f) => l[f])])).sort().join();
-  return key(a) === key(b);
-};
+/**
+ * Splits today's box score between the parts. It may have been corrected since
+ * the merge, so it wins over the plays: the later part gets what its plays
+ * show, never more than is there, and the first part gets the rest.
+ */
+function splitStats(total: StatLine[], laterPlays: StatLine[]): { first: StatLine[]; later: StatLine[] } {
+  const later = total.map((line) => {
+    const played = laterPlays.find((p) => p.playerId === line.playerId);
+    const share = statLine({ playerId: line.playerId } as StatLine);
+    if (played) for (const f of STAT_FIELDS) share[f] = Math.min(line[f], played[f]);
+    return share;
+  });
+  const first = total.map((line, i) => {
+    const rest = { ...line };
+    for (const f of STAT_FIELDS) rest[f] -= later[i][f];
+    return rest;
+  });
+  return { first, later };
+}
 
 /** Gives an old merge its parts back, so its clips line up and a late film finds its place. Safe to run on every start. */
 export async function adoptLegacyMerge(fix: { gameId: number; partGameId: number; splitMs: number }): Promise<boolean> {
@@ -48,14 +62,7 @@ export async function adoptLegacyMerge(fix: { gameId: number; partGameId: number
       ({ playerId: e.playerId, statField: e.statField, delta: e.delta, videoTimestampMs: e.videoTimestampMs - shift, dailyVideoTimestampMs: null });
     const before = events.filter((e) => e.videoTimestampMs < splitMs).map((e) => saved(e, 0));
     const after = events.filter((e) => e.videoTimestampMs >= splitMs).map((e) => saved(e, splitMs));
-    const beforeStats = statsFromEvents(before);
-    const afterStats = statsFromEvents(after);
-    if (!sameStats(addStats([...beforeStats, ...afterStats]), stats)) {
-      logger.warn({ gameId }, "Old merge left as it is: its stats no longer match its plays");
-      return null;
-    }
-    // Players with an empty line stay on both box scores.
-    const roster = stats.map((s) => statLine({ playerId: s.playerId } as StatLine));
+    const split = splitStats(stats, statsFromEvents(after));
     const filmMs = part.videoDurationMs ?? game.videoDurationMs;
     const teamScore = game.teamScore - part.teamScore;
     const opponentScore = game.opponentScore - part.opponentScore;
@@ -63,14 +70,14 @@ export async function adoptLegacyMerge(fix: { gameId: number; partGameId: number
       result: teamScore > opponentScore ? "W" : "L", teamScore, opponentScore, date: game.date, opponent: game.opponent,
       videoObjectPath: null, videoDurationMs: null, videoPacketEvidence: null, expectedRecordingDurationMs: null,
       videoOffsetMs: null, videoHalf2StartMs: null, videoHalftimeGapMs: null,
-      stats: addStats([...roster, ...beforeStats]), events: before,
+      stats: split.first, events: before,
     };
     const second: PartSnapshot = {
       result: part.result, teamScore: part.teamScore, opponentScore: part.opponentScore, date: part.date, opponent: part.opponent,
       videoObjectPath: part.videoObjectPath, videoDurationMs: part.videoDurationMs, videoPacketEvidence: part.videoPacketEvidence,
       expectedRecordingDurationMs: part.expectedRecordingDurationMs, videoOffsetMs: part.videoOffsetMs,
       videoHalf2StartMs: part.videoHalf2StartMs, videoHalftimeGapMs: part.videoHalftimeGapMs,
-      stats: addStats([...roster, ...afterStats]), events: after,
+      stats: split.later, events: after,
     };
     const layout: CombineLayout = { version: 1, offsetMs: splitMs, parts: [
       { gameId, filmStartMs: null, filmDurationMs: null, offStartMs: 0, offEndMs: splitMs, offShiftMs: 0 },

@@ -235,10 +235,21 @@ describe("a game merged by the old code when only one half had video", () => {
     expect(await stats(fix.partGameId)).toMatchObject({ turnovers: 1, rebounds: 0 });
   }, 30_000);
 
-  it("leaves the game alone when its stats were edited since", async () => {
+  it("keeps a box score that was corrected after the merge, and still lines up the clips", async () => {
     const fix = await oldMerge();
-    await db.update(playerGameStatsTable).set({ rebounds: 9 }).where(eq(playerGameStatsTable.gameId, fix.gameId));
-    expect(await adoptLegacyMerge(fix)).toBe(false);
-    expect((await db.select().from(gameCombinePartsTable).where(inArray(gameCombinePartsTable.gameId, [fix.gameId]))).length).toBe(0);
-  });
+    // The whole line moved to another player and a rebound was added; the plays still name the first player.
+    const [other] = await db.insert(playersTable).values({ ownerId, name: "Riley Park" }).returning();
+    await db.update(playerGameStatsTable).set({ playerId: other.id, rebounds: 9 }).where(eq(playerGameStatsTable.gameId, fix.gameId));
+    expect(await adoptLegacyMerge(fix)).toBe(true);
+    expect(await filmTimes(fix.gameId)).toEqual(["rebounds@none", "turnovers@1000"]);
+    // The first half's film arrives from the phone: it goes in front, never over the second half's.
+    expect(await attachFilmToCombinedPart({ partGameId: fix.gameId, ownerId, objectPath: film("red") })).toBe(true);
+    await runJoinWorkerOnce();
+    expect(await filmTimes(fix.gameId)).toEqual(["rebounds@2000", "turnovers@7000"]);
+    expect(await stats(fix.gameId)).toMatchObject({ playerId: other.id, rebounds: 9, turnovers: 1 });
+    await separateGame(fix.gameId, ownerId);
+    const [a, b] = [await stats(fix.gameId), await stats(fix.partGameId)];
+    expect(a.rebounds + b.rebounds).toBe(9);
+    expect(a.turnovers + b.turnovers).toBe(1);
+  }, 30_000);
 });
