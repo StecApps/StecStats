@@ -32,7 +32,6 @@ channel = "stable-25_05"
 
 [userenv.shared]
 OWNER_CLERK_EMAIL = "sstec@stecco.org"
-ADMIN_RESET_SECRET = "9886dvuc2jhwxiiimqhn3"
 YOUTUBE_CALLBACK_URL = "https://stecstats.com/api/auth/youtube/callback"
 EXPO_PUBLIC_REVENUECAT_ANDROID_API_KEY = "goog_GOxPJHACNzwvNhSSGRdvwVjXnru"
 EXPO_PUBLIC_REVENUECAT_IOS_API_KEY = "appl_TTSbkcTluVOVtQXJqgLnFCOMFCe"
