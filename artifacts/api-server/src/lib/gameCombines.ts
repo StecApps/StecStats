@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { PassThrough } from "node:stream";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import {
@@ -20,7 +20,7 @@ import {
   type PartEvent,
   type PartTiming,
 } from "./gameCombineLayout";
-import { joinFilms, sharedFormat, type JoinSource } from "./gameFilmJoin";
+import { assembleFilm, copyFilms, encodeFilms, sharedFormat, type JoinSource, type SegmentStore } from "./gameFilmJoin";
 import { retainGameMasterFilm } from "./gameFilmRetention";
 import { clearGamePlaybackCache } from "./gamePlaybackCache";
 import {
@@ -524,6 +524,26 @@ async function withFilmUrls<T>(paths: string[], signal: AbortSignal, work: (urls
   return withObjectRangeServer(paths[urls.length], signal, (url) => withFilmUrls(paths, signal, work, [...urls, url]));
 }
 
+class WrongLengthError extends Error {
+  constructor() { super("The joined film is not as long as its parts"); }
+}
+
+function segmentStore(folder: string, signal: AbortSignal, onSaved: () => void): SegmentStore {
+  const at = (index: number) => `${folder}${String(index).padStart(6, "0")}.ts`;
+  return {
+    async saved() {
+      let count = 0;
+      while (await storage.checkObjectEntityExists(at(count))) count++;
+      return count;
+    },
+    async put(index, localPath) {
+      await storage.uploadLocalFileToObjectPath(localPath, at(index), "video/mp2t", signal);
+      onSaved();
+    },
+    async read(index) { return (await storage.getObjectEntityFile(at(index))).createReadStream(); },
+  };
+}
+
 async function joinNext(): Promise<boolean> {
   const token = randomUUID();
   const claimed = await db.execute(sql`
@@ -543,6 +563,8 @@ async function joinNext(): Promise<boolean> {
   let percent = 0;
   let output: string | null = null;
   let published = false;
+  let advanced = false;
+  let pieces: string | null = null;
   const heartbeat = setInterval(() => {
     void db.execute(sql`
       UPDATE game_combines SET lease_expires_at = ${LEASE}, progress = ${percent}
@@ -565,53 +587,75 @@ async function joinNext(): Promise<boolean> {
     }
     const expectedMs = parts.reduce((sum, p) => sum + p.filmDurationMs!, 0);
     logger.info({ gameId, parts: parts.length, expectedMs }, "Joining a combined game's films");
-    const makeFilm = async (copy: Awaited<ReturnType<typeof sharedFormat>>, sources: JoinSource[]) => {
+    const saveFilm = async (contentType: string, write: (stream: PassThrough) => Promise<void>) => {
       const stream = new PassThrough({ highWaterMark: 256 * 1024 });
-      const upload = storage.uploadReadableStreamAsObjectEntity(stream, ownerId, copy?.container === "webm" ? "video/webm" : "video/mp4");
+      const upload = storage.uploadReadableStreamAsObjectEntity(stream, ownerId, contentType);
       upload.catch((err) => stream.destroy(err));
-      try {
-        await joinFilms({ sources, copy, output: stream, signal: controller.signal, onProgress: (n) => { percent = n; } });
-      } catch (err) {
-        stream.destroy(err as Error);
+      try { await write(stream); } catch (err) {
         await upload.then((p) => storage.deleteObjectEntity(p)).catch(() => {});
         throw err;
       }
       output = await upload;
       const packets = await scanVideoPackets((await storage.getObjectEntityFile(output)).createReadStream());
-      if (!packets || Math.abs(packets.durationMs - expectedMs) > 2_000) throw new Error("The joined film is not as long as its parts");
+      if (!packets || Math.abs(packets.durationMs - expectedMs) > 2_000) {
+        await storage.deleteObjectEntity(output).catch(() => {});
+        output = null;
+        throw new WrongLengthError();
+      }
       return packets;
     };
-    const packets = await withFilmUrls(parts.map((p) => p.filmObjectPath!), controller.signal, async (urls) => {
+    const onProgress = (n: number) => { percent = n; };
+    const { signal } = controller;
+    const packets = await withFilmUrls(parts.map((p) => p.filmObjectPath!), signal, async (urls) => {
       const sources: JoinSource[] = urls.map((url, i) => ({ url, durationMs: parts[i].filmDurationMs! }));
-      const copy = await sharedFormat(urls, controller.signal);
-      controller.signal.throwIfAborted();
-      if (copy) {
-        try { return await makeFilm(copy, sources); } catch (err) {
-          controller.signal.throwIfAborted();
+      // Named after what goes in, so another try finds the pieces and other films never do.
+      const name = createHash("sha256").update(JSON.stringify(parts.map((p) => [p.filmObjectPath, p.filmDurationMs]))).digest("hex").slice(0, 24);
+      const folder = `/objects/uploads/${ownerId}/join-${name}/`;
+      const format = await sharedFormat(urls, signal);
+      signal.throwIfAborted();
+      if (format) {
+        try {
+          const made = await saveFilm(format.container === "webm" ? "video/webm" : "video/mp4", (output) => copyFilms({ sources, format, output, signal, onProgress }));
+          pieces = folder; // an earlier try may have left some
+          return made;
+        } catch (err) {
+          signal.throwIfAborted();
           logger.warn({ err, gameId }, "Films could not be put end to end as they are; re-encoding them");
-          if (output) await storage.deleteObjectEntity(output).catch(() => {});
-          output = null;
           percent = 0;
         }
       }
-      return await makeFilm(null, sources);
+      const store = segmentStore(folder, signal, () => { advanced = true; });
+      try {
+        const { segments } = await encodeFilms({ sources, store, signal, onProgress });
+        const made = await saveFilm("video/mp4", (output) => assembleFilm({ store, segments, output, signal }));
+        pieces = folder;
+        return made;
+      } catch (err) {
+        // Pieces that add up to the wrong film, or to one nobody wants any more, are no use to the next try.
+        if (err instanceof WrongLengthError) { pieces = folder; advanced = false; }
+        if (signal.aborted) pieces = folder;
+        throw err;
+      }
     });
     published = await publishJoinedFilm(gameId, ownerId, token, parts, output!, packets);
     if (published) logger.info({ gameId, durationMs: packets.durationMs }, "Combined game's film is ready");
   } catch (err) {
     const superseded = controller.signal.aborted;
     logger.warn({ err, gameId, superseded }, "Joining a combined game's films stopped");
-    const final = Number(job.attempts) >= MAX_JOIN_ATTEMPTS;
+    // A try that saved new pieces got further, so it doesn't count towards giving up.
+    const final = !advanced && Number(job.attempts) >= MAX_JOIN_ATTEMPTS;
     // The token check leaves a job alone when a newer film or Separate took over.
     await db.execute(sql`
       UPDATE game_combines SET run_token = NULL, lease_expires_at = NULL, progress = 0, updated_at = NOW(),
         status = ${final ? "failed" : "joining"},
         error = ${final ? "The videos could not be joined." : null},
+        ${advanced ? sql`attempts = 0,` : sql``}
         next_attempt_at = ${final ? null : sql`NOW() + INTERVAL '1 minute' * ${Number(job.attempts)}`}
       WHERE game_id = ${gameId} AND run_token = ${token}::uuid`).catch((e) => logger.error({ err: e, gameId }, "Film join status not saved"));
   } finally {
     clearInterval(heartbeat);
     active = null;
+    if (pieces) await storage.deleteObjectEntityPrefix(pieces).catch((err) => logger.warn({ err, gameId }, "Join pieces not removed"));
     if (output && !published) await storage.deleteObjectEntity(output).catch((err) => logger.warn({ err, gameId }, "Unused joined film not removed"));
   }
   return true;

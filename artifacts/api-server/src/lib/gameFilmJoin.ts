@@ -1,5 +1,9 @@
-import { execFile, spawn } from "node:child_process";
-import type { Writable } from "node:stream";
+import { execFile, spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { mkdtemp, rm } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { createInterface } from "node:readline";
+import { Readable, type Writable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 
 export type JoinSource = { url: string; durationMs: number };
@@ -90,11 +94,7 @@ export function copyFilmArgs({ container, copyAudio }: CopyFormat): string[] {
     "-f", "concat", "-safe", "0", "-protocol_whitelist", "pipe,file,http,https,tcp,tls,crypto", "-i", "pipe:0",
     "-map", "0:v:0", "-map", "0:a:0?", "-c:v", "copy",
     ...(copyAudio ? ["-c:a", "copy"] : container === "mp4" ? ["-c:a", "aac", "-b:a", "128k", "-ac", "2"] : ["-c:a", "libopus", "-b:a", "128k"]),
-    "-metadata", "title=StecStats Full Game",
-    ...(container === "mp4"
-      ? ["-movflags", "+frag_keyframe+empty_moov+default_base_moof", "-f", "mp4"]
-      : ["-f", "webm"]),
-    "pipe:1",
+    ...(container === "mp4" ? FRAGMENTED_MP4 : ["-metadata", "title=StecStats Full Game", "-f", "webm", "pipe:1"]),
   ];
 }
 
@@ -107,32 +107,51 @@ export function joinedPictureSize(sources: Array<{ width: number; height: number
   return { width: even(best.width * scale), height: even(best.height * scale) };
 }
 
+const SEGMENT_MS = 30_000;
+/** Encoded pieces waiting in /tmp, which is RAM in production, before the encoder is paused. */
+const MAX_WAITING_SEGMENTS = 4;
+
+/** Where finished pieces are kept, so a dropped connection or a restart costs one piece, not the whole film. */
+export type SegmentStore = {
+  /** How many pieces, from the first on without a gap, are already saved. */
+  saved: () => Promise<number>;
+  put: (index: number, localPath: string) => Promise<void>;
+  read: (index: number) => Promise<Readable>;
+};
+
 /**
- * One continuous H.264/AAC film. Every part is held to exactly its measured
- * length (last frame held, silence added), so a play tagged in a later part
- * lands on the right frame. Written as fragmented MP4 straight to storage:
- * production /tmp is RAM, and two game halves do not fit in it.
+ * One continuous H.264/AAC film, cut into 30-second pieces. Every part is held
+ * to exactly its measured length (last frame held, silence added), so a play
+ * tagged in a later part lands on the right frame.
  */
-export function joinFilmArgs(sources: ProbedSource[]): string[] {
+export function encodeFilmArgs(sources: ProbedSource[], firstSegment: number, dir: string): string[] {
   const { width, height } = joinedPictureSize(sources);
-  const inputs = sources.flatMap((source) => [
+  const startMs = firstSegment * SEGMENT_MS;
+  let before = 0;
+  const left = sources.flatMap((source) => {
+    const skipMs = Math.max(0, startMs - before);
+    before += source.durationMs;
+    return skipMs < source.durationMs ? [{ ...source, skipMs }] : [];
+  });
+  const inputs = left.flatMap((source) => [
     // A later part waits, connected, while the earlier one encodes. If storage
     // drops that idle connection, continue from the same byte.
     "-reconnect", "1", "-reconnect_on_network_error", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "30",
     "-threads", "1", "-fflags", "+genpts", "-i", source.url,
   ]);
-  const chains = sources.map((source, i) => {
-    const seconds = (source.durationMs / 1000).toFixed(3);
-    const video = `[${i}:v:0]scale=${width}:${height}:force_original_aspect_ratio=decrease:force_divisible_by=2,`
-      + `pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30:start_time=0,format=yuv420p,`
-      + `tpad=stop_mode=clone:stop_duration=${seconds},trim=duration=${seconds},setpts=PTS-STARTPTS[v${i}]`;
+  const chains = left.map((source, i) => {
+    const whole = (source.durationMs / 1000).toFixed(3);
+    const cut = `start=${(source.skipMs / 1000).toFixed(3)}:duration=${((source.durationMs - source.skipMs) / 1000).toFixed(3)}`;
+    const video = `[${i}:v:0]fps=30:start_time=0,tpad=stop_mode=clone:stop_duration=${whole},trim=${cut},setpts=PTS-STARTPTS,`
+      + `scale=${width}:${height}:force_original_aspect_ratio=decrease:force_divisible_by=2,`
+      + `pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p[v${i}]`;
     const audio = source.hasAudio
       ? `[${i}:a:0]aresample=44100:async=1:first_pts=0,aformat=sample_fmts=fltp:channel_layouts=stereo,`
-        + `apad=whole_dur=${seconds},atrim=duration=${seconds},asetpts=PTS-STARTPTS[a${i}]`
-      : `anullsrc=r=44100:cl=stereo,aformat=sample_fmts=fltp,atrim=duration=${seconds},asetpts=PTS-STARTPTS[a${i}]`;
+        + `apad=whole_dur=${whole},atrim=${cut},asetpts=PTS-STARTPTS[a${i}]`
+      : `anullsrc=r=44100:cl=stereo,aformat=sample_fmts=fltp,atrim=duration=${((source.durationMs - source.skipMs) / 1000).toFixed(3)},asetpts=PTS-STARTPTS[a${i}]`;
     return `${video};${audio}`;
   });
-  const joined = sources.map((_, i) => `[v${i}][a${i}]`).join("") + `concat=n=${sources.length}:v=1:a=1[v][a]`;
+  const joined = left.map((_, i) => `[v${i}][a${i}]`).join("") + `concat=n=${left.length}:v=1:a=1[v][a]`;
   return [
     "-hide_banner", "-loglevel", "warning", "-nostdin",
     ...inputs,
@@ -141,46 +160,44 @@ export function joinFilmArgs(sources: ProbedSource[]): string[] {
     "-c:v", "libx264", "-preset", "ultrafast", "-crf", "21", "-threads", "1",
     "-r", "30", "-fps_mode", "cfr", "-g", "60",
     "-c:a", "aac", "-b:a", "128k", "-ac", "2",
-    "-metadata", "title=StecStats Full Game",
     "-progress", "pipe:2", "-nostats",
-    "-movflags", "+frag_keyframe+empty_moov+default_base_moof", "-f", "mp4", "pipe:1",
+    "-output_ts_offset", (startMs / 1000).toFixed(3),
+    "-f", "segment", "-segment_time", String(SEGMENT_MS / 1000), "-segment_format", "mpegts",
+    "-segment_format_options", "mpegts_copyts=1", "-segment_start_number", String(firstSegment),
+    "-segment_list", "pipe:1", "-segment_list_type", "flat", path.join(dir, "%06d.ts"),
   ];
 }
 
-export async function joinFilms(input: {
-  sources: JoinSource[];
-  output: Writable;
-  signal: AbortSignal;
-  onProgress?: (percent: number) => void;
-  /** Kill a join that has produced no new footage for this long. */
-  stallTimeoutMs?: number;
-  /** From sharedFormat: put the parts end to end without re-encoding. */
-  copy?: CopyFormat | null;
-}): Promise<void> {
-  const { sources, output, signal, onProgress, copy, stallTimeoutMs = 10 * 60_000 } = input;
-  const probed: ProbedSource[] = [];
-  if (!copy) for (const source of sources) probed.push({ ...source, ...(await probe(source.url, signal)) });
-  signal.throwIfAborted();
-  const totalMs = sources.reduce((sum, source) => sum + source.durationMs, 0);
+const FRAGMENTED_MP4 = ["-metadata", "title=StecStats Full Game", "-movflags", "+frag_keyframe+empty_moov+default_base_moof", "-f", "mp4", "pipe:1"];
 
-  await new Promise<void>((resolve, reject) => {
-    // Lowest priority: live games and playback come first on a one-CPU server.
-    const child = spawn("nice", ["-n", "15", "ffmpeg", ...(copy ? copyFilmArgs(copy) : joinFilmArgs(probed))], { stdio: ["pipe", "pipe", "pipe"] });
-    child.stdin.on("error", () => { /* it stopped early; its exit says why */ });
-    child.stdin.end(copy ? copyList(sources) : "");
+/** Runs ffmpeg at the lowest priority: live games and playback come first on a one-CPU server. */
+function runFfmpeg(args: string[], input: {
+  signal: AbortSignal;
+  stallTimeoutMs?: number;
+  onTimeMs?: (ms: number) => void;
+  /** Attach to stdin and stdout. A rejected promise stops ffmpeg. */
+  work: (child: ChildProcessWithoutNullStreams) => Promise<unknown>;
+  isPaused?: () => boolean;
+}): Promise<void> {
+  const { signal, stallTimeoutMs = 10 * 60_000, onTimeMs, work, isPaused } = input;
+  signal.throwIfAborted();
+  return new Promise<void>((resolve, reject) => {
+    const child = spawn("nice", ["-n", "15", "ffmpeg", ...args], { stdio: ["pipe", "pipe", "pipe"] });
     let errorTail = "";
     let pending = "";
-    let doneMs = 0;
+    let doneMs = -1;
     let movedAt = Date.now();
     let failure: Error | null = null;
     const stop = (error: Error) => { failure ??= error; child.kill("SIGKILL"); };
     const abort = () => stop(new Error("Join cancelled"));
     signal.addEventListener("abort", abort, { once: true });
     const watchdog = setInterval(() => {
+      if (isPaused?.()) movedAt = Date.now();
       if (Date.now() - movedAt > stallTimeoutMs) stop(new Error("Joining stopped making progress"));
     }, 15_000);
-    const transfer = pipeline(child.stdout, output);
-    transfer.catch((error) => stop(error instanceof Error ? error : new Error(String(error))));
+    child.stdin.on("error", () => { /* it stopped early; its exit says why */ });
+    const working = work(child);
+    working.catch((error) => stop(error instanceof Error ? error : new Error(String(error))));
     child.stderr.on("data", (chunk: Buffer) => {
       pending += chunk.toString();
       const lines = pending.split("\n");
@@ -189,11 +206,7 @@ export async function joinFilms(input: {
         const match = /^out_time_us=(\d+)$/.exec(line);
         if (match) {
           const ms = Number(match[1]) / 1000;
-          if (ms > doneMs) {
-            doneMs = ms;
-            movedAt = Date.now();
-            onProgress?.(Math.min(99, Math.floor((ms / totalMs) * 100)));
-          }
+          if (ms > doneMs) { doneMs = ms; movedAt = Date.now(); onTimeMs?.(ms); }
         } else if (!/^\w+=/.test(line)) {
           errorTail = `${errorTail}\n${line}`.slice(-2000);
         }
@@ -204,14 +217,94 @@ export async function joinFilms(input: {
       signal.removeEventListener("abort", abort);
       if (error) reject(error); else resolve();
     };
-    child.on("error", (error) => { output.destroy(error); settle(error); });
+    child.on("error", (error) => settle(error));
     child.on("close", (code) => {
-      if (code === 0 && !failure) transfer.then(() => settle(), settle);
-      else {
-        const error = failure ?? new Error(`Joining the film failed (${code}): ${errorTail.slice(-600)}`);
-        output.destroy(error);
-        settle(error);
-      }
+      if (code === 0 && !failure) working.then(() => settle(), settle);
+      else settle(failure ?? new Error(`Joining the film failed (${code}): ${errorTail.slice(-600)}`));
     });
   });
+}
+
+/** Puts parts that share a format end to end as they are. */
+export async function copyFilms(input: {
+  sources: JoinSource[]; format: CopyFormat; output: Writable; signal: AbortSignal; onProgress?: (percent: number) => void;
+}): Promise<void> {
+  const { sources, format, output, signal, onProgress } = input;
+  const totalMs = sources.reduce((sum, source) => sum + source.durationMs, 0);
+  try {
+    await runFfmpeg(copyFilmArgs(format), {
+      signal,
+      onTimeMs: (ms) => onProgress?.(Math.min(99, Math.floor((ms / totalMs) * 100))),
+      work: (child) => { child.stdin.end(copyList(sources)); return pipeline(child.stdout, output); },
+    });
+  } catch (error) { output.destroy(error as Error); throw error; }
+}
+
+/** Re-encodes parts that differ into saved pieces, carrying on after the pieces that are already there. */
+export async function encodeFilms(input: {
+  sources: JoinSource[]; store: SegmentStore; signal: AbortSignal; onProgress?: (percent: number) => void;
+}): Promise<{ segments: number }> {
+  const { sources, store, signal, onProgress } = input;
+  const totalMs = sources.reduce((sum, source) => sum + source.durationMs, 0);
+  const expected = Math.max(1, Math.ceil((totalMs - 100) / SEGMENT_MS));
+  const first = await store.saved();
+  if (first >= expected) return { segments: first };
+  const probed: ProbedSource[] = [];
+  for (const source of sources) probed.push({ ...source, ...(await probe(source.url, signal)) });
+  const dir = await mkdtemp(path.join(os.tmpdir(), "join-"));
+  let segments = first;
+  let waiting = 0;
+  let paused = false;
+  try {
+    await runFfmpeg(encodeFilmArgs(probed, first, dir), {
+      signal,
+      isPaused: () => paused,
+      onTimeMs: (ms) => onProgress?.(Math.min(99, Math.floor(((first * SEGMENT_MS + ms) / totalMs) * 100))),
+      work: async (child) => {
+        child.stdin.end();
+        let saving: Promise<void> = Promise.resolve();
+        // ffmpeg names each piece on stdout once it is complete.
+        for await (const name of createInterface({ input: child.stdout })) {
+          if (!name.trim()) continue;
+          const file = path.join(dir, path.basename(name.trim()));
+          const index = segments++;
+          waiting++;
+          saving = saving.then(async () => {
+            for (let attempt = 1; ; attempt++) {
+              signal.throwIfAborted();
+              try { await store.put(index, file); break; }
+              catch (error) {
+                if (attempt >= 6) throw error;
+                await new Promise((r) => setTimeout(r, Math.min(30_000, 500 * 2 ** attempt)));
+              }
+            }
+            await rm(file, { force: true });
+            waiting--;
+            if (paused && waiting < MAX_WAITING_SEGMENTS) { paused = false; child.kill("SIGCONT"); }
+          });
+          saving.catch(() => child.kill("SIGKILL"));
+          if (waiting >= MAX_WAITING_SEGMENTS && !paused) { paused = true; child.kill("SIGSTOP"); }
+        }
+        await saving;
+      },
+    });
+  } finally { await rm(dir, { recursive: true, force: true }); }
+  return { segments };
+}
+
+/** Turns the saved pieces into one MP4. No re-encoding, so this takes minutes even for a full game. */
+export async function assembleFilm(input: { store: SegmentStore; segments: number; output: Writable; signal: AbortSignal }): Promise<void> {
+  const { store, segments, output, signal } = input;
+  async function* pieces() {
+    for (let i = 0; i < segments; i++) yield* await store.read(i);
+  }
+  try {
+    await runFfmpeg([
+      "-hide_banner", "-loglevel", "warning", "-nostats", "-progress", "pipe:2", "-f", "mpegts", "-i", "pipe:0",
+      "-map", "0:v:0", "-map", "0:a:0", "-c", "copy", "-bsf:a", "aac_adtstoasc", ...FRAGMENTED_MP4,
+    ], {
+      signal,
+      work: (child) => Promise.all([pipeline(Readable.from(pieces()), child.stdin), pipeline(child.stdout, output)]),
+    });
+  } catch (error) { output.destroy(error as Error); throw error; }
 }

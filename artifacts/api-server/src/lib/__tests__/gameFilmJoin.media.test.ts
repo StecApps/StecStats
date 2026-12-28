@@ -1,11 +1,11 @@
 import { execFileSync } from "node:child_process";
-import { createReadStream, createWriteStream, mkdtempSync, rmSync, statSync } from "node:fs";
+import { copyFileSync, createReadStream, createWriteStream, existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { joinedPictureSize, joinFilms, sharedFormat } from "../gameFilmJoin";
+import { assembleFilm, copyFilms, encodeFilms, joinedPictureSize, sharedFormat, type SegmentStore } from "../gameFilmJoin";
 import { scanVideoPackets } from "../videoPacketScan";
 
 const dir = mkdtempSync(path.join(os.tmpdir(), "film-join-"));
@@ -50,8 +50,22 @@ function colourAt(target: string, seconds: number): "red" | "blue" | "other" {
     "-vf", "crop=iw/6:ih/2,scale=1:1", "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"]);
   return r > 150 && b < 90 ? "red" : b > 150 && r < 90 ? "blue" : "other";
 }
-const run = (output: string, sources: Array<{ url: string; durationMs: number }>, onProgress?: (n: number) => void) =>
-  joinFilms({ sources, output: createWriteStream(output), signal: new AbortController().signal, onProgress });
+const signal = new AbortController().signal;
+function folderStore(before?: (index: number) => void): SegmentStore & { saves: number[] } {
+  const folder = mkdtempSync(path.join(dir, "pieces-"));
+  const at = (i: number) => path.join(folder, `${i}.ts`);
+  const saves: number[] = [];
+  return {
+    saves,
+    saved: async () => { let n = 0; while (existsSync(at(n))) n++; return n; },
+    put: async (i, local) => { before?.(i); copyFileSync(local, at(i)); saves.push(i); },
+    read: async (i) => createReadStream(at(i)),
+  };
+}
+async function run(output: string, sources: Array<{ url: string; durationMs: number }>, onProgress?: (n: number) => void, store = folderStore()) {
+  const { segments } = await encodeFilms({ sources, store, signal, onProgress });
+  await assembleFilm({ store, segments, output: createWriteStream(output), signal });
+}
 
 describe("joining separately recorded films", () => {
   it("joins a browser recording and a phone recording into one film with an exact seam", async () => {
@@ -83,6 +97,63 @@ describe("joining separately recorded films", () => {
     expect(colourAt(file("dropped.mp4"), 5.8)).toBe("red");
   }, 60_000);
 
+  describe("a long join", () => {
+    beforeAll(() => {
+      // 41 s and 58 s: the seam falls inside a piece, and there are four pieces. The number of seconds is in the brightness.
+      ffmpeg("-f", "lavfi", "-i", "color=black:s=320x180:r=30:d=41,geq=lum='16+2*floor(T)':cb=90:cr=240", "-f", "lavfi", "-i", "sine=440:d=41",
+        "-c:v", "libvpx", "-deadline", "realtime", "-cpu-used", "8", "-b:v", "2M", "-c:a", "libopus", "-live", "1", file("long1.webm"));
+      ffmpeg("-f", "lavfi", "-i", "color=black:s=320x180:r=30:d=58,geq=lum='16+2*floor(T)':cb=240:cr=110", "-f", "lavfi", "-i", "sine=880:d=58",
+        "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", file("long2.mp4"));
+    }, 120_000);
+    const sources = () => [{ url: url("long1.webm"), durationMs: 41_000 }, { url: url("long2.mp4"), durationMs: 58_000 }];
+    /** Which second of its own part a frame shows. */
+    const secondAt = (f: string, seconds: number) => Math.round((execFileSync("ffmpeg", ["-v", "error", "-ss", String(seconds), "-i", f, "-frames:v", "1",
+      "-vf", "scale=2:2", "-f", "rawvideo", "-pix_fmt", "yuv420p", "pipe:1"])[0] - 16) / 2);
+    async function check(f: string) {
+      const packets = await scanVideoPackets(createReadStream(f));
+      expect(Math.abs(packets!.durationMs - 99_000)).toBeLessThan(150);
+      expect(packets!.durationMs - packets!.coveredDurationMs).toBeLessThan(300);
+      for (const [t, want] of [[5.5, 5], [29.5, 29], [30.5, 30], [40.5, 40], [41.5, 0], [59.5, 18], [60.5, 19], [98.5, 57]]) {
+        expect(Math.abs(secondAt(f, t) - want), `at ${t}s`).toBeLessThanOrEqual(0.5);
+      }
+      const audio = execFileSync("ffprobe", ["-v", "error", "-select_streams", "a", "-show_entries", "packet=pts_time", "-of", "csv=p=0", f]).toString().split("\n").filter(Boolean).map(parseFloat);
+      const gaps = audio.slice(1).map((t, i) => t - audio[i]);
+      expect(Math.max(...gaps)).toBeLessThan(0.1);
+      expect(Math.min(...gaps)).toBeGreaterThan(0);
+    }
+
+    it("is one unbroken film", async () => {
+      const store = folderStore();
+      await run(file("long.mp4"), sources(), undefined, store);
+      expect(store.saves).toEqual([0, 1, 2, 3]);
+      await check(file("long.mp4"));
+    }, 120_000);
+
+    it("carries on after the pieces it has when the server restarts, without redoing them", async () => {
+      for (const stopAt of [1, 2]) { // once inside the first part, once inside the second
+        let broken = true;
+        const stopper = new AbortController();
+        const store = folderStore((i) => { if (broken && i === stopAt) { stopper.abort(); throw new Error("server stopped"); } });
+        await expect(encodeFilms({ sources: sources(), store, signal: stopper.signal })).rejects.toThrow();
+        expect(await store.saved()).toBe(stopAt);
+        broken = false;
+        const seen: number[] = [];
+        await run(file(`resumed${stopAt}.mp4`), sources(), (n) => seen.push(n), store);
+        expect(store.saves).toEqual([0, 1, 2, 3]);
+        expect(seen[0]).toBeGreaterThanOrEqual(stopAt * 30);
+        await check(file(`resumed${stopAt}.mp4`));
+      }
+    }, 120_000);
+
+    it("tries a piece again when the connection drops while saving it", async () => {
+      let drops = 2;
+      const store = folderStore((i) => { if (i === 1 && drops-- > 0) throw new Error("socket hang up"); });
+      await run(file("retried.mp4"), sources(), undefined, store);
+      expect(store.saves).toEqual([0, 1, 2, 3]);
+      await check(file("retried.mp4"));
+    }, 120_000);
+  });
+
   it("reports a recording it cannot read instead of producing a film", async () => {
     ffmpeg("-f", "lavfi", "-i", "sine=d=1", file("sound-only.mp4"));
     await expect(run(file("bad.mp4"), [{ url: url("one.webm"), durationMs: 6_000 }, { url: url("sound-only.mp4"), durationMs: 1_000 }]))
@@ -107,7 +178,7 @@ describe("joining separately recorded films", () => {
         const copy = await sharedFormat([url(a), url(b)]);
         expect(copy?.container).toBe(container);
         const out = file(`copied-${a}.${container}`);
-        await joinFilms({ copy, sources: [{ url: url(a), durationMs: 6_000 }, { url: url(b), durationMs: 4_000 }], output: createWriteStream(out), signal: new AbortController().signal });
+        await copyFilms({ format: copy!, sources: [{ url: url(a), durationMs: 6_000 }, { url: url(b), durationMs: 4_000 }], output: createWriteStream(out), signal });
         const packets = await scanVideoPackets(createReadStream(out));
         expect(Math.abs(packets!.durationMs - 10_000)).toBeLessThan(150);
         expect(colourAt(out, 5.7)).toBe("red");

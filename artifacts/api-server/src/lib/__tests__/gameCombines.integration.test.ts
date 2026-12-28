@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { createReadStream, createWriteStream, existsSync, mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
+import { copyFileSync, createReadStream, createWriteStream, existsSync, mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { pipeline } from "node:stream/promises";
@@ -7,7 +7,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { and, asc, eq, inArray } from "drizzle-orm";
 
 // Film storage is a temp folder; the database, ffmpeg and every query are real.
-const { dir, queued } = vi.hoisted(() => ({ dir: { path: "" }, queued: [] as number[] }));
+const { dir, queued, uploads } = vi.hoisted(() => ({ dir: { path: "" }, queued: [] as number[], uploads: { fail: 0 } }));
 const local = (objectPath: string) => path.join(dir.path, objectPath.replaceAll("/", "_"));
 vi.mock("../objectStorage", () => {
   class ObjectNotFoundError extends Error {}
@@ -21,12 +21,18 @@ vi.mock("../objectStorage", () => {
       };
     }
     async uploadReadableStreamAsObjectEntity(source: NodeJS.ReadableStream, ownerId: number) {
+      if (uploads.fail > 0) { uploads.fail--; throw new Error("socket hang up"); }
       const p = `/objects/uploads/${ownerId}/joined-${Math.random().toString(36).slice(2)}`;
       await pipeline(source, createWriteStream(local(p)));
       return p;
     }
     async deleteObjectEntity(p: string) { rmSync(local(p), { force: true }); }
-    async deleteObjectEntityPrefix() {}
+    async deleteObjectEntityPrefix(prefix: string) {
+      const start = path.basename(local(prefix));
+      for (const f of readdirSync(dir.path)) if (f.startsWith(start)) rmSync(path.join(dir.path, f));
+    }
+    async checkObjectEntityExists(p: string) { return existsSync(local(p)); }
+    async uploadLocalFileToObjectPath(from: string, p: string) { copyFileSync(from, local(p)); }
   }
   return { ObjectStorageService, ObjectNotFoundError };
 });
@@ -116,6 +122,7 @@ describe("combining separately saved recordings", () => {
     expect(colourAt(joined.videoObjectPath!, 7)).toBe("blue");
     expect(Math.abs(joined.videoDurationMs! - 10_000)).toBeLessThan(100);
     expect(joined.videoPacketEvidence!.objectPath).toBe(joined.videoObjectPath);
+    expect(readdirSync(dir.path).filter((f) => f.includes("join-"))).toEqual([]); // working pieces are cleared
     expect(queued).toContain(one);
     expect((await listCombinedGames(ownerId)).find((c) => c.gameId === one)).toMatchObject({
       status: "ready", progress: 100, parts: [{ gameId: one, hasFilm: true, teamScore: 20 }, { gameId: two, hasFilm: true, teamScore: 15 }],
@@ -233,6 +240,22 @@ describe("a game merged by the old code when only one half had video", () => {
     expect(await game(fix.gameId)).toMatchObject({ teamScore: 0, opponentScore: 0, videoObjectPath: film("red") });
     expect(await game(fix.partGameId)).toMatchObject({ teamScore: 57, videoObjectPath: film("blue"), mergedIntoGameId: null });
     expect(await stats(fix.partGameId)).toMatchObject({ turnovers: 1, rebounds: 0 });
+  }, 30_000);
+
+  it("carries on where it was when storage drops out, and that try doesn't count against it", async () => {
+    const one = await saveGame({ film: "red", seconds: 6 });
+    const two = await saveGame({ film: "blue", seconds: 4, minutesLater: 40 });
+    await combineGames({ ownerId, primaryGameId: one, secondaryGameIds: [two] });
+    uploads.fail = 3; // copying the parts, the re-encoded film after its pieces are saved, and copying again
+    await runJoinWorkerOnce();
+    const row = async () => (await db.select().from(gameCombinesTable).where(eq(gameCombinesTable.gameId, one)))[0];
+    expect(await row()).toMatchObject({ status: "joining", attempts: 0 });
+    expect(readdirSync(dir.path).some((f) => f.includes("join-"))).toBe(true);
+    await db.update(gameCombinesTable).set({ nextAttemptAt: null }).where(eq(gameCombinesTable.gameId, one));
+    await runJoinWorkerOnce();
+    expect(await row()).toMatchObject({ status: "ready" });
+    expect(colourAt((await game(one)).videoObjectPath!, 7)).toBe("blue");
+    expect(readdirSync(dir.path).filter((f) => f.includes("join-"))).toEqual([]);
   }, 30_000);
 
   it("keeps a box score that was corrected after the merge, and still lines up the clips", async () => {
