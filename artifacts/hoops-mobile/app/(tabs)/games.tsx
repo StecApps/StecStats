@@ -27,6 +27,8 @@ import { Ionicons, Feather } from '@expo/vector-icons';
 import { tekoStyle } from '@/lib/tekoStyle';
 import { FilmUploadNote } from '@/components/FilmUploadNote';
 import { SeasonExcelButton } from '@/components/SeasonExcelButton';
+import { CombinedGameBadge, CombineRecordings, useCombinedGames } from '@/components/CombineRecordings';
+import type { CombinedGame } from '@/lib/combineGames';
 import { generateClientId, loadQueuedGames, type QueuedGame } from '@/lib/offlineQueue';
 import { ScreenGlow, BasketballWatermark } from '@/lib/ScreenBackground';
 import { useReelDownloads } from '@/lib/reelDownloadManager';
@@ -186,7 +188,7 @@ function GameDeleteAction({ progress, onDelete, colors }: { progress: Animated.A
 }
 
 // ─── Individual game row with swipe-to-delete ────────────────────────────────
-function GameRow({ item, onDelete, colors, router }: { item: any; onDelete: (id: number, opponent: string) => void; colors: any; router: any }) {
+function GameRow({ item, onDelete, colors, router, combinedInfo, onCombineChanged }: { item: any; onDelete: (id: number, opponent: string) => void; colors: any; router: any; combinedInfo?: CombinedGame; onCombineChanged: () => void }) {
   const swipeRef = useRef<Swipeable>(null);
   const isWin = item.result === 'W';
   const date = new Date(item.date);
@@ -246,6 +248,7 @@ function GameRow({ item, onDelete, colors, router }: { item: any; onDelete: (id:
           <Text style={[gameRowStyles.score, { color: colors.mutedForeground }]}>
             {item.teamScore} – {item.opponentScore}
           </Text>
+          {combinedInfo && <CombinedGameBadge info={combinedInfo} onChanged={onCombineChanged} />}
         </View>
         <View style={[
           gameRowStyles.resultBadge,
@@ -499,6 +502,8 @@ export default function GamesScreen() {
     refetchAllGames();
   }
 
+  const { combined, refresh: refreshCombined } = useCombinedGames();
+
   const deleteGame = useDeleteGame();
 
   const handleDeleteGame = useCallback((gameId: number, opponent: string) => {
@@ -720,6 +725,7 @@ export default function GamesScreen() {
         </TouchableOpacity>
       </View>
       <FilmUploadNote />
+      <CombineRecordings games={(allGames as any[]) ?? []} combined={combined} onChanged={refreshCombined} />
       {Platform.OS !== 'web' && downloads.length > 0 && (
         <View style={{ marginHorizontal: 16, marginBottom: 10, paddingHorizontal: 12, paddingVertical: 10, borderRadius: 12, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
@@ -959,7 +965,7 @@ export default function GamesScreen() {
               onPress={() => setSelectedQueuedGame(item.game)}
             />
           ) : (
-            <GameRow item={item.game} onDelete={handleDeleteGame} colors={colors} router={router} />
+            <GameRow item={item.game} onDelete={handleDeleteGame} colors={colors} router={router} combinedInfo={combined?.find((c) => c.gameId === item.game.id)} onCombineChanged={refreshCombined} />
           )}
           ListEmptyComponent={
             activeSeason !== 'all' ? (
