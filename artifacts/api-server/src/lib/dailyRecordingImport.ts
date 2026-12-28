@@ -15,6 +15,7 @@ import {
   stopDailyRecording,
   type DailyRecording,
 } from "./daily";
+import { attachFilmToCombinedPart, findCombinePart } from "./gameCombines";
 import { scheduleVideoDurationProbe } from "./videoDuration";
 import { retainGameMasterFilm } from "./gameFilmRetention";
 import { logger } from "./logger";
@@ -245,6 +246,23 @@ async function processJob(job: NonNullable<Awaited<ReturnType<typeof claimJob>>>
     }).where(and(eq(liveRecordingJobsTable.id, job.id), eq(liveRecordingJobsTable.leaseToken, job.lease_token)));
   }
   await assertLease();
+
+  // The game may have been combined with another part while this recording was
+  // being finalized. The film then belongs to that part, not to the whole game.
+  const part = await findCombinePart(job.game_id, job.owner_id);
+  if (part) {
+    if (!part.filmObjectPath) {
+      await attachFilmToCombinedPart({
+        partGameId: job.game_id, ownerId: job.owner_id, objectPath, dailyTimeline: true,
+        expectedDurationMs: recording.duration != null ? Math.round(recording.duration * 1000) : null,
+      });
+    }
+    await db.update(liveRecordingJobsTable).set({
+      status: "complete", objectPath, leaseToken: null, leaseExpiresAt: null, updatedAt: new Date(),
+    }).where(and(eq(liveRecordingJobsTable.id, job.id), eq(liveRecordingJobsTable.leaseToken, job.lease_token)));
+    logger.info({ gameId: job.game_id, objectPath }, "Daily recording attached to its part of a combined game");
+    return;
+  }
 
   const game = await db.query.gamesTable.findFirst({
     where: and(eq(gamesTable.id, job.game_id), eq(gamesTable.ownerId, job.owner_id)),

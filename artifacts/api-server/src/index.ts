@@ -5,6 +5,7 @@ import os from "os";
 import path from "path";
 import app from "./app";
 import { logger } from "./lib/logger";
+import { installCrashGuard } from "./lib/abortedStorageRead";
 import { attachLiveSocketServer } from "./lib/liveSocket";
 import { liveStreamRegistry, checkTurnAvailability } from "./lib/liveStream";
 import {
@@ -33,7 +34,11 @@ import { startPaidAdsUploadRetries } from "./lib/paidAdsConversions";
 import { applyApprovedFilmReplacement } from "./lib/approvedFilmReplacement";
 import { applyBrandedFilmSchema, startBrandedFilmWorker } from "./lib/brandedFilmExports";
 import { applyYoutubeUploadSchema, startYoutubeUploadWorker } from "./lib/youtubeUploadJobs";
+import { applyGameCombineSchema, startGameCombineWorker } from "./lib/gameCombines";
+import { adoptLegacyMerges } from "./lib/gameCombineLegacy";
 import { createOneShotWakeup, getBackgroundSweepIntervalMs } from "./lib/backgroundWorkerTiming";
+
+if (process.env["NODE_ENV"] !== "test") installCrashGuard(logger);
 
 const rawPort = process.env["PORT"];
 
@@ -593,6 +598,7 @@ async function boot() {
   await applyReelLeaseSchemaAdditions();
   await applyBrandedFilmSchema();
   await applyYoutubeUploadSchema();
+  await applyGameCombineSchema();
   if (process.env.NODE_ENV !== "test") startYoutubeUploadWorker();
 
   // First-paid Stripe events are persisted by the webhook handler. This
@@ -656,6 +662,8 @@ async function boot() {
     void cleanupOrphanedTempDirs()
       .then(() => applyApprovedFilmReplacement())
       .catch(err => logger.error({ err }, "Startup media maintenance failed; retained master films remain preserved"))
+      .finally(() => adoptLegacyMerges())
+      .finally(() => { if (process.env.NODE_ENV !== "test") startGameCombineWorker(); })
       .finally(() => resumeOrphanedJobs())
       .finally(() => {
         setTimeout(() => void sweepMissingProxies(), 30_000);

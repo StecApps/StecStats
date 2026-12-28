@@ -13,3 +13,4 @@ export * from "./retained-game-films";
 export * from "./paid-subscriptions";
 export * from "./branded-film-exports";
 export * from "./season-passes";
+export * from "./game-combines";

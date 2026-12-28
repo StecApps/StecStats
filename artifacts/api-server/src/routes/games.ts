@@ -28,8 +28,6 @@ import {
   UpdateGameBody,
   UpdateGameResponse,
   DeleteGameParams,
-  MergeGamesBody,
-  MergeGamesResponse,
 } from "@workspace/api-zod";
 import { type File as GCSFile } from "@google-cloud/storage";
 import { computePoints } from "../lib/stats";
@@ -39,6 +37,8 @@ import { requireAuth } from "../middlewares/requireAuth";
 import { normalizeGameEventTimestamps } from "../middlewares/normalizeGameEventTimestamps";
 import { getEntitlementsForUser, getEntitlements, isPro } from "../lib/entitlements";
 import { registerFilmRoutes } from "./film";
+import { registerCombineRoutes } from "./game-combines";
+import { attachFilmToCombinedPart, isCombinedPartFilm } from "../lib/gameCombines";
 import { scheduleVideoDurationProbe } from "../lib/videoDuration";
 import { assessRecordingEvents, eventsForFilmTimeline } from "../lib/recordingIntegrity";
 import { retainGameMasterFilm } from "../lib/gameFilmRetention";
@@ -46,11 +46,7 @@ import { reelInputsChanged } from "../lib/reelInputs";
 import { queueUploadedGameReels } from "../lib/autoGameReels";
 import {
   buildContinuous720pEncodeArgs,
-  buildContinuousConcatArgs,
-  buildContinuousConcatList,
-  assertContinuousVideoDurations,
 } from "../lib/videoTimeline";
-import { recordedFileDurationSeconds } from "../lib/recordedFileDuration";
 import {
   captureAndInvalidateHighlight,
   cleanupCapturedHighlightDerivatives,
@@ -889,6 +885,8 @@ router.post("/games", requireAuth, normalizeGameEventTimestamps, async (req, res
   res.status(201).json(CreateGameResponse.parse(serialized));
 });
 
+registerCombineRoutes(router, serializeGame);
+
 router.get("/games/:gameId", requireAuth, async (req, res) => {
   const { gameId } = GetGameParams.parse(req.params);
   const serialized = await serializeGame(gameId, req.appUser!.id);
@@ -952,6 +950,14 @@ router.patch("/games/:gameId", requireAuth, normalizeGameEventTimestamps, async 
       });
       return;
     }
+  }
+
+  // An edit page opened before the parts' films were joined still names one
+  // part's film. Saving stats there must not swap the joined film back out.
+  if (body.videoObjectPath && body.videoObjectPath !== existing.videoObjectPath
+    && await isCombinedPartFilm(gameId, objectStorageService.normalizeObjectEntityPath(body.videoObjectPath))) {
+    body.videoObjectPath = undefined;
+    body.videoOffsetMs = undefined;
   }
 
   const videoObjectPath = body.videoObjectPath === undefined
@@ -1242,437 +1248,6 @@ router.delete("/games/:gameId", requireAuth, async (req, res) => {
   res.status(204).send();
 });
 /**
- * Returns the best available duration estimate for a game's video in ms.
- * Falls back to max event timestamp + 30 s when videoDurationMs is NULL.
- */
-function estimateDurationMs(game: { videoDurationMs: number | null }, events: { videoTimestampMs: number }[]): number {
-  if (game.videoDurationMs != null && game.videoDurationMs > 0) return game.videoDurationMs;
-  const maxTs = events.reduce((m, e) => Math.max(m, e.videoTimestampMs), 0);
-  return maxTs > 0 ? maxTs + 30_000 : 0;
-}
-
-/**
- * POST /games/merge
- *
- * Combines 2–10 partial games (recorded after internet dropouts) into a single
- * game record on the same team.  Stats are summed per player; game events are
- * moved to the primary game with video timestamps shifted by the cumulative
- * duration of preceding games' recordings.  Secondary games are marked
- * mergedIntoGameId and hidden from team listings.
- *
- * If 2+ games have video, a background ffmpeg concat job produces a merged
- * video file and updates the primary game's videoObjectPath once done.
- */
-router.post("/games/merge", requireAuth, async (req, res) => {
-  const body = MergeGamesBody.parse(req.body);
-  const ownerId = req.appUser!.id;
-  const { primaryGameId, secondaryGameIds } = body;
-  const log = req.log;
-
-  if (secondaryGameIds.includes(primaryGameId)) {
-    res.status(400).json({ error: "primaryGameId cannot appear in secondaryGameIds" });
-    return;
-  }
-
-  const allGameIds = [primaryGameId, ...secondaryGameIds];
-
-  const games = await db.query.gamesTable.findMany({
-    where: and(inArray(gamesTable.id, allGameIds), eq(gamesTable.ownerId, ownerId)),
-  });
-
-  if (games.length !== allGameIds.length) {
-    res.status(404).json({ error: "One or more games not found" });
-    return;
-  }
-  if (games.some((g) => g.mergedIntoGameId != null)) {
-    res.status(400).json({ error: "One or more games have already been merged into another game" });
-    return;
-  }
-  const teamIds = new Set(games.map((g) => g.teamId));
-  if (teamIds.size > 1) {
-    res.status(400).json({ error: "All games must be on the same team to merge" });
-    return;
-  }
-
-  // Sort all games chronologically — this defines the video concat order and
-  // determines each game's timestamp offset within the merged recording.
-  const ordered = [...games].sort((a, b) => {
-    const d = a.date.localeCompare(b.date);
-    return d !== 0 ? d : a.createdAt.getTime() - b.createdAt.getTime();
-  });
-
-  // Fetch stats and events for all games in one query each.
-  const [allStats, allEvents] = await Promise.all([
-    db.select().from(playerGameStatsTable).where(inArray(playerGameStatsTable.gameId, allGameIds)),
-    db.query.gameEventsTable.findMany({
-      where: inArray(gameEventsTable.gameId, allGameIds),
-      orderBy: [asc(gameEventsTable.videoTimestampMs)],
-    }),
-  ]);
-
-  const eventsByGame = new Map<number, typeof allEvents>();
-  for (const e of allEvents) {
-    const arr = eventsByGame.get(e.gameId) ?? [];
-    arr.push(e);
-    eventsByGame.set(e.gameId, arr);
-  }
-
-  // Build cumulative video-timeline offsets: each game's events are shifted
-  // forward by the sum of all preceding games' durations.
-  const offsetByGameId = new Map<number, number>();
-  let cumulative = 0;
-  for (const game of ordered) {
-    offsetByGameId.set(game.id, cumulative);
-    cumulative += estimateDurationMs(game, eventsByGame.get(game.id) ?? []);
-  }
-
-  // Sum stats per player across all games.
-  type StatRow = typeof allStats[0];
-  const byPlayer = new Map<number, StatRow>();
-  for (const s of allStats) {
-    const prev = byPlayer.get(s.playerId);
-    if (!prev) {
-      byPlayer.set(s.playerId, { ...s });
-    } else {
-      byPlayer.set(s.playerId, {
-        ...prev,
-        ftMade: prev.ftMade + s.ftMade,
-        ftAttempted: prev.ftAttempted + s.ftAttempted,
-        twoMade: prev.twoMade + s.twoMade,
-        twoAttempted: prev.twoAttempted + s.twoAttempted,
-        threeMade: prev.threeMade + s.threeMade,
-        threeAttempted: prev.threeAttempted + s.threeAttempted,
-        assists: prev.assists + s.assists,
-        rebounds: prev.rebounds + s.rebounds,
-        steals: prev.steals + s.steals,
-        turnovers: prev.turnovers + s.turnovers,
-        blocks: prev.blocks + s.blocks,
-        goals: prev.goals + s.goals,
-        shots: prev.shots + s.shots,
-        shotsOffTarget: prev.shotsOffTarget + s.shotsOffTarget,
-        saves: prev.saves + s.saves,
-        yellowCards: prev.yellowCards + s.yellowCards,
-        redCards: prev.redCards + s.redCards,
-      });
-    }
-  }
-
-  // Merged events: reassigned to primary game with adjusted timestamps.
-  const mergedEvents = allEvents.map((e) => ({
-    gameId: primaryGameId,
-    playerId: e.playerId,
-    statField: e.statField,
-    delta: e.delta,
-    videoTimestampMs: e.videoTimestampMs + (offsetByGameId.get(e.gameId) ?? 0),
-  }));
-
-  const mergedTeamScore = games.reduce((s, g) => s + g.teamScore, 0);
-  const mergedOpponentScore = games.reduce((s, g) => s + g.opponentScore, 0);
-  const mergedResult: "W" | "L" = mergedTeamScore >= mergedOpponentScore ? "W" : "L";
-  const mergedVideoDurationMs = cumulative > 0 ? cumulative : null;
-
-  // Stop local encoders first; the transaction below durably clears every run
-  // token so workers on other instances are fenced from stale publication.
-  for (const gameId of allGameIds) cancelHighlightGeneration(gameId);
-  const capturedHighlights: NonNullable<
-    Awaited<ReturnType<typeof captureAndInvalidateHighlight>>
-  >[] = [];
-  await db.transaction(async (tx) => {
-    for (const game of [...games].sort((a, b) => a.id - b.id)) {
-      const captured = await captureAndInvalidateHighlight(tx, game.id, ownerId);
-      if (captured) capturedHighlights.push(captured);
-    }
-    // A merge can later replace the primary path (or hide donor rows). Record
-    // every source master before either operation so no merge path can make
-    // coach footage eligible for generic cleanup.
-    for (const game of games) {
-      if (game.videoObjectPath) {
-        await retainGameMasterFilm(
-          tx,
-          ownerId,
-          game.id,
-          objectStorageService.normalizeObjectEntityPath(game.videoObjectPath),
-        );
-      }
-    }
-
-    // Update primary game — clear stale reels, update scores + duration.
-    await tx
-      .update(gamesTable)
-      .set({
-        teamScore: mergedTeamScore,
-        opponentScore: mergedOpponentScore,
-        result: mergedResult,
-        videoDurationMs: mergedVideoDurationMs,
-        lowlightObjectPath: null,
-        lowlightStatus: "idle",
-        lowlightError: null,
-        lowlightStartedAt: null,
-        lowlightProgressStage: null,
-        lowlightProgressCompleted: null,
-        lowlightProgressTotal: null,
-        lowlightGeneratorVersion: null,
-        lowlightRunToken: null,
-        lowlightLeaseExpiresAt: null,
-        videoProxyObjectPath: null,
-        videoProxyVersion: null,
-      })
-      .where(and(eq(gamesTable.id, primaryGameId), eq(gamesTable.ownerId, ownerId)));
-
-    // Swap in merged stats.
-    await tx.delete(playerGameStatsTable).where(eq(playerGameStatsTable.gameId, primaryGameId));
-    if (byPlayer.size > 0) {
-      await tx.insert(playerGameStatsTable).values(
-        [...byPlayer.values()].map((s) => ({
-          gameId: primaryGameId,
-          playerId: s.playerId,
-          ftMade: s.ftMade,
-          ftAttempted: s.ftAttempted,
-          twoMade: s.twoMade,
-          twoAttempted: s.twoAttempted,
-          threeMade: s.threeMade,
-          threeAttempted: s.threeAttempted,
-          assists: s.assists,
-          rebounds: s.rebounds,
-          steals: s.steals,
-          turnovers: s.turnovers,
-          blocks: s.blocks,
-          goals: s.goals,
-          shots: s.shots,
-          shotsOffTarget: s.shotsOffTarget,
-          saves: s.saves,
-          yellowCards: s.yellowCards,
-          redCards: s.redCards,
-        })),
-      );
-    }
-
-    // Swap in merged + offset events.
-    await tx.delete(gameEventsTable).where(eq(gameEventsTable.gameId, primaryGameId));
-    if (mergedEvents.length > 0) {
-      await tx.insert(gameEventsTable).values(mergedEvents);
-    }
-
-    // Delete secondary games' now-redundant stats and events (data is in primary).
-    await tx.delete(playerGameStatsTable).where(inArray(playerGameStatsTable.gameId, secondaryGameIds));
-    await tx.delete(gameEventsTable).where(inArray(gameEventsTable.gameId, secondaryGameIds));
-
-    // Mark secondary games as merged (hidden from listings, not deleted).
-    await tx
-      .update(gamesTable)
-      .set({
-        mergedIntoGameId: primaryGameId,
-        lowlightObjectPath: null,
-        lowlightStatus: "idle",
-        lowlightError: null,
-        lowlightStartedAt: null,
-        lowlightProgressStage: null,
-        lowlightProgressCompleted: null,
-        lowlightProgressTotal: null,
-        lowlightGeneratorVersion: null,
-        lowlightRunToken: null,
-        lowlightLeaseExpiresAt: null,
-      })
-      .where(and(inArray(gamesTable.id, secondaryGameIds), eq(gamesTable.ownerId, ownerId)));
-  });
-  await Promise.all(capturedHighlights.map(cleanupCapturedHighlightDerivatives));
-
-  // Background video concat when 2+ games have recordings.
-  const gamesWithVideo = ordered.filter((g) => g.videoObjectPath);
-  if (gamesWithVideo.length >= 2) {
-    startBackgroundVideoConcat(primaryGameId, ownerId, gamesWithVideo, log).catch((err) => {
-      log.error({ err: String(err?.message ?? err) }, "merge-video: background concat failed");
-    });
-  } else if (gamesWithVideo.length === 1 && gamesWithVideo[0].id !== primaryGameId) {
-    // Only a secondary had video — adopt it onto the primary.
-    const donor = gamesWithVideo[0];
-    await db.transaction(async (tx) => {
-      // The merge transaction above retains this too; repeat safely here so
-      // this overwrite remains protected if merge implementation changes.
-      if (donor.videoObjectPath) {
-        await retainGameMasterFilm(tx, ownerId, donor.id, donor.videoObjectPath);
-      }
-      const primary = games.find((game) => game.id === primaryGameId);
-      if (primary?.videoObjectPath) {
-        await retainGameMasterFilm(tx, ownerId, primaryGameId, primary.videoObjectPath);
-      }
-      await tx
-        .update(gamesTable)
-        .set({ videoObjectPath: donor.videoObjectPath, videoDurationMs: donor.videoDurationMs })
-        .where(and(eq(gamesTable.id, primaryGameId), eq(gamesTable.ownerId, ownerId)));
-    });
-    if (donor.videoObjectPath) scheduleVideoDurationProbe(primaryGameId, donor.videoObjectPath);
-  }
-
-  log.info({ primaryGameId, secondaryGameIds }, "merge-games: done");
-  const serialized = await serializeGame(primaryGameId, ownerId);
-  res.json(MergeGamesResponse.parse(serialized));
-});
-
-/**
- * Concatenate the video files from multiple games into a single file, upload
- * it, and update the primary game's videoObjectPath.  Runs in the background
- * after the merge API response has been sent.
- *
- * Re-encodes the final concat to one continuous CFR H.264/AAC timeline.
- * Stream-copying independently recorded sources can preserve a timestamp or
- * keyframe discontinuity that AVPlayer exposes at the first clip boundary.
- */
-export async function startBackgroundVideoConcat(
-  primaryGameId: number,
-  ownerId: number,
-  orderedGames: Array<{ id: number; videoObjectPath: string | null; videoDurationMs: number | null }>,
-  log: any,
-): Promise<void> {
-  const tmpDir = path.join(
-    os.tmpdir(),
-    `merge-video-${primaryGameId}-${Date.now()}-${Math.random().toString(36).slice(2)}`,
-  );
-  await fs.mkdir(tmpDir, { recursive: true });
-  try {
-    log.info({ primaryGameId, count: orderedGames.length }, "merge-video: downloading source files");
-
-    // Download each game's video to a local file.
-    const localPaths: string[] = [];
-    for (let i = 0; i < orderedGames.length; i++) {
-      const game = orderedGames[i];
-      if (!game.videoObjectPath) continue;
-      const objectFile = await objectStorageService.getObjectEntityFile(game.videoObjectPath);
-      const [meta] = await objectFile.getMetadata();
-      const ext = String(meta.contentType ?? "").includes("webm") ? "webm" : "mp4";
-      const localPath = path.join(tmpDir, `seg${i}.${ext}`);
-      log.info({ gameId: game.id, localPath }, "merge-video: downloading segment");
-      await new Promise<void>((resolve, reject) => {
-        const ws = createWriteStream(localPath);
-        const rs = objectFile.createReadStream();
-        rs.on("error", reject);
-        ws.on("error", reject);
-        ws.on("finish", resolve);
-        rs.pipe(ws);
-      });
-      localPaths.push(localPath);
-    }
-
-    if (localPaths.length < 2) {
-      log.info({ primaryGameId }, "merge-video: fewer than 2 segments downloaded, skipping concat");
-      return;
-    }
-
-    const outPath = path.join(tmpDir, "merged.mp4");
-
-    // Build ffmpeg concat list file.
-    const concatListPath = path.join(tmpDir, "concat.txt");
-    const sources = [];
-    for (const localPath of localPaths) {
-      sources.push({ path: localPath, durationSeconds: await recordedFileDurationSeconds(localPath) });
-    }
-    const concatContent = buildContinuousConcatList(sources);
-    await fs.writeFile(concatListPath, concatContent, "utf8");
-
-    log.info({ primaryGameId, outPath }, "merge-video: running ffmpeg concat");
-    await new Promise<void>((resolve, reject) => {
-      const proc = spawn("ffmpeg", buildContinuousConcatArgs(concatListPath, outPath));
-      let stderrTail = "";
-      const timeout = setTimeout(() => {
-        proc.kill("SIGKILL");
-        reject(new Error("ffmpeg normalized concat timed out after 4 hours"));
-      }, 4 * 60 * 60 * 1000);
-      proc.stderr.on("data", (chunk: Buffer) => {
-        stderrTail = (stderrTail + chunk.toString()).slice(-8_000);
-      });
-      proc.on("error", (err) => {
-        clearTimeout(timeout);
-        reject(err);
-      });
-      proc.on("close", (code) => {
-        clearTimeout(timeout);
-        code === 0
-          ? resolve()
-          : reject(new Error(`ffmpeg normalized concat exited ${code}: ${stderrTail.slice(-1200)}`));
-      });
-    });
-
-    const streamProbe = await new Promise<string>((resolve, reject) => {
-      execFile("ffprobe", [
-        "-v", "error", "-show_entries", "stream=codec_type,duration",
-        "-of", "json", outPath,
-      ], { timeout: 30_000, maxBuffer: 1024 * 1024 }, (error, stdout) => {
-        error ? reject(error) : resolve(stdout);
-      });
-    });
-    assertContinuousVideoDurations(
-      JSON.parse(streamProbe).streams ?? [],
-      sources.reduce((sum, source) => sum + source.durationSeconds, 0),
-    );
-
-    log.info({ primaryGameId }, "merge-video: uploading merged file");
-    const newObjectPath = await objectStorageService.uploadLocalFileAsObjectEntity(
-      outPath,
-      ownerId,
-      "video/mp4",
-    );
-
-    // Guard: if the primary game was deleted while the concat job was running,
-    // the newly uploaded blob would be orphaned forever.  Check existence now
-    // (after the slow upload) and clean up if the game is gone.
-    const stillExists = await db.query.gamesTable.findFirst({
-      columns: { id: true },
-      where: and(eq(gamesTable.id, primaryGameId), eq(gamesTable.ownerId, ownerId)),
-    });
-    if (!stillExists) {
-      log.warn(
-        { primaryGameId, newObjectPath },
-        "merge-video: primary game deleted mid-job — deleting orphaned blob",
-      );
-      try {
-        const orphanFile = await objectStorageService.getObjectEntityFile(newObjectPath);
-        await orphanFile.delete();
-      } catch (delErr) {
-        log.error(
-          { primaryGameId, newObjectPath, err: String(delErr) },
-          "merge-video: failed to delete orphaned blob",
-        );
-      }
-      return;
-    }
-
-    await db.transaction(async (tx) => {
-      // Re-read inside the transaction: protect source masters and only
-      // attach the new film while the primary still belongs to this owner.
-      const primary = await tx.query.gamesTable.findFirst({
-        where: and(eq(gamesTable.id, primaryGameId), eq(gamesTable.ownerId, ownerId)),
-      });
-      if (!primary) return;
-
-      if (primary.videoObjectPath) {
-        await retainGameMasterFilm(tx, ownerId, primaryGameId, primary.videoObjectPath);
-      }
-      for (const game of orderedGames) {
-        if (game.videoObjectPath) {
-          await retainGameMasterFilm(tx, ownerId, game.id, game.videoObjectPath);
-        }
-      }
-      // Ledger insert precedes the overwrite in this same transaction.
-      await retainGameMasterFilm(tx, ownerId, primaryGameId, newObjectPath);
-      await tx
-        .update(gamesTable)
-        .set({
-          videoObjectPath: newObjectPath,
-          videoProxyObjectPath: null,
-          videoProxyVersion: null,
-          videoDurationMs: null, // will be probed
-        })
-        .where(and(eq(gamesTable.id, primaryGameId), eq(gamesTable.ownerId, ownerId)));
-    });
-
-    scheduleVideoDurationProbe(primaryGameId, newObjectPath);
-    log.info({ primaryGameId, newObjectPath }, "merge-video: done");
-  } finally {
-    await fs.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
-  }
-}
-
-/**
  * GET /games/:gameId/video-signed-url
  * Returns a short-lived signed URL for the game video so the browser can
  * play it directly from GCS — no server-side proxy needed.
@@ -1821,6 +1396,14 @@ router.patch("/games/:gameId/video", requireAuth, async (req, res) => {
       req.log.error({ err }, "Failed to claim video object ACL policy");
       return void res.status(400).json({ error: "Invalid or inaccessible video object" });
     }
+  }
+
+  // An upload can finish after its game was combined with the other half. The
+  // film then belongs in that part's place, never over the film already there.
+  if (await attachFilmToCombinedPart({ partGameId: gameId, ownerId, objectPath: videoObjectPath, expectedDurationMs: expectedDuration })) {
+    req.log.info({ gameId, videoObjectPath }, "film attached to its part of a combined game");
+    const combined = await serializeGame(gameId, ownerId);
+    return void res.json({ ok: true, recordingStatus: combined?.recordingStatus, recordingMessage: combined?.recordingMessage });
   }
 
   // A replay of an already-completed background upload must not invalidate

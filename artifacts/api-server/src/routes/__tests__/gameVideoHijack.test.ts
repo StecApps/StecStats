@@ -195,6 +195,8 @@ vi.mock("@workspace/db", () => {
         gameEventsTable: {
           findMany: vi.fn().mockResolvedValue([]),
         },
+        // None of these games was combined from several recordings.
+        gameCombinePartsTable: { findFirst: vi.fn().mockResolvedValue(undefined) },
       },
       transaction: vi.fn().mockImplementation(async (fn: (tx: any) => Promise<any>) => {
         const tx = {
@@ -251,6 +253,8 @@ vi.mock("@workspace/db", () => {
       lowlightStartedAt: "lowlight_started_at",
       createdAt: "created_at",
     },
+    gameCombinePartsTable: { gameId: "game_id", partGameId: "part_game_id", ownerId: "owner_id", filmObjectPath: "film_object_path" },
+    gameCombinesTable: { gameId: "game_id", ownerId: "owner_id" },
     retainedGameFilmsTable: { objectPath: "retained_object_path", ownerId: "retained_owner_id" },
     teamsTable: { id: "id", ownerId: "owner_id", name: "name" },
     playersTable: { id: "id", ownerId: "owner_id", name: "name" },
