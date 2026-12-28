@@ -37,6 +37,9 @@ import { PlayerTeamDetails } from "@/pages/dashboard";
 import GameVideoLinks from "@/components/game-video-links";
 import FullFilmActions from "@/components/full-film-actions";
 import SeasonDownload from "@/components/season-download";
+import { CombineBanner, CombineDialog, CombinedGameParts } from "@/components/combine-recordings";
+import type { CombinedGame } from "@/lib/combineGames";
+import { useCombinedGames } from "@/lib/useCombinedGames";
 
 /** Basketball seasons run August 1 through July 31. Parse the date, not local midnight. */
 export function seasonYearStart(date: string): number {
@@ -256,10 +259,12 @@ export function seasonDomId(seasonYear: number): string {
   return `games-season-${seasonYear}`;
 }
 
-function GameRow({ game, sport, selectedPlayerId }: {
+function GameRow({ game, sport, selectedPlayerId, combinedInfo, onCombineChanged }: {
   game: Game;
   sport: string;
   selectedPlayerId: string;
+  combinedInfo?: CombinedGame;
+  onCombineChanged: () => void;
 }) {
   const [warningOpen, setWarningOpen] = useState(false);
   const lines = selectedPlayerId === "all"
@@ -353,13 +358,14 @@ function GameRow({ game, sport, selectedPlayerId }: {
         </div>
       </div>
 
-      {(hasVideo || hasRecordingWarning) && (
+      {(hasVideo || hasRecordingWarning || combinedInfo) && (
         <div className="flex flex-wrap items-center gap-x-2 gap-y-2 border-t border-border/30 px-3 py-2 sm:px-4">
           {hasVideo && (
             <div className="min-w-0">
               <GameVideoLinks game={game} playerId={selectedPlayerId} showRecordingNotice={false} compact />
             </div>
           )}
+          {combinedInfo && <CombinedGameParts info={combinedInfo} onChanged={onCombineChanged} />}
           {hasRecordingWarning && (
             <div className="relative min-w-0">
               <button
@@ -429,6 +435,8 @@ export default function Games() {
   const [search, setSearch] = useState("");
   const [teamOpenOverrides, setTeamOpenOverrides] = useState<Record<string, boolean>>({});
   const [activeSeason, setActiveSeason] = useState<number | null>(null);
+  const { combined, refresh: refreshCombined } = useCombinedGames();
+  const [combining, setCombining] = useState<{ open: boolean; parts?: Game[] }>({ open: false });
 
   const games = gamesQuery.data ?? [];
   const teams = teamsQuery.data ?? [];
@@ -545,6 +553,15 @@ export default function Games() {
           </div>
         ) : (
           <>
+            <CombineBanner games={games} combined={combined} onOpen={(parts) => setCombining({ open: true, parts })} onChanged={refreshCombined} />
+            <CombineDialog
+              open={combining.open}
+              onOpenChange={(open) => setCombining((current) => ({ ...current, open }))}
+              games={games}
+              combined={combined}
+              initial={combining.parts}
+              onCombined={refreshCombined}
+            />
             <div className="grid grid-cols-2 items-stretch gap-3 sm:flex">
               <div className="flex min-w-0 items-center justify-between rounded-lg border border-border/70 bg-card/70 px-4 py-2.5 sm:min-w-[220px] sm:px-5 sm:py-3">
                 <span className="font-mono text-[10px] uppercase tracking-[0.17em] text-muted-foreground">Games</span>
@@ -769,7 +786,14 @@ export default function Games() {
                               </summary>
                               <div>
                                 {team.games.map((game) => (
-                                  <GameRow key={game.id} game={game} sport={team.sport} selectedPlayerId={playerId} />
+                                  <GameRow
+                                    key={game.id}
+                                    game={game}
+                                    sport={team.sport}
+                                    selectedPlayerId={playerId}
+                                    combinedInfo={combined.find((c) => c.gameId === game.id)}
+                                    onCombineChanged={refreshCombined}
+                                  />
                                 ))}
                               </div>
                             </details>

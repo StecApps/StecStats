@@ -14,6 +14,7 @@ import { uploadVideoBlob } from "@/lib/videoUpload";
 import FilmRoom from "@/components/film-room";
 import FullFilmActions from "@/components/full-film-actions";
 import GameVideoLinks from "@/components/game-video-links";
+import { CombinedFilmNotice } from "@/components/combine-recordings";
 import SidelineMode from "@/components/sideline-mode";
 import { 
   useListPlayers, 
@@ -3761,6 +3762,7 @@ export default function RecordGame() {
             inDetails
             showLowlights={isPro}
           />
+          <CombinedFilmNotice gameId={gameId!} />
           <div className="mt-3">
             <FullFilmActions gameId={gameId!} downloadTestId="download-full-film-shortcut" />
           </div>

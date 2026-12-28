@@ -9,6 +9,11 @@ const pageData = vi.hoisted(() => ({
   games: [] as any[],
   teams: [] as any[],
   players: [] as any[],
+  combined: [] as any[],
+}));
+
+vi.mock("@/lib/useCombinedGames", () => ({
+  useCombinedGames: () => ({ combined: pageData.combined, refresh: vi.fn() }),
 }));
 
 vi.mock("@workspace/api-client-react", () => ({
@@ -182,5 +187,37 @@ describe("All Games archive helpers", () => {
     const markup = renderToStaticMarkup(<Games />);
     expect(markup).toContain('data-testid="row-jump-to"');
     expect(markup).toContain('data-testid="button-season-2025"');
+  });
+});
+
+describe("Combining recordings on the Games page", () => {
+  const soon = (minutesAgo: number) => new Date(Date.now() - minutesAgo * 60_000).toISOString();
+  const half = (id: number, minutesAgo: number, extra: object = {}) =>
+    ({ ...game, id, opponent: "East Ridge", date: soon(0).slice(0, 10), createdAt: soon(minutesAgo), ...extra }) as Game;
+  beforeEach(() => {
+    vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
+    setPageGames();
+    pageData.combined = [];
+  });
+  const page = () => renderToStaticMarkup(<Games />);
+
+  it("invites people to combine even when nothing needs it", () => {
+    expect(page()).toContain('data-testid="button-open-combine"');
+  });
+  it("points out two saved halves that look like one game", () => {
+    pageData.games = [half(201, 60), half(202, 5)];
+    const html = page();
+    expect(html).toContain("East Ridge looks like one game in 2 parts");
+    expect(html).toContain('data-testid="button-combine-suggestion"');
+  });
+  it("shows how far the video is, and what a combined game is made of", () => {
+    pageData.games = [half(201, 60), half(300, 9_000)];
+    const parts = [{ gameId: 201, hasFilm: false, durationMs: null, teamScore: 0, opponentScore: 0 }, { gameId: 202, hasFilm: true, durationMs: 2_900_000, teamScore: 57, opponentScore: 48 }];
+    pageData.combined = [{ gameId: 201, status: "joining", progress: 34, error: null, parts }];
+    expect(page()).toContain('aria-valuenow="34"');
+    pageData.combined = [{ gameId: 201, status: "ready", progress: 100, error: null, parts }];
+    expect(page()).toContain("video missing");
+    pageData.combined = [{ gameId: 201, status: "failed", progress: 0, error: "x", parts }];
+    expect(page()).toContain('data-testid="button-retry-join"');
   });
 });
