@@ -20,7 +20,7 @@ import {
   type PartEvent,
   type PartTiming,
 } from "./gameCombineLayout";
-import { joinFilms, type JoinSource } from "./gameFilmJoin";
+import { joinFilms, sharedFormat, type JoinSource } from "./gameFilmJoin";
 import { retainGameMasterFilm } from "./gameFilmRetention";
 import { clearGamePlaybackCache } from "./gamePlaybackCache";
 import {
@@ -565,23 +565,38 @@ async function joinNext(): Promise<boolean> {
     }
     const expectedMs = parts.reduce((sum, p) => sum + p.filmDurationMs!, 0);
     logger.info({ gameId, parts: parts.length, expectedMs }, "Joining a combined game's films");
-    output = await withFilmUrls(parts.map((p) => p.filmObjectPath!), controller.signal, async (urls) => {
+    const makeFilm = async (copy: Awaited<ReturnType<typeof sharedFormat>>, sources: JoinSource[]) => {
       const stream = new PassThrough({ highWaterMark: 256 * 1024 });
-      const upload = storage.uploadReadableStreamAsObjectEntity(stream, ownerId, "video/mp4");
-      upload.catch(() => controller.abort());
-      const sources: JoinSource[] = urls.map((url, i) => ({ url, durationMs: parts[i].filmDurationMs! }));
+      const upload = storage.uploadReadableStreamAsObjectEntity(stream, ownerId, copy?.container === "webm" ? "video/webm" : "video/mp4");
+      upload.catch((err) => stream.destroy(err));
       try {
-        await joinFilms({ sources, output: stream, signal: controller.signal, onProgress: (n) => { percent = n; } });
+        await joinFilms({ sources, copy, output: stream, signal: controller.signal, onProgress: (n) => { percent = n; } });
       } catch (err) {
         stream.destroy(err as Error);
-        await upload.catch(() => {});
+        await upload.then((p) => storage.deleteObjectEntity(p)).catch(() => {});
         throw err;
       }
-      return upload;
+      output = await upload;
+      const packets = await scanVideoPackets((await storage.getObjectEntityFile(output)).createReadStream());
+      if (!packets || Math.abs(packets.durationMs - expectedMs) > 2_000) throw new Error("The joined film is not as long as its parts");
+      return packets;
+    };
+    const packets = await withFilmUrls(parts.map((p) => p.filmObjectPath!), controller.signal, async (urls) => {
+      const sources: JoinSource[] = urls.map((url, i) => ({ url, durationMs: parts[i].filmDurationMs! }));
+      const copy = await sharedFormat(urls, controller.signal);
+      controller.signal.throwIfAborted();
+      if (copy) {
+        try { return await makeFilm(copy, sources); } catch (err) {
+          controller.signal.throwIfAborted();
+          logger.warn({ err, gameId }, "Films could not be put end to end as they are; re-encoding them");
+          if (output) await storage.deleteObjectEntity(output).catch(() => {});
+          output = null;
+          percent = 0;
+        }
+      }
+      return await makeFilm(null, sources);
     });
-    const packets = await scanVideoPackets((await storage.getObjectEntityFile(output)).createReadStream());
-    if (!packets || Math.abs(packets.durationMs - expectedMs) > 2_000) throw new Error("The joined film is not as long as its parts");
-    published = await publishJoinedFilm(gameId, ownerId, token, parts, output, packets);
+    published = await publishJoinedFilm(gameId, ownerId, token, parts, output!, packets);
     if (published) logger.info({ gameId, durationMs: packets.durationMs }, "Combined game's film is ready");
   } catch (err) {
     const superseded = controller.signal.aborted;

@@ -32,6 +32,72 @@ function probe(url: string, signal?: AbortSignal): Promise<{ width: number; heig
   });
 }
 
+type CopyFormat = { container: "mp4" | "webm"; copyAudio: boolean };
+
+function formatOf(url: string, signal?: AbortSignal): Promise<{ key: string; format: CopyFormat } | null> {
+  return new Promise((resolve) => {
+    execFile("ffprobe", [
+      "-v", "error", "-probesize", "20000000", "-analyzeduration", "20000000", "-show_data_hash", "md5",
+      "-show_entries", "stream=codec_type,codec_name,profile,level,width,height,pix_fmt,sample_rate,channels,extradata_hash:stream_side_data=rotation:stream_tags=rotate",
+      "-of", "json", url,
+    ], { timeout: 120_000, maxBuffer: 4 * 1024 * 1024, signal }, (error, stdout) => {
+      if (error) return resolve(null);
+      const streams = (JSON.parse(stdout).streams ?? []) as Array<Record<string, unknown> & { side_data_list?: Array<{ rotation?: number }>; tags?: { rotate?: string } }>;
+      const videos = streams.filter((s) => s.codec_type === "video");
+      const audios = streams.filter((s) => s.codec_type === "audio");
+      const video = videos[0];
+      if (videos.length !== 1 || audios.length > 1) return resolve(null);
+      // Turning is a note beside the picture that joining can lose.
+      if (Number(video.side_data_list?.find((d) => d.rotation != null)?.rotation ?? video.tags?.rotate ?? 0) !== 0) return resolve(null);
+      const codec = String(video.codec_name);
+      const container = codec === "h264" || codec === "hevc" ? "mp4" : codec === "vp8" || codec === "vp9" ? "webm" : null;
+      if (!container) return resolve(null);
+      const audio = audios[0];
+      const describe = (s: Record<string, unknown> | undefined, fields: string[]) => s ? fields.map((f) => s[f] ?? "") : [];
+      resolve({
+        key: JSON.stringify([
+          describe(video, ["codec_name", "profile", "level", "width", "height", "pix_fmt", "extradata_hash"]),
+          describe(audio, ["codec_name", "profile", "sample_rate", "channels"]),
+        ]),
+        format: { container, copyAudio: !audio || audio.codec_name === (container === "mp4" ? "aac" : "opus") },
+      });
+    });
+  });
+}
+
+/**
+ * Parts from the same phone or the same browser share one format, so they can
+ * be put end to end as they are: minutes, not hours, on a one-CPU server.
+ * Null when anything differs; those have to be re-encoded.
+ */
+export async function sharedFormat(urls: string[], signal?: AbortSignal): Promise<CopyFormat | null> {
+  let first: Awaited<ReturnType<typeof formatOf>> = null;
+  for (const url of urls) {
+    const found = await formatOf(url, signal);
+    if (!found || (first && found.key !== first.key)) return null;
+    first ??= found;
+  }
+  return first?.format ?? null;
+}
+
+/** The parts list for ffmpeg. Each later part starts at the measured end of the one before it. */
+const copyList = (sources: JoinSource[]) =>
+  ["ffconcat version 1.0", ...sources.flatMap((s) => [`file '${s.url}'`, `duration ${(s.durationMs / 1000).toFixed(3)}`])].join("\n") + "\n";
+
+export function copyFilmArgs({ container, copyAudio }: CopyFormat): string[] {
+  return [
+    "-hide_banner", "-loglevel", "warning", "-nostats", "-progress", "pipe:2",
+    "-f", "concat", "-safe", "0", "-protocol_whitelist", "pipe,file,http,https,tcp,tls,crypto", "-i", "pipe:0",
+    "-map", "0:v:0", "-map", "0:a:0?", "-c:v", "copy",
+    ...(copyAudio ? ["-c:a", "copy"] : container === "mp4" ? ["-c:a", "aac", "-b:a", "128k", "-ac", "2"] : ["-c:a", "libopus", "-b:a", "128k"]),
+    "-metadata", "title=StecStats Full Game",
+    ...(container === "mp4"
+      ? ["-movflags", "+frag_keyframe+empty_moov+default_base_moof", "-f", "mp4"]
+      : ["-f", "webm"]),
+    "pipe:1",
+  ];
+}
+
 const even = (n: number) => Math.max(2, Math.round(n / 2) * 2);
 
 /** The sharpest part sets the picture size; the others are fitted inside it, never stretched. */
@@ -88,16 +154,20 @@ export async function joinFilms(input: {
   onProgress?: (percent: number) => void;
   /** Kill a join that has produced no new footage for this long. */
   stallTimeoutMs?: number;
+  /** From sharedFormat: put the parts end to end without re-encoding. */
+  copy?: CopyFormat | null;
 }): Promise<void> {
-  const { sources, output, signal, onProgress, stallTimeoutMs = 10 * 60_000 } = input;
+  const { sources, output, signal, onProgress, copy, stallTimeoutMs = 10 * 60_000 } = input;
   const probed: ProbedSource[] = [];
-  for (const source of sources) probed.push({ ...source, ...(await probe(source.url, signal)) });
+  if (!copy) for (const source of sources) probed.push({ ...source, ...(await probe(source.url, signal)) });
   signal.throwIfAborted();
   const totalMs = sources.reduce((sum, source) => sum + source.durationMs, 0);
 
   await new Promise<void>((resolve, reject) => {
     // Lowest priority: live games and playback come first on a one-CPU server.
-    const child = spawn("nice", ["-n", "15", "ffmpeg", ...joinFilmArgs(probed)], { stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn("nice", ["-n", "15", "ffmpeg", ...(copy ? copyFilmArgs(copy) : joinFilmArgs(probed))], { stdio: ["pipe", "pipe", "pipe"] });
+    child.stdin.on("error", () => { /* it stopped early; its exit says why */ });
+    child.stdin.end(copy ? copyList(sources) : "");
     let errorTail = "";
     let pending = "";
     let doneMs = 0;

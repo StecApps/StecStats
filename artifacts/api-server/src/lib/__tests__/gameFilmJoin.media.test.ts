@@ -5,7 +5,7 @@ import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { joinedPictureSize, joinFilms } from "../gameFilmJoin";
+import { joinedPictureSize, joinFilms, sharedFormat } from "../gameFilmJoin";
 import { scanVideoPackets } from "../videoPacketScan";
 
 const dir = mkdtempSync(path.join(os.tmpdir(), "film-join-"));
@@ -88,6 +88,42 @@ describe("joining separately recorded films", () => {
     await expect(run(file("bad.mp4"), [{ url: url("one.webm"), durationMs: 6_000 }, { url: url("sound-only.mp4"), durationMs: 1_000 }]))
       .rejects.toThrow("no video");
   }, 60_000);
+
+  describe("parts in the same format", () => {
+    const make = (name: string, colour: string, seconds: number, ...encode: string[]) => ffmpeg(
+      "-f", "lavfi", "-i", `color=${colour}:s=640x360:r=30:d=${seconds}`, "-f", "lavfi", "-i", `sine=440:d=${seconds}`, ...encode, file(name));
+    const h264 = ["-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-c:a", "aac", "-ar", "44100"];
+    const vp8 = ["-c:v", "libvpx", "-deadline", "realtime", "-cpu-used", "8", "-c:a", "libopus", "-live", "1"];
+    beforeAll(() => {
+      make("p1.mp4", "red", 6, ...h264); make("p2.mp4", "blue", 4, ...h264);
+      make("w1.webm", "red", 6, ...vp8); make("w2.webm", "blue", 4, ...vp8);
+      make("h1.webm", "red", 6, ...h264.slice(0, 6), "-c:a", "libopus", "-f", "matroska"); make("h2.webm", "blue", 4, ...h264.slice(0, 6), "-c:a", "libopus", "-f", "matroska");
+      make("small.mp4", "blue", 4, "-s", "320x180", ...h264);
+      ffmpeg("-display_rotation", "90", "-i", file("p1.mp4"), "-c", "copy", file("turned.mp4"));
+    }, 60_000);
+
+    it.each([["phone", "p1.mp4", "p2.mp4", "mp4"], ["browser", "w1.webm", "w2.webm", "webm"], ["browser H.264", "h1.webm", "h2.webm", "mp4"]])(
+      "puts two %s recordings end to end without re-encoding", async (_, a, b, container) => {
+        const copy = await sharedFormat([url(a), url(b)]);
+        expect(copy?.container).toBe(container);
+        const out = file(`copied-${a}.${container}`);
+        await joinFilms({ copy, sources: [{ url: url(a), durationMs: 6_000 }, { url: url(b), durationMs: 4_000 }], output: createWriteStream(out), signal: new AbortController().signal });
+        const packets = await scanVideoPackets(createReadStream(out));
+        expect(Math.abs(packets!.durationMs - 10_000)).toBeLessThan(150);
+        expect(colourAt(out, 5.7)).toBe("red");
+        expect(colourAt(out, 6.2)).toBe("blue");
+        expect(colourAt(out, 9.5)).toBe("blue");
+        // Same picture data in as out: nothing was re-encoded.
+        const sizes = (f: string) => execFileSync("ffprobe", ["-v", "error", "-select_streams", "v", "-show_entries", "packet=size", "-of", "csv=p=0", f]).toString().split("\n").filter(Boolean).length;
+        expect(sizes(out)).toBe(sizes(file(a)) + sizes(file(b)));
+      }, 60_000);
+
+    it("does not copy when size, codec or turning differ", async () => {
+      expect(await sharedFormat([url("p1.mp4"), url("small.mp4")])).toBeNull();
+      expect(await sharedFormat([url("p1.mp4"), url("w2.webm")])).toBeNull();
+      expect(await sharedFormat([url("turned.mp4"), url("turned.mp4")])).toBeNull();
+    });
+  });
 
   it("fits smaller or upright parts into the sharpest part's picture", () => {
     expect(joinedPictureSize([{ width: 1920, height: 1080 }, { width: 720, height: 1280 }])).toEqual({ width: 1920, height: 1080 });
