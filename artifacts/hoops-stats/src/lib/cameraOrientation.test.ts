@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  detectVideoRotation, frameToTurned, isDuoInnerScreen, pictureScale,
-  recordingCanvasSize, turnedSize, turnedToFrame, type ScreenInfo, type VideoRotation,
+  detectVideoRotation, frameToTurned, isDuoInnerScreen, pictureScale, previewPicture,
+  recordingCanvasSize, tapToTurned, turnedSize, turnedToFrame, type ScreenInfo, type VideoRotation,
 } from "./cameraOrientation";
 
 type Held = 0 | 90 | -90 | 180; // window.orientation
@@ -125,5 +125,60 @@ describe("tap-to-follow mapping", () => {
       expect(back.x).toBeCloseTo(x);
       expect(back.y).toBeCloseTo(y);
     }
+  });
+});
+
+describe("recording screen", () => {
+  const WIDE = { width: 1280, height: 720 };
+  const TALL = { width: 720, height: 1280 };
+  const DUO_FILM = { width: 1080, height: 608 };
+  const DUO_FRAME = { width: 1080, height: 1920 };
+  // Preview box beside (or above) the scoring panel, then film and picture.
+  const cases = [
+    ["iPad on its side", { width: 894, height: 760 }, WIDE, WIDE, false],
+    ["large iPad on its side", { width: 1076, height: 950 }, WIDE, WIDE, false],
+    ["iPad upright", { width: 834, height: 900 }, TALL, TALL, false],
+    ["iPad turned upright mid-game", { width: 834, height: 900 }, WIDE, TALL, false],
+    ["iPhone on its side", { width: 549, height: 390 }, WIDE, WIDE, false],
+    ["iPhone upright", { width: 390, height: 400 }, TALL, TALL, false],
+    ["open Duo on its side", { width: 551, height: 669 }, DUO_FILM, DUO_FRAME, true],
+  ] as const;
+
+  it.each(cases)("%s: shows the whole film, as large as fits", (_name, box, canvas, turned, duo) => {
+    const { film } = previewPicture(box, canvas, turned, duo);
+    expect(film.width / film.height).toBeCloseTo(canvas.width / canvas.height, 5);
+    expect(film.left).toBeGreaterThanOrEqual(-1e-9);
+    expect(film.top).toBeGreaterThanOrEqual(-1e-9);
+    expect(Math.min(film.left, film.top)).toBeCloseTo(0);
+    expect(film.left * 2 + film.width).toBeCloseTo(box.width);
+    expect(film.top * 2 + film.height).toBeCloseTo(box.height);
+  });
+
+  it.each(cases)("%s: a tap lands on the same spot of the film", (_name, box, canvas, turned, duo) => {
+    const placed = previewPicture(box, canvas, turned, duo);
+    const inFilm = pictureScale(turned, canvas, duo);
+    for (const [fx, fy] of [[0.5, 0.5], [0.4, 0.3], [0.6, 0.7]]) {
+      const tap = tapToTurned(placed.film.left + fx * placed.film.width, placed.film.top + fy * placed.film.height, placed)!;
+      // Where startDrawLoop() draws that point in the film.
+      expect(canvas.width / 2 + (tap.x - 0.5) * turned.width * inFilm).toBeCloseTo(fx * canvas.width);
+      expect(canvas.height / 2 + (tap.y - 0.5) * turned.height * inFilm).toBeCloseTo(fy * canvas.height);
+      // And back to the ring's place on the screen.
+      expect(placed.picture.left + tap.x * placed.picture.width).toBeCloseTo(placed.film.left + fx * placed.film.width);
+      expect(placed.picture.top + tap.y * placed.picture.height).toBeCloseTo(placed.film.top + fy * placed.film.height);
+    }
+  });
+
+  it("ignores taps on the black bars", () => {
+    const placed = previewPicture({ width: 894, height: 760 }, WIDE, WIDE, false);
+    expect(tapToTurned(447, 20, placed)).toBeNull();
+    expect(tapToTurned(447, 740, placed)).toBeNull();
+    expect(tapToTurned(5, 380, placed)).not.toBeNull();
+    // Bars inside the film after a mid-game turn.
+    const turnedMidGame = previewPicture({ width: 834, height: 900 }, WIDE, TALL, false);
+    expect(tapToTurned(20, 450, turnedMidGame)).toBeNull();
+    expect(tapToTurned(417, 450, turnedMidGame)).not.toBeNull();
+    // Floor and ceiling trimmed off the film on the open Duo.
+    const duo = previewPicture({ width: 551, height: 669 }, DUO_FILM, DUO_FRAME, true);
+    expect(tapToTurned(275, 60, duo)).toBeNull();
   });
 });

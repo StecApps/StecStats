@@ -67,6 +67,11 @@ the mic audio track added into a combined output MediaStream (`streamRef`).
 - **Preview black bars on tablet**: `<video class="w-full h-full object-cover">`
   inside a flex child doesn't always get a definite height. Fix: add
   `absolute inset-0` so the video always fills its `relative` container.
+- **The preview is `object-contain` (Dec 29), not `object-cover`**: cover cut a
+  third of the width off on an iPad, so the coach framed a tighter shot than
+  viewers and the saved video got. Taps and the follow ring go through
+  `previewPicture()` / `tapToTurned()` in cameraOrientation.ts; change those
+  together with the CSS.
 - "Fill the screen" vs "wide angle / cover more space" are in direct tension when the
   phone is held in portrait: a phone camera sensor is landscape (16:9). For sports
   recording, landscape orientation is the only way to get both.

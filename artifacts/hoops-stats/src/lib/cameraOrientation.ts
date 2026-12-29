@@ -133,6 +133,39 @@ export function pictureScale(
   return fill ? Math.max(x, y) : Math.min(x, y);
 }
 
+/**
+ * Where the turned picture sits on the recording screen, in the box's pixels.
+ * The screen shows the whole film ("contain"), as viewers and the saved video
+ * get it, with black bars where the box has another shape. The picture can
+ * reach past the film where pictureScale() fills it.
+ */
+export function previewPicture(
+  box: { width: number; height: number },
+  canvas: { width: number; height: number },
+  turned: { width: number; height: number },
+  onDuoInnerScreen: boolean,
+) {
+  const filmScale = Math.min(box.width / canvas.width, box.height / canvas.height);
+  const scale = filmScale * pictureScale(turned, canvas, onDuoInnerScreen);
+  const centred = (width: number, height: number) =>
+    ({ left: (box.width - width) / 2, top: (box.height - height) / 2, width, height });
+  return {
+    film: centred(canvas.width * filmScale, canvas.height * filmScale),
+    picture: centred(turned.width * scale, turned.height * scale),
+  };
+}
+
+/**
+ * Turns a tap on the recording screen into a point of the turned picture (0–1),
+ * or null when it landed on a black bar.
+ */
+export function tapToTurned(x: number, y: number, { film, picture }: ReturnType<typeof previewPicture>) {
+  const inside = (r: typeof film) =>
+    x >= r.left && x <= r.left + r.width && y >= r.top && y <= r.top + r.height;
+  if (!inside(film) || !inside(picture)) return null;
+  return { x: (x - picture.left) / picture.width, y: (y - picture.top) / picture.height };
+}
+
 // These two mirror ctx.rotate(), where positive turns the picture clockwise.
 // All values are 0–1 across the picture, measured from its top left.
 

@@ -8,7 +8,7 @@ import { selectRecordingParts, uploadRecordingParts, type RecordingSession } fro
 import { watchRecordingCapture } from "@/lib/recordingHealth";
 import {
   detectVideoRotation, frameToTurned, isDuoInnerScreen, pictureScale, readScreenInfo,
-  recordingCanvasSize, turnedSize, turnedToFrame, type VideoRotation,
+  previewPicture, recordingCanvasSize, tapToTurned, turnedSize, turnedToFrame, type VideoRotation,
 } from "@/lib/cameraOrientation";
 import { uploadVideoBlob } from "@/lib/videoUpload";
 import FilmRoom from "@/components/film-room";
@@ -923,8 +923,6 @@ export default function RecordGame() {
   const recoveryDraftRef = useRef<RecordDraft | null>(null);
 
   const livePreviewRef = useRef<HTMLVideoElement | null>(null);
-  const audiencePreviewRef = useRef<HTMLVideoElement | null>(null);
-  const [showAudiencePip, setShowAudiencePip] = useState(true);
   const [showQuickStats, setShowQuickStats] = useState(false);
   const playbackRef = useRef<HTMLVideoElement | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
@@ -1438,20 +1436,6 @@ export default function RecordGame() {
     return () => document.removeEventListener("visibilitychange", onVisible);
   }, [isRecording]);
 
-  // Audience PIP: when going live, attach the outgoing stream to the small
-  // picture-in-picture element so the broadcaster sees the same framing
-  // (object-contain, exact aspect ratio) that viewers get.
-  useEffect(() => {
-    const v = audiencePreviewRef.current;
-    if (!v) return;
-    if (isLive && streamRef.current) {
-      if (v.srcObject !== streamRef.current) v.srcObject = streamRef.current;
-      v.play().catch(() => {});
-    } else {
-      v.srcObject = null;
-    }
-  }, [isLive]);
-
   useEffect(() => {
     if (!isRecording) return;
     if (typeof window === "undefined" || !window.matchMedia) return;
@@ -1762,9 +1746,8 @@ export default function RecordGame() {
           // original dimensions. If the phone is rotated mid-recording (which
           // flips `rot`), we instead letterbox/pillarbox the now
           // differently-shaped content into the fixed canvas ("contain"
-          // fit, independent of how the live preview <video> is displayed
-          // on screen — see the object-cover note on livePreviewRef) — so
-          // the recorded file is never distorted, only black-bar padded.
+          // fit) — so the recorded file is never distorted, only black-bar
+          // padded.
           const cw = c.width;
           const ch = c.height;
           const scale = pictureScale(turnedSize(vw, vh, rot), c, onDuoInnerScreenRef.current);
@@ -2005,39 +1988,17 @@ export default function RecordGame() {
     const cropLeft = Math.max(0, Math.min(1 - 1 / z, cx - 0.5 / z));
     const cropTop  = Math.max(0, Math.min(1 - 1 / z, cy - 0.5 / z));
 
-    // raw → rotated-content-normalised (ndx ∈ [0,1], ndy ∈ [0,1]), against
-    // the natural (unclamped) rotated content size (displayW x displayH).
+    // raw → rotated-content-normalised (ndx ∈ [0,1], ndy ∈ [0,1]).
     const turned = frameToTurned((rx - cropLeft) * z, (ry - cropTop) * z, rot);
     const ndx = Math.max(0, Math.min(1, turned.x));
     const ndy = Math.max(0, Math.min(1, turned.y));
 
-    // Inner letterbox: the rotated content is "contain"-fit into the FIXED
-    // recording canvas (see startDrawLoop) — it may not fill the canvas
-    // after a mid-recording orientation change, so map ndx/ndy into
-    // canvas-pixel space accounting for that.
-    const { width: displayW, height: displayH } = turnedSize(vw, vh, rot);
-    const cw = canvas.width;
-    const ch = canvas.height;
-    const innerScale = pictureScale({ width: displayW, height: displayH }, canvas, onDuoInnerScreenRef.current);
-    const innerW = displayW * innerScale;
-    const innerH = displayH * innerScale;
-    const innerOffX = (cw - innerW) / 2;
-    const innerOffY = (ch - innerH) / 2;
-    const canvasPxX = innerOffX + ndx * innerW;
-    const canvasPxY = innerOffY + ndy * innerH;
-
-    // Outer crop: the live preview video is shown via object-cover inside
-    // the preview container (fills the screen, cropping overflow) rather
-    // than object-contain — same centered-scale formula as letterboxing,
-    // just Math.max instead of Math.min, so offsets go negative for the
-    // cropped-off edges instead of positive for letterbox bars.
-    const outerScale = Math.max(rect.width / cw, rect.height / ch);
-    const outerOffX  = (rect.width  - cw * outerScale) / 2;
-    const outerOffY  = (rect.height - ch * outerScale) / 2;
+    // The picture inside the film, and the film inside the preview.
+    const { picture } = previewPicture(rect, canvas, turnedSize(vw, vh, rot), onDuoInnerScreenRef.current);
 
     return {
-      leftPct: ((outerOffX + canvasPxX * outerScale) / rect.width)  * 100,
-      topPct:  ((outerOffY + canvasPxY * outerScale) / rect.height) * 100,
+      leftPct: ((picture.left + ndx * picture.width) / rect.width) * 100,
+      topPct:  ((picture.top + ndy * picture.height) / rect.height) * 100,
     };
   };
 
@@ -2062,42 +2023,20 @@ export default function RecordGame() {
     const cx  = trackCenterXRef.current;
     const cy  = trackCenterYRef.current;
 
-    // Natural (unclamped) rotated content dimensions.
-    const vw = v.videoWidth;
-    const vh = v.videoHeight;
-    const { width: displayW, height: displayH } = turnedSize(vw, vh, rot);
-    const cw = canvas.width;
-    const ch = canvas.height;
-
-    // Outer crop: the live preview video is shown via object-cover inside
-    // the preview container — same centered-scale formula as letterboxing,
-    // just Math.max instead of Math.min (see rawToDisplayPct).
-    const outerScale = Math.max(rect.width / cw, rect.height / ch);
-    const outerOffX  = (rect.width  - cw * outerScale) / 2;
-    const outerOffY  = (rect.height - ch * outerScale) / 2;
-
-    const tapX = e.clientX - rect.left;
-    const tapY = e.clientY - rect.top;
-    const canvasPxX = (tapX - outerOffX) / outerScale;
-    const canvasPxY = (tapY - outerOffY) / outerScale;
-
-    // Inner letterbox: the rotated content is "contain"-fit into the fixed
-    // canvas (see startDrawLoop) — it may not fill the canvas after a
-    // mid-recording orientation change.
-    const innerScale = pictureScale({ width: displayW, height: displayH }, canvas, onDuoInnerScreenRef.current);
-    const innerW = displayW * innerScale;
-    const innerH = displayH * innerScale;
-    const innerOffX = (cw - innerW) / 2;
-    const innerOffY = (ch - innerH) / 2;
-    const ndx = Math.max(0, Math.min(1, (canvasPxX - innerOffX) / innerW));
-    const ndy = Math.max(0, Math.min(1, (canvasPxY - innerOffY) / innerH));
+    // Tap → turned picture. A tap on a black bar isn't on any player.
+    const tapped = tapToTurned(
+      e.clientX - rect.left,
+      e.clientY - rect.top,
+      previewPicture(rect, canvas, turnedSize(v.videoWidth, v.videoHeight, rot), onDuoInnerScreenRef.current),
+    );
+    if (!tapped) return;
 
     // Crop top-left (accounts for current pan + zoom).
     const cropLeft = Math.max(0, Math.min(1 - 1 / z, cx - 0.5 / z));
     const cropTop  = Math.max(0, Math.min(1 - 1 / z, cy - 0.5 / z));
 
     // Canvas-normalised → raw-video-normalised (inverts the rotation + crop).
-    const frame = turnedToFrame(ndx, ndy, rot);
+    const frame = turnedToFrame(tapped.x, tapped.y, rot);
     const rawX = Math.max(0, Math.min(1, cropLeft + frame.x / z));
     const rawY = Math.max(0, Math.min(1, cropTop + frame.y / z));
 
@@ -4591,11 +4530,13 @@ export default function RecordGame() {
       {isRecording && (
         <div data-testid="recording-overlay" className="fixed inset-0 z-[9999] flex flex-col tablet-landscape:flex-row bg-black" style={{ touchAction: "pan-x pan-y" }}>
           <div ref={previewContainerRef} className="relative flex-[4] tablet-landscape:flex-1 min-h-0 tablet-landscape:min-w-0 bg-black" style={{ touchAction: "none" }} onPointerUp={handlePreviewTap}>
+            {/* object-contain, so the coach frames exactly what viewers and the
+                saved video get. object-cover cut a third off the sides on an iPad. */}
             <video
               ref={livePreviewRef}
               muted
               playsInline
-              className="absolute inset-0 w-full h-full object-cover"
+              className="absolute inset-0 w-full h-full object-contain"
             />
 
             {/* Tap-to-follow ring: tracks across the preview as the player moves */}
@@ -4751,42 +4692,6 @@ export default function RecordGame() {
                 </div>
             </div>
             </div>
-
-            {/* Audience-view PIP: shows the outgoing stream with object-contain
-                (the same framing viewers see) so the broadcaster knows exactly
-                how their shot is cropped on the other side. */}
-            {isLive && showAudiencePip && (
-              <div className="absolute bottom-16 right-3 z-20 flex flex-col gap-0.5">
-                <div className="flex items-center justify-between px-1">
-                  <span className="text-[10px] font-bold text-white/70 uppercase tracking-widest">Audience view</span>
-                  <button
-                    type="button"
-                    onClick={() => setShowAudiencePip(false)}
-                    className="text-white/50 hover:text-white/90 text-base leading-none px-1"
-                    aria-label="Hide audience view"
-                  >✕</button>
-                </div>
-                <div className="w-32 aspect-video rounded-md overflow-hidden border border-white/20 bg-black shadow-lg">
-                  <video
-                    ref={audiencePreviewRef}
-                    muted
-                    playsInline
-                    autoPlay
-                    className="w-full h-full object-contain"
-                  />
-                </div>
-              </div>
-            )}
-
-            {isLive && !showAudiencePip && (
-              <button
-                type="button"
-                onClick={() => setShowAudiencePip(true)}
-                className="absolute bottom-16 right-3 z-20 text-[10px] font-semibold text-white/60 bg-black/50 rounded px-2 py-1 backdrop-blur-sm hover:text-white/90"
-              >
-                Audience view
-              </button>
-            )}
 
             <div className="absolute bottom-0 left-0 right-0 flex flex-wrap items-center justify-center gap-2 p-3" style={{ paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))", paddingLeft: "max(0.75rem, env(safe-area-inset-left))", paddingRight: "max(0.75rem, env(safe-area-inset-right))" }}>
               {isRecordingPaused ? (
