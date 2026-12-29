@@ -4,6 +4,7 @@ import { createReadStream } from "fs";
 import { promisify } from "util";
 import { randomUUID } from "crypto";
 import { and, eq, like } from "drizzle-orm";
+import { logger } from "./logger";
 import { db, gamesTable, retainedGameFilmsTable, usersTable } from "@workspace/db";
 
 import {
@@ -376,6 +377,43 @@ export class ObjectStorageService {
       file.createWriteStream({ metadata: { contentType }, resumable: false }),
       { signal },
     );
+  }
+
+  /**
+   * Puts bytes before and after a stored file, under the same path. Readers see
+   * the old file or the finished new one, never something in between.
+   */
+  async wrapObjectEntity(objectPath: string, ownerId: number, head: Buffer, tail: Buffer): Promise<void> {
+    await this.assertOwnerUploadWritable(ownerId);
+    const file = await this.getObjectEntityFile(objectPath);
+    const [{ generation, size, contentType }] = await file.getMetadata();
+    const ifGenerationMatch = Number(generation);
+    const total = head.length + Number(size) + tail.length;
+    const extras = [head, tail].map((bytes) => ({ bytes, file: file.bucket.file(`${file.name}-wrap-${randomUUID()}`) }));
+    try {
+      await Promise.all(extras.map((e) => e.file.save(e.bytes, { contentType: "application/octet-stream", resumable: false })));
+      // Storage puts the three together itself, so nothing is downloaded.
+      const target = file.bucket.file(file.name);
+      target.metadata = { contentType };
+      await file.bucket.combine([extras[0].file, file.bucket.file(file.name), extras[1].file], target, { ifGenerationMatch });
+    } catch (err) {
+      const [now] = await file.getMetadata();
+      if (Number(now.size) === total) return; // it went through and only the answer was lost
+      if (Number(now.generation) !== ifGenerationMatch) throw err;
+      logger.warn({ err, objectPath }, "Storage could not put the file together itself; copying it instead");
+      let bytes = 0;
+      await pipeline(
+        async function* () {
+          yield head;
+          for await (const chunk of file.createReadStream()) { bytes += (chunk as Buffer).length; yield chunk; }
+          if (bytes !== Number(size)) throw new Error("The stored file was cut short while copying");
+          yield tail;
+        },
+        file.bucket.file(file.name).createWriteStream({ metadata: { contentType }, resumable: false, preconditionOpts: { ifGenerationMatch } }),
+      );
+    } finally {
+      await Promise.all(extras.map((e) => e.file.delete({ ignoreNotFound: true }).catch((err) => logger.warn({ err }, "Temporary index file not removed"))));
+    }
   }
 
   /**

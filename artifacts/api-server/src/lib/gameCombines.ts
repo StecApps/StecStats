@@ -21,6 +21,7 @@ import {
   type PartTiming,
 } from "./gameCombineLayout";
 import { assembleFilm, copyFilms, encodeFilms, sharedFormat, type FilmLength, type JoinSource, type SegmentStore } from "./gameFilmJoin";
+import { buildFilmIndex } from "./filmIndex";
 import { retainGameMasterFilm } from "./gameFilmRetention";
 import { clearGamePlaybackCache } from "./gamePlaybackCache";
 import {
@@ -561,6 +562,33 @@ async function removePieces(folder: string, gameId: number): Promise<void> {
   }
 }
 
+/** Lets players and the clip maker jump to any moment of a joined film. Returns false when there is nothing to do. */
+async function indexFilm(objectPath: string, ownerId: number, durationMs: number): Promise<boolean> {
+  const file = await storage.getObjectEntityFile(objectPath);
+  const [{ size }] = await file.getMetadata();
+  const index = await buildFilmIndex(Number(size), durationMs, async (start, end) => {
+    const chunks: Buffer[] = [];
+    for await (const chunk of file.createReadStream({ start, end })) chunks.push(chunk as Buffer);
+    return Buffer.concat(chunks);
+  });
+  if (!index) return false;
+  await storage.wrapObjectEntity(objectPath, ownerId, index.head, index.tail);
+  return true;
+}
+
+/** Joined films made before films got an index, or whose index didn't get saved. */
+export async function indexJoinedFilms(): Promise<void> {
+  const films = await db.select({ gameId: gamesTable.id, ownerId: gameCombinesTable.ownerId, path: gamesTable.videoObjectPath, evidence: gamesTable.videoPacketEvidence, parts: sql<string[]>`ARRAY(SELECT film_object_path FROM game_combine_parts p WHERE p.game_id = ${gamesTable.id})` })
+    .from(gameCombinesTable).innerJoin(gamesTable, eq(gamesTable.id, gameCombinesTable.gameId)).where(eq(gameCombinesTable.status, "ready"));
+  for (const { gameId, ownerId, path, evidence, parts } of films) {
+    // Only the joined copy: a recording as it was saved is never touched.
+    if (!path || evidence?.objectPath !== path || parts.includes(path)) continue;
+    await indexFilm(path, ownerId, evidence.durationMs)
+      .then((done) => { if (done) logger.info({ gameId }, "Joined film indexed"); })
+      .catch((err) => logger.warn({ err, gameId }, "Joined film could not be indexed"));
+  }
+}
+
 /** Clears pieces an earlier run could not remove. Only finished games: a waiting join still needs its own. */
 export async function removeLeftoverPieces(): Promise<void> {
   const rows = await db.select({ gameId: gameCombinePartsTable.gameId, ownerId: gameCombinePartsTable.ownerId, filmObjectPath: gameCombinePartsTable.filmObjectPath, filmDurationMs: gameCombinePartsTable.filmDurationMs })
@@ -631,6 +659,8 @@ async function joinNext(): Promise<boolean> {
         output = null;
         throw new WrongLengthError();
       }
+      // The film is whole and plays without it, only slowly, so this never fails the join.
+      await indexFilm(output, ownerId, packets.durationMs).catch((err) => logger.warn({ err, gameId }, "The joined film has no index yet; the next server start tries again"));
       return packets;
     };
     const onProgress = (n: number) => { percent = n; };

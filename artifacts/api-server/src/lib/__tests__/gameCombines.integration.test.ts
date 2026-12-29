@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { copyFileSync, createReadStream, createWriteStream, existsSync, mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
+import { copyFileSync, createReadStream, createWriteStream, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { pipeline } from "node:stream/promises";
@@ -32,6 +32,7 @@ vi.mock("../objectStorage", () => {
       const start = path.basename(local(prefix));
       for (const f of readdirSync(dir.path)) if (f.startsWith(start)) rmSync(path.join(dir.path, f));
     }
+    async wrapObjectEntity(p: string, _ownerId: number, head: Buffer, tail: Buffer) { writeFileSync(local(p), Buffer.concat([head, readFileSync(local(p)), tail])); }
     async checkObjectEntityExists(p: string) { return existsSync(local(p)); }
     async uploadLocalFileToObjectPath(from: string, p: string) { copyFileSync(from, local(p)); }
   }
@@ -42,7 +43,7 @@ vi.mock("../videoDuration", async (original) => ({ ...(await original<object>())
 
 import { db, gameCombinePartsTable, gameCombinesTable, gameEventsTable, gamesTable, playerGameStatsTable, playersTable, retainedGameFilmsTable, teamsTable, usersTable } from "@workspace/db";
 import { adoptLegacyMerge, refilePlays } from "../gameCombineLegacy";
-import { applyGameCombineSchema, attachFilmToCombinedPart, combineGames, CombineError, listCombinedGames, removeLeftoverPieces, retryJoin, runJoinWorkerOnce, separateGame } from "../gameCombines";
+import { applyGameCombineSchema, attachFilmToCombinedPart, combineGames, CombineError, indexJoinedFilms, listCombinedGames, removeLeftoverPieces, retryJoin, runJoinWorkerOnce, separateGame } from "../gameCombines";
 import { makeHlsChunkGcsPath, makeHlsSentinelGcsPath } from "../highlightGenerator";
 import { eventFilmTime } from "../recordingIntegrity";
 
@@ -314,5 +315,26 @@ describe("a game merged by the old code when only one half had video", () => {
     expect((await plays(one)).map((e) => [e.playerId, e.statField, e.videoTimestampMs])).toEqual([[other.id, "rebounds", 2_000], [other.id, "turnovers", 3_000]]);
     expect(await box()).toEqual(before);
     expect(queued).toEqual([one]);
+  }, 30_000);
+
+  it("gives joined films an index, also those made before there was one", async () => {
+    const one = await saveGame({ film: "red", seconds: 6 });
+    const two = await saveGame({ film: "blue", seconds: 4, minutesLater: 40 });
+    await combineGames({ ownerId, primaryGameId: one, secondaryGameIds: [two] });
+    await runJoinWorkerOnce();
+    const joined = local((await game(one)).videoObjectPath!);
+    const made = readFileSync(joined);
+    expect(made.subarray(0, 4_000).includes("sidx")).toBe(true);
+    // As an earlier version left it: the part inside the wrapper, without the new tail.
+    const wrapped = made.indexOf("free", 0, "latin1") + 4;
+    const tail = made.readUInt32BE(made.length - 4);
+    writeFileSync(joined, made.subarray(wrapped, made.length - tail));
+    const halves = [readFileSync(local(film("red"))), readFileSync(local(film("blue")))];
+    await indexJoinedFilms();
+    expect(readFileSync(joined).equals(made)).toBe(true);
+    await indexJoinedFilms(); // the next server start changes nothing
+    expect(readFileSync(joined).equals(made)).toBe(true);
+    expect([readFileSync(local(film("red"))), readFileSync(local(film("blue")))]).toEqual(halves);
+    expect(colourAt((await game(one)).videoObjectPath!, 7)).toBe("blue");
   }, 30_000);
 });

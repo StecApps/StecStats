@@ -34,7 +34,7 @@ import { startPaidAdsUploadRetries } from "./lib/paidAdsConversions";
 import { applyApprovedFilmReplacement } from "./lib/approvedFilmReplacement";
 import { applyBrandedFilmSchema, startBrandedFilmWorker } from "./lib/brandedFilmExports";
 import { applyYoutubeUploadSchema, startYoutubeUploadWorker } from "./lib/youtubeUploadJobs";
-import { applyGameCombineSchema, removeLeftoverPieces, startGameCombineWorker } from "./lib/gameCombines";
+import { applyGameCombineSchema, indexJoinedFilms, removeLeftoverPieces, startGameCombineWorker } from "./lib/gameCombines";
 import { adoptLegacyMerges, refileMisfiledPlays } from "./lib/gameCombineLegacy";
 import { createOneShotWakeup, getBackgroundSweepIntervalMs } from "./lib/backgroundWorkerTiming";
 
@@ -663,6 +663,7 @@ async function boot() {
       .then(() => applyApprovedFilmReplacement())
       .catch(err => logger.error({ err }, "Startup media maintenance failed; retained master films remain preserved"))
       .finally(() => adoptLegacyMerges())
+      .finally(() => indexJoinedFilms())
       .finally(() => refileMisfiledPlays())
       .finally(() => { if (process.env.NODE_ENV !== "test") startGameCombineWorker(); })
       .finally(() => { void removeLeftoverPieces().catch((err) => logger.warn({ err }, "Leftover join pieces not checked")); })
