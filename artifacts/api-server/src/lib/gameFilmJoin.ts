@@ -5,6 +5,7 @@ import path from "node:path";
 import { createInterface } from "node:readline";
 import { Readable, type Writable } from "node:stream";
 import { pipeline } from "node:stream/promises";
+import { PacketCoverage } from "./videoPacketScan";
 
 export type JoinSource = { url: string; durationMs: number };
 type ProbedSource = JoinSource & { width: number; height: number; hasAudio: boolean };
@@ -95,6 +96,7 @@ export function copyFilmArgs({ container, copyAudio }: CopyFormat): string[] {
     "-map", "0:v:0", "-map", "0:a:0?", "-c:v", "copy",
     ...(copyAudio ? ["-c:a", "copy"] : container === "mp4" ? ["-c:a", "aac", "-b:a", "128k", "-ac", "2"] : ["-c:a", "libopus", "-b:a", "128k"]),
     ...(container === "mp4" ? FRAGMENTED_MP4 : ["-metadata", "title=StecStats Full Game", "-f", "webm", "pipe:1"]),
+    ...PACKET_LIST,
   ];
 }
 
@@ -171,6 +173,29 @@ export function encodeFilmArgs(sources: ProbedSource[], firstSegment: number, di
 }
 
 const FRAGMENTED_MP4 = ["-metadata", "title=StecStats Full Game", "-movflags", "+frag_keyframe+empty_moov+default_base_moof", "-f", "mp4", "pipe:1"];
+/** One line per video packet, exactly as it goes into the film. */
+const PACKET_LIST = ["-map", "0:v:0", "-c", "copy", "-f", "framecrc", "pipe:3"];
+
+export type FilmLength = { durationMs: number; coveredDurationMs: number };
+
+/**
+ * Measures the film while it is written. Reading a finished full game back
+ * from storage takes longer than any sensible time limit on this server.
+ */
+async function measurePackets(list: Readable): Promise<FilmLength> {
+  const coverage = new PacketCoverage();
+  let tick = 0;
+  for await (const line of createInterface({ input: list })) {
+    const base = /^#tb 0: (\d+)\/(\d+)/.exec(line);
+    if (base) { tick = Number(base[1]) / Number(base[2]); continue; }
+    if (line.startsWith("#") || !tick) continue;
+    const [, , pts, duration] = line.split(",");
+    coverage.add(Number(pts) * tick, Number(duration) * tick);
+  }
+  const length = coverage.result();
+  if (!length) throw new Error("The joined film has no video");
+  return length;
+}
 
 /** Runs ffmpeg at the lowest priority: live games and playback come first on a one-CPU server. */
 function runFfmpeg(args: string[], input: {
@@ -184,7 +209,7 @@ function runFfmpeg(args: string[], input: {
   const { signal, stallTimeoutMs = 10 * 60_000, onTimeMs, work, isPaused } = input;
   signal.throwIfAborted();
   return new Promise<void>((resolve, reject) => {
-    const child = spawn("nice", ["-n", "15", "ffmpeg", ...args], { stdio: ["pipe", "pipe", "pipe"] });
+    const child = spawn("nice", ["-n", "15", "ffmpeg", ...args], { stdio: ["pipe", "pipe", "pipe", "pipe"] }) as ChildProcessWithoutNullStreams;
     let errorTail = "";
     let pending = "";
     let doneMs = -1;
@@ -230,16 +255,21 @@ function runFfmpeg(args: string[], input: {
 /** Puts parts that share a format end to end as they are. */
 export async function copyFilms(input: {
   sources: JoinSource[]; format: CopyFormat; output: Writable; signal: AbortSignal; onProgress?: (percent: number) => void;
-}): Promise<void> {
+}): Promise<FilmLength> {
   const { sources, format, output, signal, onProgress } = input;
   const totalMs = sources.reduce((sum, source) => sum + source.durationMs, 0);
+  let length: FilmLength | undefined;
   try {
     await runFfmpeg(copyFilmArgs(format), {
       signal,
       onTimeMs: (ms) => onProgress?.(Math.min(99, Math.floor((ms / totalMs) * 100))),
-      work: (child) => { child.stdin.end(copyList(sources)); return pipeline(child.stdout, output); },
+      work: async (child) => {
+        child.stdin.end(copyList(sources));
+        [length] = await Promise.all([measurePackets(child.stdio[3] as unknown as Readable), pipeline(child.stdout, output)]);
+      },
     });
   } catch (error) { output.destroy(error as Error); throw error; }
+  return length!;
 }
 
 /** Re-encodes parts that differ into saved pieces, carrying on after the pieces that are already there. */
@@ -295,8 +325,9 @@ export async function encodeFilms(input: {
 }
 
 /** Turns the saved pieces into one MP4. No re-encoding, so this takes minutes even for a full game. */
-export async function assembleFilm(input: { store: SegmentStore; segments: number; output: Writable; signal: AbortSignal }): Promise<void> {
+export async function assembleFilm(input: { store: SegmentStore; segments: number; output: Writable; signal: AbortSignal }): Promise<FilmLength> {
   const { store, segments, output, signal } = input;
+  let length: FilmLength | undefined;
   async function* pieces() {
     for (let i = 0; i < segments; i++) yield* await store.read(i);
   }
@@ -304,9 +335,17 @@ export async function assembleFilm(input: { store: SegmentStore; segments: numbe
     await runFfmpeg([
       "-hide_banner", "-loglevel", "warning", "-nostats", "-progress", "pipe:2", "-f", "mpegts", "-i", "pipe:0",
       "-map", "0:v:0", "-map", "0:a:0", "-c", "copy", "-bsf:a", "aac_adtstoasc", ...FRAGMENTED_MP4,
+      ...PACKET_LIST,
     ], {
       signal,
-      work: (child) => Promise.all([pipeline(Readable.from(pieces()), child.stdin), pipeline(child.stdout, output)]),
+      work: async (child) => {
+        [length] = await Promise.all([
+          measurePackets(child.stdio[3] as unknown as Readable),
+          pipeline(Readable.from(pieces()), child.stdin),
+          pipeline(child.stdout, output),
+        ]);
+      },
     });
   } catch (error) { output.destroy(error as Error); throw error; }
+  return length!;
 }

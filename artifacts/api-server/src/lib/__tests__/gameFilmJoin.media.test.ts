@@ -64,7 +64,12 @@ function folderStore(before?: (index: number) => void): SegmentStore & { saves: 
 }
 async function run(output: string, sources: Array<{ url: string; durationMs: number }>, onProgress?: (n: number) => void, store = folderStore()) {
   const { segments } = await encodeFilms({ sources, store, signal, onProgress });
-  await assembleFilm({ store, segments, output: createWriteStream(output), signal });
+  const length = await assembleFilm({ store, segments, output: createWriteStream(output), signal });
+  // Measured on the way out; has to agree with reading the finished file back.
+  const read = await scanVideoPackets(createReadStream(output));
+  expect(Math.abs(length.durationMs - read!.durationMs)).toBeLessThan(50);
+  expect(Math.abs(length.coveredDurationMs - read!.coveredDurationMs)).toBeLessThan(100);
+  return length;
 }
 
 describe("joining separately recorded films", () => {
@@ -178,9 +183,10 @@ describe("joining separately recorded films", () => {
         const copy = await sharedFormat([url(a), url(b)]);
         expect(copy?.container).toBe(container);
         const out = file(`copied-${a}.${container}`);
-        await copyFilms({ format: copy!, sources: [{ url: url(a), durationMs: 6_000 }, { url: url(b), durationMs: 4_000 }], output: createWriteStream(out), signal });
+        const length = await copyFilms({ format: copy!, sources: [{ url: url(a), durationMs: 6_000 }, { url: url(b), durationMs: 4_000 }], output: createWriteStream(out), signal });
         const packets = await scanVideoPackets(createReadStream(out));
         expect(Math.abs(packets!.durationMs - 10_000)).toBeLessThan(150);
+        expect(Math.abs(length.durationMs - packets!.durationMs)).toBeLessThan(100);
         expect(colourAt(out, 5.7)).toBe("red");
         expect(colourAt(out, 6.2)).toBe("blue");
         expect(colourAt(out, 9.5)).toBe("blue");

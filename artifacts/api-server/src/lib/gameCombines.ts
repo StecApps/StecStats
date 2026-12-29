@@ -20,7 +20,7 @@ import {
   type PartEvent,
   type PartTiming,
 } from "./gameCombineLayout";
-import { assembleFilm, copyFilms, encodeFilms, sharedFormat, type JoinSource, type SegmentStore } from "./gameFilmJoin";
+import { assembleFilm, copyFilms, encodeFilms, sharedFormat, type FilmLength, type JoinSource, type SegmentStore } from "./gameFilmJoin";
 import { retainGameMasterFilm } from "./gameFilmRetention";
 import { clearGamePlaybackCache } from "./gamePlaybackCache";
 import {
@@ -587,17 +587,18 @@ async function joinNext(): Promise<boolean> {
     }
     const expectedMs = parts.reduce((sum, p) => sum + p.filmDurationMs!, 0);
     logger.info({ gameId, parts: parts.length, expectedMs }, "Joining a combined game's films");
-    const saveFilm = async (contentType: string, write: (stream: PassThrough) => Promise<void>) => {
+    const saveFilm = async (contentType: string, write: (stream: PassThrough) => Promise<FilmLength>) => {
       const stream = new PassThrough({ highWaterMark: 256 * 1024 });
       const upload = storage.uploadReadableStreamAsObjectEntity(stream, ownerId, contentType);
       upload.catch((err) => stream.destroy(err));
-      try { await write(stream); } catch (err) {
+      let packets: FilmLength;
+      try { packets = await write(stream); } catch (err) {
         await upload.then((p) => storage.deleteObjectEntity(p)).catch(() => {});
         throw err;
       }
       output = await upload;
-      const packets = await scanVideoPackets((await storage.getObjectEntityFile(output)).createReadStream());
-      if (!packets || Math.abs(packets.durationMs - expectedMs) > 2_000) {
+      if (Math.abs(packets.durationMs - expectedMs) > 2_000) {
+        logger.warn({ gameId, expectedMs, ...packets }, "The joined film has the wrong length");
         await storage.deleteObjectEntity(output).catch(() => {});
         output = null;
         throw new WrongLengthError();
