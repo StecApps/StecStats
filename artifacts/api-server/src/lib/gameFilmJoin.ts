@@ -157,7 +157,9 @@ export function encodeFilmArgs(sources: ProbedSource[], firstSegment: number, di
     ...inputs,
     "-filter_complex_threads", "1", "-filter_complex", [...chains, joined].join(";"),
     "-map", "[v]", "-map", "[a]",
-    "-c:v", "libx264", "-preset", "ultrafast", "-crf", "21", "-threads", "1",
+    // The cap matters: gym footage on this preset otherwise runs past 20 Mbit/s,
+    // three times what the phones and browsers recorded, and stutters on a phone.
+    "-c:v", "libx264", "-preset", "ultrafast", "-crf", "22", "-maxrate", "8M", "-bufsize", "16M", "-threads", "1",
     "-r", "30", "-fps_mode", "cfr", "-g", "60",
     "-c:a", "aac", "-b:a", "128k", "-ac", "2",
     "-progress", "pipe:2", "-nostats",
