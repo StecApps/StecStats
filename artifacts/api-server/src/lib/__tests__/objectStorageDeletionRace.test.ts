@@ -43,6 +43,7 @@ vi.mock("@workspace/db", () => ({
 }));
 
 vi.mock("@google-cloud/storage", () => ({
+  File: class {},
   Storage: class {
     bucket = bucketMock;
   },

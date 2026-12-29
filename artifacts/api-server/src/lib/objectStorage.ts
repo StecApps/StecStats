@@ -5,6 +5,7 @@ import { promisify } from "util";
 import { randomUUID } from "crypto";
 import { and, eq, like } from "drizzle-orm";
 import { logger } from "./logger";
+import { giveReadsTheirOwnConnection } from "./storageReads";
 import { db, gamesTable, retainedGameFilmsTable, usersTable } from "@workspace/db";
 
 import {
@@ -37,6 +38,7 @@ export const objectStorageClient = new Storage({
   },
   projectId: "",
 });
+giveReadsTheirOwnConnection();
 
 export class ObjectNotFoundError extends Error {
   constructor() {

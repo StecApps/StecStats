@@ -589,6 +589,21 @@ export async function indexJoinedFilms(): Promise<void> {
   }
 }
 
+/** Reels of a combined game that broke off for a technical reason get another go when the server starts, usually with a new version. */
+export async function restartBrokenReels(): Promise<void> {
+  const broken = (status: typeof gamesTable.highlightStatus | typeof gamesTable.lowlightStatus, error: typeof gamesTable.highlightError | typeof gamesTable.lowlightError) =>
+    and(eq(status, "failed"), sql`${error} LIKE '% generation failed. Please try again.'`);
+  const combined = inArray(gamesTable.id, db.select({ id: gameCombinesTable.gameId }).from(gameCombinesTable).where(eq(gameCombinesTable.status, "ready")));
+  const rows = [
+    ...await db.update(gamesTable).set({ highlightStatus: "idle", highlightError: null }).where(and(combined, broken(gamesTable.highlightStatus, gamesTable.highlightError))).returning({ id: gamesTable.id }),
+    ...await db.update(gamesTable).set({ lowlightStatus: "idle", lowlightError: null }).where(and(combined, broken(gamesTable.lowlightStatus, gamesTable.lowlightError))).returning({ id: gamesTable.id }),
+  ];
+  for (const gameId of new Set(rows.map((r) => r.id))) {
+    logger.info({ gameId }, "Making a combined game's reels again");
+    await queueUploadedGameReels(gameId).catch((err) => logger.warn({ err, gameId }, "Reels for a combined game were not queued"));
+  }
+}
+
 /** Clears pieces an earlier run could not remove. Only finished games: a waiting join still needs its own. */
 export async function removeLeftoverPieces(): Promise<void> {
   const rows = await db.select({ gameId: gameCombinePartsTable.gameId, ownerId: gameCombinePartsTable.ownerId, filmObjectPath: gameCombinePartsTable.filmObjectPath, filmDurationMs: gameCombinePartsTable.filmDurationMs })

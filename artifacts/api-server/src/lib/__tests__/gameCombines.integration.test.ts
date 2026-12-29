@@ -43,7 +43,7 @@ vi.mock("../videoDuration", async (original) => ({ ...(await original<object>())
 
 import { db, gameCombinePartsTable, gameCombinesTable, gameEventsTable, gamesTable, playerGameStatsTable, playersTable, retainedGameFilmsTable, teamsTable, usersTable } from "@workspace/db";
 import { adoptLegacyMerge, refilePlays } from "../gameCombineLegacy";
-import { applyGameCombineSchema, attachFilmToCombinedPart, combineGames, CombineError, indexJoinedFilms, listCombinedGames, removeLeftoverPieces, retryJoin, runJoinWorkerOnce, separateGame } from "../gameCombines";
+import { applyGameCombineSchema, attachFilmToCombinedPart, combineGames, CombineError, indexJoinedFilms, listCombinedGames, removeLeftoverPieces, restartBrokenReels, retryJoin, runJoinWorkerOnce, separateGame } from "../gameCombines";
 import { makeHlsChunkGcsPath, makeHlsSentinelGcsPath } from "../highlightGenerator";
 import { eventFilmTime } from "../recordingIntegrity";
 
@@ -336,5 +336,20 @@ describe("a game merged by the old code when only one half had video", () => {
     expect(readFileSync(joined).equals(made)).toBe(true);
     expect([readFileSync(local(film("red"))), readFileSync(local(film("blue")))]).toEqual(halves);
     expect(colourAt((await game(one)).videoObjectPath!, 7)).toBe("blue");
+  }, 30_000);
+
+  it("makes reels again that broke off, and leaves the others", async () => {
+    const one = await saveGame({ film: "red", seconds: 6 });
+    const two = await saveGame({ film: "blue", seconds: 4, minutesLater: 40 });
+    await combineGames({ ownerId, primaryGameId: one, secondaryGameIds: [two] });
+    await runJoinWorkerOnce();
+    const single = await saveGame({ film: "red", seconds: 6 });
+    await db.update(gamesTable).set({ highlightStatus: "failed", highlightError: "Highlight generation failed. Please try again.", lowlightStatus: "failed", lowlightError: "No qualifying lowlight moments in this game" })
+      .where(inArray(gamesTable.id, [one, single]));
+    queued.length = 0;
+    await restartBrokenReels();
+    expect(queued).toEqual([one]);
+    expect(await game(one)).toMatchObject({ highlightStatus: "idle", highlightError: null, lowlightStatus: "failed" });
+    expect(await game(single)).toMatchObject({ highlightStatus: "failed" });
   }, 30_000);
 });
