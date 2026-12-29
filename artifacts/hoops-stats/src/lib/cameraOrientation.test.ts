@@ -154,8 +154,19 @@ describe("recording screen", () => {
     expect(film.top * 2 + film.height).toBeCloseTo(box.height);
   });
 
-  it.each(cases)("%s: a tap lands on the same spot of the film", (_name, box, canvas, turned, duo) => {
-    const placed = previewPicture(box, canvas, turned, duo);
+  it.each(cases)("%s: Fill leaves no bars around the film and trims one way only", (_name, box, canvas, turned, duo) => {
+    const { film } = previewPicture(box, canvas, turned, duo, true);
+    expect(film.width / film.height).toBeCloseTo(canvas.width / canvas.height, 5);
+    expect(film.left).toBeLessThanOrEqual(1e-9);
+    expect(film.top).toBeLessThanOrEqual(1e-9);
+    expect(Math.max(film.left, film.top)).toBeCloseTo(0);
+    expect(film.left * 2 + film.width).toBeCloseTo(box.width);
+    expect(film.top * 2 + film.height).toBeCloseTo(box.height);
+  });
+
+  const bothViews = cases.flatMap(([name, ...rest]) => [[name, false, ...rest], [`${name}, filled`, true, ...rest]] as const);
+  it.each(bothViews)("%s: a tap lands on the same spot of the film", (_name, fill, box, canvas, turned, duo) => {
+    const placed = previewPicture(box, canvas, turned, duo, fill);
     const inFilm = pictureScale(turned, canvas, duo);
     for (const [fx, fy] of [[0.5, 0.5], [0.4, 0.3], [0.6, 0.7]]) {
       const tap = tapToTurned(placed.film.left + fx * placed.film.width, placed.film.top + fy * placed.film.height, placed)!;
@@ -180,5 +191,8 @@ describe("recording screen", () => {
     // Floor and ceiling trimmed off the film on the open Duo.
     const duo = previewPicture({ width: 551, height: 669 }, DUO_FILM, DUO_FRAME, true);
     expect(tapToTurned(275, 60, duo)).toBeNull();
+    // Nothing is bar once the screen is filled.
+    const filled = previewPicture({ width: 894, height: 760 }, WIDE, WIDE, false, true);
+    expect(tapToTurned(447, 20, filled)).not.toBeNull();
   });
 });

@@ -71,7 +71,9 @@ the mic audio track added into a combined output MediaStream (`streamRef`).
   third of the width off on an iPad, so the coach framed a tighter shot than
   viewers and the saved video got. Taps and the follow ring go through
   `previewPicture()` / `tapToTurned()` in cameraOrientation.ts; change those
-  together with the CSS.
+  together with the CSS. The Fill button (localStorage `stec:record-fill-preview`)
+  switches the coach's own view back to cover, with a mark and, while live, the
+  small Audience view window; film and stream never change.
 - "Fill the screen" vs "wide angle / cover more space" are in direct tension when the
   phone is held in portrait: a phone camera sensor is landscape (16:9). For sports
   recording, landscape orientation is the only way to get both.

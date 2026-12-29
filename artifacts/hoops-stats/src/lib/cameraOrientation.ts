@@ -136,16 +136,20 @@ export function pictureScale(
 /**
  * Where the turned picture sits on the recording screen, in the box's pixels.
  * The screen shows the whole film ("contain"), as viewers and the saved video
- * get it, with black bars where the box has another shape. The picture can
- * reach past the film where pictureScale() fills it.
+ * get it, with black bars where the box has another shape. With `fill` on, the
+ * film covers the box and its edges run off the screen ("cover"). The picture
+ * can reach past the film where pictureScale() fills it.
  */
 export function previewPicture(
   box: { width: number; height: number },
   canvas: { width: number; height: number },
   turned: { width: number; height: number },
   onDuoInnerScreen: boolean,
+  fill = false,
 ) {
-  const filmScale = Math.min(box.width / canvas.width, box.height / canvas.height);
+  const x = box.width / canvas.width;
+  const y = box.height / canvas.height;
+  const filmScale = fill ? Math.max(x, y) : Math.min(x, y);
   const scale = filmScale * pictureScale(turned, canvas, onDuoInnerScreen);
   const centred = (width: number, height: number) =>
     ({ left: (box.width - width) / 2, top: (box.height - height) / 2, width, height });

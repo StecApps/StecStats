@@ -43,7 +43,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
-import { Loader2, Plus, ArrowLeft, Minus, UserPlus, Check, X, CalendarDays, Video, Circle, Square, Play, Pause, Radio, Copy, Users, ZoomIn, ZoomOut, Aperture, Mic, MicOff, Sparkles, Download, Share2, Crosshair, Home, BarChart2, Music, Youtube } from "lucide-react";
+import { Loader2, Plus, ArrowLeft, Minus, UserPlus, Check, X, CalendarDays, Video, Circle, Square, Play, Pause, Radio, Copy, Users, ZoomIn, ZoomOut, Aperture, Mic, MicOff, Sparkles, Download, Share2, Crosshair, Home, BarChart2, Music, Youtube, Maximize2, Minimize2 } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
 import { format } from "date-fns";
@@ -139,6 +139,12 @@ function formatMs(ms: number): string {
 function videoObjectSrc(objectPath: string, downloadFilename?: string): string {
   const base = `/api/storage/objects/${objectPath.replace(/^\/objects\//, "")}`;
   return downloadFilename ? `${base}?download=${encodeURIComponent(downloadFilename)}` : base;
+}
+
+const FILL_PREVIEW_KEY = "stec:record-fill-preview";
+
+function readFillPreview(): boolean {
+  try { return localStorage.getItem(FILL_PREVIEW_KEY) === "1"; } catch { return false; }
 }
 
 export default function RecordGame() {
@@ -923,6 +929,13 @@ export default function RecordGame() {
   const recoveryDraftRef = useRef<RecordDraft | null>(null);
 
   const livePreviewRef = useRef<HTMLVideoElement | null>(null);
+  // Fills this screen by letting the picture's edges run off it. Only the
+  // coach's own view: viewers and the saved video always get the whole picture.
+  const [fillPreview, setFillPreview] = useState(readFillPreview);
+  // For the follow timer, which outlives the render it was started in.
+  const fillPreviewRef = useRef(fillPreview);
+  const audiencePreviewRef = useRef<HTMLVideoElement | null>(null);
+  const [showAudiencePip, setShowAudiencePip] = useState(true);
   const [showQuickStats, setShowQuickStats] = useState(false);
   const playbackRef = useRef<HTMLVideoElement | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
@@ -1435,6 +1448,15 @@ export default function RecordGame() {
     document.addEventListener("visibilitychange", onVisible);
     return () => document.removeEventListener("visibilitychange", onVisible);
   }, [isRecording]);
+
+  // While the coach's own view is trimmed, a small window keeps showing the
+  // outgoing stream whole, as viewers get it. It mounts and unmounts with these.
+  useEffect(() => {
+    const v = audiencePreviewRef.current;
+    if (!v || !streamRef.current) return;
+    v.srcObject = streamRef.current;
+    v.play().catch(() => {});
+  }, [isLive, fillPreview, showAudiencePip]);
 
   useEffect(() => {
     if (!isRecording) return;
@@ -1994,7 +2016,7 @@ export default function RecordGame() {
     const ndy = Math.max(0, Math.min(1, turned.y));
 
     // The picture inside the film, and the film inside the preview.
-    const { picture } = previewPicture(rect, canvas, turnedSize(vw, vh, rot), onDuoInnerScreenRef.current);
+    const { picture } = previewPicture(rect, canvas, turnedSize(vw, vh, rot), onDuoInnerScreenRef.current, fillPreviewRef.current);
 
     return {
       leftPct: ((picture.left + ndx * picture.width) / rect.width) * 100,
@@ -2009,6 +2031,8 @@ export default function RecordGame() {
    */
   const handlePreviewTap = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!autoFollowEnabled) return;
+    // The controls lie over the picture; pressing one isn't picking a player.
+    if ((e.target as Element).closest("button")) return;
     const container = previewContainerRef.current;
     const v = sourceVideoRef.current;
     const det = objectDetectorRef.current;
@@ -2027,7 +2051,7 @@ export default function RecordGame() {
     const tapped = tapToTurned(
       e.clientX - rect.left,
       e.clientY - rect.top,
-      previewPicture(rect, canvas, turnedSize(v.videoWidth, v.videoHeight, rot), onDuoInnerScreenRef.current),
+      previewPicture(rect, canvas, turnedSize(v.videoWidth, v.videoHeight, rot), onDuoInnerScreenRef.current, fillPreviewRef.current),
     );
     if (!tapped) return;
 
@@ -2065,6 +2089,17 @@ export default function RecordGame() {
     setIsTracking(true);
 
     const pct = rawToDisplayPct(target.x, target.y);
+    if (pct) setLockedDisplayTarget(pct);
+  };
+
+  const toggleFillPreview = () => {
+    const next = !fillPreview;
+    fillPreviewRef.current = next;
+    setFillPreview(next);
+    try { localStorage.setItem(FILL_PREVIEW_KEY, next ? "1" : "0"); } catch { /* private browsing */ }
+    // Keep the ring on the player instead of waiting for the next detection.
+    const tracker = trackerStateRef.current;
+    const pct = tracker && lockedDisplayTarget ? rawToDisplayPct(tracker.x, tracker.y) : null;
     if (pct) setLockedDisplayTarget(pct);
   };
 
@@ -4531,12 +4566,13 @@ export default function RecordGame() {
         <div data-testid="recording-overlay" className="fixed inset-0 z-[9999] flex flex-col tablet-landscape:flex-row bg-black" style={{ touchAction: "pan-x pan-y" }}>
           <div ref={previewContainerRef} className="relative flex-[4] tablet-landscape:flex-1 min-h-0 tablet-landscape:min-w-0 bg-black" style={{ touchAction: "none" }} onPointerUp={handlePreviewTap}>
             {/* object-contain, so the coach frames exactly what viewers and the
-                saved video get. object-cover cut a third off the sides on an iPad. */}
+                saved video get. Fill (object-cover) is the coach's choice: it cuts
+                a third off the sides on an iPad. */}
             <video
               ref={livePreviewRef}
               muted
               playsInline
-              className="absolute inset-0 w-full h-full object-contain"
+              className={`absolute inset-0 w-full h-full ${fillPreview ? "object-cover" : "object-contain"}`}
             />
 
             {/* Tap-to-follow ring: tracks across the preview as the player moves */}
@@ -4689,9 +4725,60 @@ export default function RecordGame() {
                       <ZoomIn className="w-4 h-4" />
                     </Button>
                   </div>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    className={`bg-black/50 backdrop-blur-sm border-0 hover:bg-black/70 ${fillPreview ? "text-amber-300 ring-1 ring-amber-300/60" : "text-white"}`}
+                    onClick={toggleFillPreview}
+                    aria-pressed={fillPreview}
+                    data-testid="button-fill-preview"
+                  >
+                    {fillPreview ? <Minimize2 className="w-4 h-4 mr-1" /> : <Maximize2 className="w-4 h-4 mr-1" />}
+                    {fillPreview ? "Show all" : "Fill"}
+                  </Button>
+                  {fillPreview && (
+                    <span className="rounded bg-black/70 px-2 py-0.5 text-[11px] font-semibold text-amber-300" data-testid="text-view-trimmed">
+                      Your view is trimmed
+                    </span>
+                  )}
                 </div>
             </div>
             </div>
+
+            {/* Audience view: the whole outgoing picture, while the big one is
+                trimmed. Without Fill it would only repeat the big one. */}
+            {isLive && fillPreview && showAudiencePip && (
+              <div className="absolute bottom-16 right-3 z-20 flex flex-col gap-0.5">
+                <div className="flex items-center justify-between px-1">
+                  <span className="text-[10px] font-bold text-white/70 uppercase tracking-widest">Audience view</span>
+                  <button
+                    type="button"
+                    onClick={() => setShowAudiencePip(false)}
+                    className="text-white/50 hover:text-white/90 text-base leading-none px-1"
+                    aria-label="Hide audience view"
+                  >✕</button>
+                </div>
+                <div className="w-32 aspect-video rounded-md overflow-hidden border border-white/20 bg-black shadow-lg">
+                  <video
+                    ref={audiencePreviewRef}
+                    muted
+                    playsInline
+                    autoPlay
+                    className="w-full h-full object-contain"
+                  />
+                </div>
+              </div>
+            )}
+
+            {isLive && fillPreview && !showAudiencePip && (
+              <button
+                type="button"
+                onClick={() => setShowAudiencePip(true)}
+                className="absolute bottom-16 right-3 z-20 text-[10px] font-semibold text-white/60 bg-black/50 rounded px-2 py-1 backdrop-blur-sm hover:text-white/90"
+              >
+                Audience view
+              </button>
+            )}
 
             <div className="absolute bottom-0 left-0 right-0 flex flex-wrap items-center justify-center gap-2 p-3" style={{ paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))", paddingLeft: "max(0.75rem, env(safe-area-inset-left))", paddingRight: "max(0.75rem, env(safe-area-inset-right))" }}>
               {isRecordingPaused ? (
