@@ -121,3 +121,12 @@ export async function buildFilmIndex(size: number, durationMs: number, read: Byt
   const head = Buffer.concat([start.subarray(0, first.start), makeBox("sidx", fixed, entries), wrap]);
   return { head, tail: shiftTable(mfra, head.length) };
 }
+
+/** From a file's first bytes: is it an MP4 a player can jump around in? A WebM or a fragmented MP4 without an index is not. */
+export function hasMp4Index(start: Buffer): boolean {
+  const types = boxes(start, 0, start.length).map((b) => b.type);
+  if (types[0] !== "ftyp") return false;
+  const decides = types.find((t) => t === "sidx" || t === "moof" || t === "mdat");
+  // An ordinary MP4's own header can be longer than what was read.
+  return decides ? decides !== "moof" : types.includes("moov");
+}

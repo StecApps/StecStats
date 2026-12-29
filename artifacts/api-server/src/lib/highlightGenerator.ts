@@ -41,6 +41,7 @@ import {
   reelHlsSegmentPath,
   type ReelHlsManifest,
 } from "./highlightDerivatives";
+import { hasMp4Index } from "./filmIndex";
 import { logger } from "./logger";
 import { planProxyChunkBuild } from "./reelChunkPlan";
 import { nativeHighlightClipArgs, NATIVE_HIGHLIGHT_PROBE_ENTRIES, validateNativeHighlightClip } from "./nativeHighlightClip";
@@ -2215,6 +2216,17 @@ export function buildSegments(
  * with `prefix` so multiple games can render into the same tmp dir without
  * filename collisions. Returns the list of chunk paths in playback order.
  */
+async function canJumpInRemoteFilm(url: string, signal?: AbortSignal): Promise<boolean> {
+  try {
+    const res = await fetch(url, { headers: { Range: "bytes=0-65535" }, signal: AbortSignal.any([AbortSignal.timeout(30_000), ...(signal ? [signal] : [])]) });
+    return res.ok && hasMp4Index(Buffer.from(await res.arrayBuffer()));
+  } catch (err) {
+    if (signal?.aborted) throw new HighlightError("Cancelled");
+    logger.warn({ err }, "Could not check the film for an index; reading it from the start");
+    return false;
+  }
+}
+
 export async function renderGameSegments(
   srcPath: string | null,
   tmpDir: string,
@@ -2603,7 +2615,12 @@ export async function renderGameSegments(
     }
   }
 
-  // Phase A (remote sources only): single-pass stream-copy extraction.
+  // An MP4 with an index can jump straight to a clip over HTTP, so each clip is
+  // encoded from the few seconds it needs instead of reading gigabytes first.
+  const jumps = isUrl && await canJumpInRemoteFilm(activeSrcPath, signal);
+  if (jumps) logger.info({ prefix, windows: segments.length }, "Clips are cut straight from the indexed film");
+
+  // Phase A (other remote sources): single-pass stream-copy extraction.
   // A cueless live-recorded WebM cannot be seeked over HTTP — every -ss
   // triggers a linear scan from byte 0, so per-clip remote seeking would be
   // O(clips × filesize). Instead, ONE ffmpeg invocation reads the source
@@ -2612,7 +2629,7 @@ export async function renderGameSegments(
   // so a fixed pre-pad guarantees a keyframe lands before the clip start;
   // the precise cut happens in the local re-encode below (renderOne).
   let segInputs: { path: string; seek: number; concatInput?: boolean }[] | null = null;
-  if (isUrl) {
+  if (isUrl && !jumps) {
     const COPY_PAD_SECONDS = 6;
     const copyArgs: string[] = [
       "-y", "-v", "error",
@@ -2742,6 +2759,7 @@ export async function renderGameSegments(
       // Concat demuxer must be declared before -i; -ss then seeks across the
       // virtual concatenated timeline (chunks have reset timestamps).
       ...(input.concatInput ? ["-f", "concat", "-safe", "0"] : []),
+      ...(jumps ? ["-rw_timeout", "30000000", "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "10"] : []),
       "-ss", input.seek.toFixed(3),
       "-i", input.path,
       "-loop", "1", "-i", logoFile,
@@ -2766,7 +2784,7 @@ export async function renderGameSegments(
     args.push("-reset_timestamps", "1");
     args.push("-f", "mpegts", segPath);
 
-    await runFfmpegQueued(args);
+    await (jumps ? runFfmpegQueued(args, 10 * 60 * 1000, signal) : runFfmpegQueued(args));
     return segPath;
   };
 
