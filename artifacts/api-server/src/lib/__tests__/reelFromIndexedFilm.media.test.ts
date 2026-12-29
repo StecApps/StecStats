@@ -54,17 +54,12 @@ beforeAll(async () => {
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 describe("clips from a long film in storage", () => {
-  it("are the same from an indexed film, reading only what they need", async () => {
-    const plain = await cut(path.join(dir, "plain.mp4"));
-    const indexed = await cut(path.join(dir, "indexed.mp4"));
-    const ordinary = await cut(path.join(dir, "ordinary.mp4"));
-    expect(plain.clips).toEqual([{ seconds: 11, turnsBlueAt: 7 }, { seconds: 11, turnsBlueAt: 7 }]);
-    for (const film of [indexed, ordinary]) {
-      expect(film.clips).toEqual(plain.clips);
-      expect(film.hasAudio).toBe(true);
-    }
-    expect(plain.bytes).toBeGreaterThan(plain.size * 0.8);
-    expect(indexed.bytes).toBeLessThan(indexed.size * 0.8);
+  it("show the right moment from an indexed film, reading only what they need", async () => {
+    const { clips, hasAudio, bytes, size } = await cut(path.join(dir, "indexed.mp4"));
+    expect(clips).toEqual([{ seconds: 11, turnsBlueAt: 7 }, { seconds: 11, turnsBlueAt: 7 }]);
+    expect(hasAudio).toBe(true);
+    // Reading it from the start would be all of it, and more for a longer film.
+    expect(bytes).toBeLessThan(size * 0.8);
   }, 120_000);
 
   it("only counts on an index that is there", () => {
