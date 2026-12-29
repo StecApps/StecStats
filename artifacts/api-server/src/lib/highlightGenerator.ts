@@ -2784,7 +2784,8 @@ export async function renderGameSegments(
     args.push("-reset_timestamps", "1");
     args.push("-f", "mpegts", segPath);
 
-    await (jumps ? runFfmpegQueued(args, 10 * 60 * 1000, signal) : runFfmpegQueued(args));
+    // A busy stretch can be one clip of up to MAX_SEGMENT_SEC, so allow for a slow server.
+    await (jumps ? runFfmpegQueued(args, 30 * 60 * 1000, signal) : runFfmpegQueued(args));
     return segPath;
   };
 
