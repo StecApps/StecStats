@@ -2,6 +2,9 @@ import { and, asc, eq, inArray } from "drizzle-orm";
 import { db, gameCombinePartsTable, gameCombinesTable, gameEventsTable, gamesTable, playerGameStatsTable } from "@workspace/db";
 import type { CombineLayout } from "./gameCombineLayout";
 import { STAT_FIELDS, addStats, afterFilmChange, noReels, statLine, type PartSnapshot, type SavedEvent, type StatLine } from "./gameCombines";
+import { captureAndInvalidateHighlight, captureAndInvalidateLowlight, cleanupCapturedHighlightDerivatives, cleanupCapturedLowlightDerivatives } from "./highlightDerivatives";
+import { cancelHighlightGeneration } from "./highlightGenerator";
+import { queueUploadedGameReels } from "./autoGameReels";
 import { logger } from "./logger";
 
 /**
@@ -103,5 +106,64 @@ export async function adoptLegacyMerge(fix: { gameId: number; partGameId: number
 export async function adoptLegacyMerges(): Promise<void> {
   for (const fix of LEGACY_MERGES) {
     await adoptLegacyMerge(fix).catch((err) => logger.error({ err, gameId: fix.gameId }, "Old merge could not be corrected"));
+  }
+}
+
+/**
+ * Plays tapped under one player whose box score was then moved to another by
+ * hand. The box score was corrected but the plays were not, so their clips
+ * carry the wrong name. Only the plays change here, never the box score.
+ */
+const MISFILED_PLAYS = [{ gameId: 314, fromPlayerId: 5, toPlayerId: 6 }];
+
+/** Safe to run on every start: it does nothing unless the box score clearly says the plays belong to the other player. */
+export async function refilePlays(fix: { gameId: number; fromPlayerId: number; toPlayerId: number }): Promise<boolean> {
+  const { gameId, fromPlayerId, toPlayerId } = fix;
+  const cleanups: Array<() => Promise<unknown>> = [];
+  const ownerId = await db.transaction(async (tx) => {
+    const [game] = await tx.select().from(gamesTable).where(eq(gamesTable.id, gameId)).for("update");
+    const [combine] = await tx.select({ status: gameCombinesTable.status }).from(gameCombinesTable).where(eq(gameCombinesTable.gameId, gameId)).for("update");
+    // A running join rewrites the plays when it finishes, so wait for the next start.
+    if (!game?.ownerId || combine?.status !== "ready") return null;
+    const events = await tx.select().from(gameEventsTable).where(eq(gameEventsTable.gameId, gameId));
+    const moved = events.filter((e) => e.playerId === fromPlayerId);
+    if (!moved.length) return null;
+    const box = (await tx.select().from(playerGameStatsTable).where(eq(playerGameStatsTable.gameId, gameId))).map(statLine);
+    const from = box.find((l) => l.playerId === fromPlayerId);
+    const to = box.find((l) => l.playerId === toPlayerId);
+    const [played] = statsFromEvents(events.filter((e) => e.playerId === fromPlayerId || e.playerId === toPlayerId)
+      .map((e) => ({ ...e, playerId: toPlayerId })));
+    if (!to || (from && STAT_FIELDS.some((f) => from[f] !== 0)) || STAT_FIELDS.some((f) => to[f] < played[f])) {
+      logger.warn({ gameId }, "Plays left as they are: the box score doesn't say they belong to the other player");
+      return null;
+    }
+    await tx.update(gameEventsTable).set({ playerId: toPlayerId })
+      .where(and(eq(gameEventsTable.gameId, gameId), eq(gameEventsTable.playerId, fromPlayerId)));
+    // Same for the saved parts, so Separate doesn't bring the wrong name back.
+    for (const part of await tx.select().from(gameCombinePartsTable).where(eq(gameCombinePartsTable.gameId, gameId))) {
+      const snapshot = part.snapshot as PartSnapshot;
+      const own = snapshot.stats.find((l) => l.playerId === fromPlayerId);
+      if (own && STAT_FIELDS.some((f) => own[f] !== 0)) continue;
+      await tx.update(gameCombinePartsTable).set({
+        snapshot: { ...snapshot, events: snapshot.events.map((e) => (e.playerId === fromPlayerId ? { ...e, playerId: toPlayerId } : e)) },
+      }).where(eq(gameCombinePartsTable.id, part.id));
+    }
+    cancelHighlightGeneration(gameId);
+    const highlight = await captureAndInvalidateHighlight(tx, gameId, game.ownerId);
+    const lowlight = await captureAndInvalidateLowlight(tx, gameId, game.ownerId);
+    cleanups.push(() => cleanupCapturedHighlightDerivatives(highlight), () => cleanupCapturedLowlightDerivatives(lowlight));
+    await tx.update(gamesTable).set(noReels).where(eq(gamesTable.id, gameId));
+    return game.ownerId;
+  });
+  if (ownerId == null) return false;
+  await Promise.allSettled(cleanups.map((run) => run()));
+  await queueUploadedGameReels(gameId).catch((err) => logger.warn({ err, gameId }, "Reels were not queued after moving plays"));
+  logger.info({ gameId }, "Plays moved to the player the box score gives them to");
+  return true;
+}
+
+export async function refileMisfiledPlays(): Promise<void> {
+  for (const fix of MISFILED_PLAYS) {
+    await refilePlays(fix).catch((err) => logger.error({ err, gameId: fix.gameId }, "Plays could not be moved"));
   }
 }

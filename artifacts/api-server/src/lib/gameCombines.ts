@@ -45,6 +45,7 @@ type PartRow = typeof gameCombinePartsTable.$inferSelect;
 
 export const MAX_COMBINE_PARTS = 10;
 const MAX_JOIN_ATTEMPTS = 3;
+const PIECES_RETRY_MS = process.env.NODE_ENV === "test" ? 1 : 2_000;
 const LEASE = sql`NOW() + INTERVAL '5 minutes'`;
 
 export const STAT_FIELDS = [
@@ -544,6 +545,33 @@ function segmentStore(folder: string, signal: AbortSignal, onSaved: () => void):
   };
 }
 
+/** Named after what goes in, so another try finds the pieces and other films never do. */
+function piecesFolder(ownerId: number, parts: Pick<PartRow, "filmObjectPath" | "filmDurationMs">[]): string {
+  const name = createHash("sha256").update(JSON.stringify(parts.map((p) => [p.filmObjectPath, p.filmDurationMs]))).digest("hex").slice(0, 24);
+  return `/objects/uploads/${ownerId}/join-${name}/`;
+}
+
+/** One dropped connection used to leave the rest behind, gigabytes of it. */
+async function removePieces(folder: string, gameId: number): Promise<void> {
+  for (let attempt = 1; ; attempt++) {
+    try { return await storage.deleteObjectEntityPrefix(folder); } catch (err) {
+      if (attempt >= 5) return void logger.warn({ err, gameId }, "Join pieces not removed; the next server start tries again");
+      await new Promise((done) => setTimeout(done, attempt * PIECES_RETRY_MS));
+    }
+  }
+}
+
+/** Clears pieces an earlier run could not remove. Only finished games: a waiting join still needs its own. */
+export async function removeLeftoverPieces(): Promise<void> {
+  const rows = await db.select({ gameId: gameCombinePartsTable.gameId, ownerId: gameCombinePartsTable.ownerId, filmObjectPath: gameCombinePartsTable.filmObjectPath, filmDurationMs: gameCombinePartsTable.filmDurationMs })
+    .from(gameCombinePartsTable).innerJoin(gameCombinesTable, eq(gameCombinesTable.gameId, gameCombinePartsTable.gameId))
+    .where(eq(gameCombinesTable.status, "ready")).orderBy(asc(gameCombinePartsTable.gameId), asc(gameCombinePartsTable.position));
+  for (const gameId of new Set(rows.map((r) => r.gameId))) {
+    const films = rows.filter((r) => r.gameId === gameId && r.filmObjectPath);
+    if (films.length > 1) await removePieces(piecesFolder(films[0].ownerId, films), gameId);
+  }
+}
+
 async function joinNext(): Promise<boolean> {
   const token = randomUUID();
   const claimed = await db.execute(sql`
@@ -609,9 +637,7 @@ async function joinNext(): Promise<boolean> {
     const { signal } = controller;
     const packets = await withFilmUrls(parts.map((p) => p.filmObjectPath!), signal, async (urls) => {
       const sources: JoinSource[] = urls.map((url, i) => ({ url, durationMs: parts[i].filmDurationMs! }));
-      // Named after what goes in, so another try finds the pieces and other films never do.
-      const name = createHash("sha256").update(JSON.stringify(parts.map((p) => [p.filmObjectPath, p.filmDurationMs]))).digest("hex").slice(0, 24);
-      const folder = `/objects/uploads/${ownerId}/join-${name}/`;
+      const folder = piecesFolder(ownerId, parts);
       const format = await sharedFormat(urls, signal);
       signal.throwIfAborted();
       if (format) {
@@ -656,7 +682,7 @@ async function joinNext(): Promise<boolean> {
   } finally {
     clearInterval(heartbeat);
     active = null;
-    if (pieces) await storage.deleteObjectEntityPrefix(pieces).catch((err) => logger.warn({ err, gameId }, "Join pieces not removed"));
+    if (pieces) await removePieces(pieces, gameId);
     if (output && !published) await storage.deleteObjectEntity(output).catch((err) => logger.warn({ err, gameId }, "Unused joined film not removed"));
   }
   return true;

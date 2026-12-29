@@ -7,7 +7,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { and, asc, eq, inArray } from "drizzle-orm";
 
 // Film storage is a temp folder; the database, ffmpeg and every query are real.
-const { dir, queued, uploads } = vi.hoisted(() => ({ dir: { path: "" }, queued: [] as number[], uploads: { fail: 0 } }));
+const { dir, queued, uploads, removals } = vi.hoisted(() => ({ dir: { path: "" }, queued: [] as number[], uploads: { fail: 0 }, removals: { fail: 0 } }));
 const local = (objectPath: string) => path.join(dir.path, objectPath.replaceAll("/", "_"));
 vi.mock("../objectStorage", () => {
   class ObjectNotFoundError extends Error {}
@@ -28,6 +28,7 @@ vi.mock("../objectStorage", () => {
     }
     async deleteObjectEntity(p: string) { rmSync(local(p), { force: true }); }
     async deleteObjectEntityPrefix(prefix: string) {
+      if (removals.fail > 0) { removals.fail--; throw new Error("socket hang up"); }
       const start = path.basename(local(prefix));
       for (const f of readdirSync(dir.path)) if (f.startsWith(start)) rmSync(path.join(dir.path, f));
     }
@@ -40,8 +41,8 @@ vi.mock("../autoGameReels", () => ({ queueUploadedGameReels: async (id: number) 
 vi.mock("../videoDuration", async (original) => ({ ...(await original<object>()), scheduleVideoDurationProbe: () => {} }));
 
 import { db, gameCombinePartsTable, gameCombinesTable, gameEventsTable, gamesTable, playerGameStatsTable, playersTable, retainedGameFilmsTable, teamsTable, usersTable } from "@workspace/db";
-import { adoptLegacyMerge } from "../gameCombineLegacy";
-import { applyGameCombineSchema, attachFilmToCombinedPart, combineGames, CombineError, listCombinedGames, retryJoin, runJoinWorkerOnce, separateGame } from "../gameCombines";
+import { adoptLegacyMerge, refilePlays } from "../gameCombineLegacy";
+import { applyGameCombineSchema, attachFilmToCombinedPart, combineGames, CombineError, listCombinedGames, removeLeftoverPieces, retryJoin, runJoinWorkerOnce, separateGame } from "../gameCombines";
 import { makeHlsChunkGcsPath, makeHlsSentinelGcsPath } from "../highlightGenerator";
 import { eventFilmTime } from "../recordingIntegrity";
 
@@ -274,5 +275,44 @@ describe("a game merged by the old code when only one half had video", () => {
     const [a, b] = [await stats(fix.gameId), await stats(fix.partGameId)];
     expect(a.rebounds + b.rebounds).toBe(9);
     expect(a.turnovers + b.turnovers).toBe(1);
+  }, 30_000);
+
+  it("removes its pieces when storage drops out, at once or on the next server start", async () => {
+    const pieces = () => readdirSync(dir.path).filter((f) => f.includes("join-"));
+    for (const drops of [2, 5]) {
+      const one = await saveGame({ film: "red", seconds: 6 });
+      const two = await saveGame({ film: "blue", seconds: 4, minutesLater: 40 });
+      await combineGames({ ownerId, primaryGameId: one, secondaryGameIds: [two] });
+      uploads.fail = 1; // so it re-encodes in pieces
+      removals.fail = drops;
+      await runJoinWorkerOnce();
+      expect((await game(one)).videoDurationMs).toBeGreaterThan(9_000);
+      expect(pieces().length > 0).toBe(drops === 5);
+    }
+    await removeLeftoverPieces();
+    expect(pieces()).toEqual([]);
+  }, 30_000);
+
+  it("moves plays to the player the box score gives them to, and only then", async () => {
+    const [other] = await db.insert(playersTable).values({ ownerId, name: "Riley Park" }).returning();
+    const one = await saveGame({ film: "red", seconds: 6, plays: [["rebounds", 2_000], ["turnovers", 3_000]] });
+    const two = await saveGame({ film: "blue", seconds: 4, minutesLater: 40 });
+    await combineGames({ ownerId, primaryGameId: one, secondaryGameIds: [two] });
+    const fix = { gameId: one, fromPlayerId: playerId, toPlayerId: other.id };
+    const box = () => db.select().from(playerGameStatsTable).where(eq(playerGameStatsTable.gameId, one)).orderBy(asc(playerGameStatsTable.playerId));
+    expect(await refilePlays(fix)).toBe(false); // still joining
+    await runJoinWorkerOnce();
+    expect(await refilePlays(fix)).toBe(false); // the box score gives them to the first player
+    await db.update(playerGameStatsTable).set({ rebounds: 0, turnovers: 0 }).where(eq(playerGameStatsTable.gameId, one));
+    await db.insert(playerGameStatsTable).values({ gameId: one, playerId: other.id, rebounds: 1 });
+    expect(await refilePlays(fix)).toBe(false); // it has no turnover for the other player
+    await db.update(playerGameStatsTable).set({ turnovers: 1 }).where(eq(playerGameStatsTable.playerId, other.id));
+    const before = await box();
+    queued.length = 0;
+    expect(await refilePlays(fix)).toBe(true);
+    expect(await refilePlays(fix)).toBe(false); // the next server start changes nothing
+    expect((await plays(one)).map((e) => [e.playerId, e.statField, e.videoTimestampMs])).toEqual([[other.id, "rebounds", 2_000], [other.id, "turnovers", 3_000]]);
+    expect(await box()).toEqual(before);
+    expect(queued).toEqual([one]);
   }, 30_000);
 });
