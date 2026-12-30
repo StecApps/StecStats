@@ -19,8 +19,6 @@ import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { pipeline } from "node:stream/promises";
 import { promisify } from "node:util";
-import { concatSegments, encodeAndValidateNativeClip, reelHlsArgs, renderGameSegments, runFfmpegQueued } from "../src/lib/highlightGenerator";
-import { ObjectStorageService } from "../src/lib/objectStorage";
 import { SHARP_1080_REEL, SHARP_720_REEL, STANDARD_REEL, type ReelQuality } from "../src/lib/reelQuality";
 import { reelComparePage } from "./reel-compare-page";
 
@@ -28,6 +26,11 @@ interface Job {
   film: string; durationMs: number; offsetMs?: number; names: Record<string, string>;
   plays: [number, number, string][]; upload?: string;
 }
+
+// The build gives the server a __dirname; run directly, it needs one before its files load.
+(globalThis as { __dirname?: string }).__dirname = path.resolve(import.meta.dirname, "../src");
+const { concatSegments, encodeAndValidateNativeClip, reelHlsArgs, renderGameSegments, runFfmpegQueued } = await import("../src/lib/highlightGenerator");
+const { ObjectStorageService } = await import("../src/lib/objectStorage");
 
 const exec = promisify(execFile);
 const [jobPath, outDir] = process.argv.slice(2);
