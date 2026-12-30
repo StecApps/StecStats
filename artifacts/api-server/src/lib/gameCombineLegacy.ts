@@ -227,7 +227,9 @@ export const LATE_PLAYS: RetimeFix[] = [{ gameId: 314, partGameId: 314, moves: [
   { fromMs: 518_687, toMs: 512_500 },
   { fromMs: 519_987, toMs: 513_000 },
   { fromMs: 599_162, toMs: 591_000 },
-  { fromMs: 862_868, toMs: 851_500 },
+  // First set to 851.5 s, which showed a teammate's rebound a second earlier.
+  { fromMs: 862_868, toMs: 855_500 },
+  { fromMs: 851_500, toMs: 855_500 },
   { fromMs: 944_795, toMs: 936_000 },
 ] }];
 

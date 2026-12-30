@@ -341,7 +341,7 @@ describe("a game merged by the old code when only one half had video", () => {
   it("never moves a late play onto another saved time, so a second start can't move it again", () => {
     for (const { moves } of LATE_PLAYS) {
       const from = new Set(moves.map((m) => m.fromMs));
-      expect(moves.some((m) => from.has(m.toMs) || m.toMs >= m.fromMs)).toBe(false);
+      expect(moves.some((m) => from.has(m.toMs))).toBe(false);
     }
   });
 
