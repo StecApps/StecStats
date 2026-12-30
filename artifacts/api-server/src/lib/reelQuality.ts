@@ -43,10 +43,12 @@ export function reelPictureHeight(quality: ReelQuality, filmWidth: number, filmH
 
 /** The one time the picture is encoded. A keyframe every 2 s lets the streaming copy be cut without encoding. */
 export function sharpClipVideoArgs(quality: ReelQuality): string[] {
-  const [rate, buffer] = quality.longSide > 1280 ? ["8000k", "16000k"] : ["4500k", "9000k"];
+  // Scored on a real game against the film (1.0 = identical): 720p today 0.956 at 2.0 Mbit/s; 1080p 0.985 at
+  // crf 22 (5.7 Mbit/s), 0.981 at 24 (4.6), 0.975 at 26 (3.6). Phones on slow internet need the smaller file.
+  const [crf, rate, buffer] = quality.longSide > 1280 ? ["25", "6000k", "12000k"] : ["22", "4500k", "9000k"];
   return [
     "-r", String(REEL_FPS), "-vsync", "cfr",
-    "-c:v", "libx264", "-preset", "veryfast", "-crf", "22", "-maxrate", rate, "-bufsize", buffer,
+    "-c:v", "libx264", "-preset", "veryfast", "-crf", crf, "-maxrate", rate, "-bufsize", buffer,
     "-profile:v", "high", "-pix_fmt", "yuv420p", "-color_range", "tv",
     "-g", String(REEL_FPS * 2), "-video_track_timescale", String(REEL_FPS * 512),
   ];

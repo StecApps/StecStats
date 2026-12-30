@@ -2,9 +2,9 @@
  * Makes one game's reel in several qualities so they can be compared.
  * It never changes a game or its saved reels.
  *
- *   tsx scripts/reel-quality-test.ts <job.json> <output folder> [page]
+ *   tsx scripts/reel-quality-test.ts <job.json> <output folder> [page | sharp-1080 | sharp-720]
  *
- * "page" only writes and saves the comparison page again, from the last results.
+ * "page" only saves the comparison page again; a name makes just that reel again.
  *
  * job.json: { "film": "/objects/uploads/...", "durationMs": 1, "offsetMs": 0,
  *   "names": { "1": "Jordan Lee" }, "plays": [[videoTimestampMs, playerId, statField]],
@@ -112,10 +112,11 @@ async function make(quality: ReelQuality) {
 }
 
 type Result = Awaited<ReturnType<typeof make>>;
-const results: Result[] = only === "page" ? JSON.parse(await fs.readFile(path.join(outDir, "results.json"), "utf8")).results : [];
-for (const quality of only === "page" ? [] : [STANDARD_REEL, SHARP_1080_REEL, SHARP_720_REEL]) {
+const results: Result[] = only ? JSON.parse(await fs.readFile(path.join(outDir, "results.json"), "utf8")).results : [];
+for (const quality of [STANDARD_REEL, SHARP_1080_REEL, SHARP_720_REEL].filter((q) => !only || q.name === only)) {
   const result = await make(quality);
-  results.push(result);
+  const last = results.findIndex((r) => r.name === quality.name);
+  if (last < 0) results.push(result); else results[last] = result;
   console.log(JSON.stringify({ ...result, clipMs: result.clipMs.length, clipFrames: undefined }));
 }
 for (const result of results) result.clipFrames = await clipFrames(result.name);
@@ -129,7 +130,7 @@ if (job.upload) {
   await fs.writeFile(page, reelComparePage(results));
   const prefix = job.upload.slice("/objects/".length);
   const base = stored.name.slice(0, stored.name.length - job.film.slice("/objects/".length).length);
-  for (const [name, contentType] of [...(only === "page" ? [] : results.map((r) => [`${r.name}.mp4`, "video/mp4"])), ["compare.html", "text/html; charset=utf-8"]] as [string, string][]) {
+  for (const [name, contentType] of [...results.filter((r) => !only || r.name === only).map((r) => [`${r.name}.mp4`, "video/mp4"]), ["compare.html", "text/html; charset=utf-8"]] as [string, string][]) {
     await pipeline(createReadStream(path.join(outDir, name)), stored.bucket.file(`${base}${prefix}/${name}`).createWriteStream({ metadata: { contentType }, resumable: false }));
   }
   console.log("open", `/api/storage/objects/${prefix}/compare.html`);
