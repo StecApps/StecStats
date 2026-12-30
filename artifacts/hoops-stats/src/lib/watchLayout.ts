@@ -44,7 +44,7 @@ export const PLAY_ROW = 36;
 /** Rail plays put the name under the stat. */
 export const RAIL_PLAY_ROW = 42;
 /** Rail space taken by the score block and the buttons. */
-const RAIL_FIXED = 190;
+const RAIL_FIXED = 200;
 const MAX_LIST = 8;
 
 const DEFAULT_VIDEO: Size = { width: 16, height: 9 };

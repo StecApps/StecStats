@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useUser } from "@clerk/react";
 import { MessageCircle, X, Send, Loader2, CheckCircle2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -7,6 +7,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useLocation } from "wouter";
+import { getFeedbackState, subscribeFeedback } from "@/lib/feedbackLauncher";
 
 export default function FeedbackButton() {
   const [location] = useLocation();
@@ -32,6 +33,15 @@ export default function FeedbackButton() {
     setEmail(displayEmail);
     setOpen(true);
   }
+
+  // A page can show its own button instead of the floating one.
+  const { hosts, requests } = useSyncExternalStore(subscribeFeedback, getFeedbackState, getFeedbackState);
+  const seenRequests = useRef(requests);
+  useEffect(() => {
+    if (requests === seenRequests.current) return;
+    seenRequests.current = requests;
+    handleOpen();
+  }, [requests]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -61,7 +71,7 @@ export default function FeedbackButton() {
 
   return (
     <>
-      <button
+      {hosts === 0 && <button
         onClick={handleOpen}
         aria-label="Report an issue"
         className={`z-40 flex items-center gap-2 bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-300 hover:text-white rounded-full px-3 py-2 text-xs font-medium shadow-lg transition-colors ${
@@ -74,7 +84,7 @@ export default function FeedbackButton() {
       >
         <MessageCircle className="w-3.5 h-3.5" />
         <span className={isWatchPage ? "sr-only" : isRecordPage ? "sr-only lg:not-sr-only" : "hidden sm:inline"}>Report an issue</span>
-      </button>
+      </button>}
 
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="max-w-md">
