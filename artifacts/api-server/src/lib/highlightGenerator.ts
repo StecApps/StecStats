@@ -53,6 +53,7 @@ import {
   sharpConcatList,
   sharpJoinArgs,
   sharpNativeClipArgs,
+  sharpReelSize,
   sharpScaleFilter,
   STANDARD_REEL,
   wholeFrames,
@@ -2745,7 +2746,7 @@ export async function renderGameSegments(
     if (transposeFilter) filterParts.push(transposeFilter);
     // Same orientation-aware logic as the proxy encoder: portrait proxy chunks
     // (iw < ih) target 720×1280, landscape chunks target 1280×720.
-    filterParts.push(quality.encodeOnce ? sharpScaleFilter(quality) :
+    filterParts.push(quality.encodeOnce ? sharpScaleFilter(sharpReelSize(quality, displayWidth, displayHeight)) :
       `scale='if(gte(iw,ih),${OUTPUT_WIDTH},${OUTPUT_HEIGHT})':'if(gte(iw,ih),${OUTPUT_HEIGHT},${OUTPUT_WIDTH})':force_original_aspect_ratio=decrease:flags=fast_bilinear,` +
         `scale=trunc(iw/2)*2:trunc(ih/2)*2`,
     );
@@ -2825,6 +2826,8 @@ export async function renderGameSegments(
 
     // A busy stretch can be one clip of up to MAX_SEGMENT_SEC, so allow for a slow server.
     await (jumps ? runFfmpegQueued(args, 30 * 60 * 1000, signal) : runFfmpegQueued(args));
+    // Sharper clips are bigger and /tmp is memory, so let each cut-out go once it is used.
+    if (quality.encodeOnce && !inputOverride && segInputs) await fs.unlink(segInputs[i].path).catch(() => {});
     return segPath;
   };
 
@@ -3620,6 +3623,9 @@ export async function generateHighlight(gameId: number, musicTrackPath: string |
       await fs.unlink(clipPath).catch(() => {});
     }
 
+    // The joined reel holds the same picture, so free the clips' memory before the streaming copy.
+    if (GAME_REEL_QUALITY.encodeOnce) await Promise.all(segPaths.map((p) => fs.unlink(p).catch(() => {})));
+
     // Guard: check the game still exists before writing any new GCS object.
     // If the game was deleted while we were generating, discard the output
     // rather than uploading an orphaned reel that can never be cleaned up.
@@ -3903,6 +3909,9 @@ export async function generateLowlight(gameId: number, musicTrackPath: string | 
     await updateReelProgressIfOwner(gameId, "lowlight", runToken, "finalizing", 0, 1);
     await concatSegments(segPaths, tmpDir, outPath, hasAudio, musicTrackPath, ac.signal, GAME_REEL_QUALITY);
     if (ac.signal.aborted) throw new HighlightError("Cancelled");
+
+    // The joined reel holds the same picture, so free the clips' memory before the streaming copy.
+    if (GAME_REEL_QUALITY.encodeOnce) await Promise.all(segPaths.map((p) => fs.unlink(p).catch(() => {})));
 
     // Guard: check the game still exists before writing any new GCS object.
     // If the game was deleted while we were generating, discard the output

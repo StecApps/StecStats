@@ -1,7 +1,7 @@
 /**
  * How a reel is encoded.
  *
- * STANDARD_REEL is what every reel uses today: 720p, and the picture is encoded
+ * STANDARD_REEL is how reels were made until December 2026: 720p, and the picture is encoded
  * again when the clips are joined and again for the streaming copy.
  *
  * The other two encode the picture exactly once, when a clip is cut from the
@@ -20,25 +20,37 @@ export const STANDARD_REEL: ReelQuality = { name: "standard", longSide: 1280, sh
 export const SHARP_1080_REEL: ReelQuality = { name: "sharp-1080", longSide: 1920, shortSide: 1080, encodeOnce: true };
 export const SHARP_720_REEL: ReelQuality = { name: "sharp-720", longSide: 1280, shortSide: 720, encodeOnce: true };
 
-/** What the site makes. The sharper reels are only made by scripts/reel-quality-test.ts. */
-export const GAME_REEL_QUALITY: ReelQuality = STANDARD_REEL;
+/** What every new game reel is made in. Team reels, which mix films, stay standard. */
+export const GAME_REEL_QUALITY: ReelQuality = SHARP_1080_REEL;
 
 export const REEL_FPS = 30;
 const AUDIO_RATE = 44_100;
 
-/** Shrinks to fit, never enlarges: a 720p film stays 720p in a 1080p reel. */
-export function sharpScaleFilter({ longSide, shortSide }: ReelQuality): string {
-  return `scale='if(gte(iw,ih),min(iw,${longSide}),min(iw,${shortSide}))':'if(gte(iw,ih),min(ih,${shortSide}),min(ih,${longSide}))'`
-    + ":force_original_aspect_ratio=decrease:force_divisible_by=2:flags=bicubic:in_range=auto:out_range=tv";
-}
-
-/** Height of the picture that comes out, which captions and the logo are sized from. */
-export function reelPictureHeight(quality: ReelQuality, filmWidth: number, filmHeight: number): number {
-  if (!quality.encodeOnce) return quality.shortSide;
+/**
+ * The one size every clip of a reel gets, taken from the film's own size. It
+ * shrinks to fit and never enlarges: a 720p film stays 720p in a 1080p reel.
+ */
+export function sharpReelSize(quality: ReelQuality, filmWidth: number, filmHeight: number): { width: number; height: number } {
   const [w, h] = filmWidth >= filmHeight ? [quality.longSide, quality.shortSide] : [quality.shortSide, quality.longSide];
   const scale = Math.min(1, w / filmWidth, h / filmHeight);
-  // Upright reels are sized from their short side, as the standard reel is.
-  return Math.min(quality.shortSide, Math.round(filmHeight * scale));
+  const even = (side: number) => Math.max(2, Math.round((side * scale) / 2) * 2);
+  return { width: even(filmWidth), height: even(filmHeight) };
+}
+
+/**
+ * Clips are joined without encoding again, so they must all be the same size,
+ * even when the camera changed size partway through the game.
+ */
+export function sharpScaleFilter({ width, height }: { width: number; height: number }): string {
+  return `scale=${width}:${height}:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=bicubic:in_range=auto:out_range=tv,`
+    + `pad=${width}:${height}:-1:-1,setsar=1`;
+}
+
+/** Height that captions and the logo are sized from. Upright reels use their short side. */
+export function reelPictureHeight(quality: ReelQuality, filmWidth: number, filmHeight: number): number {
+  if (!quality.encodeOnce) return quality.shortSide;
+  const { width, height } = sharpReelSize(quality, filmWidth, filmHeight);
+  return Math.min(width, height);
 }
 
 /** The one time the picture is encoded. A keyframe every 2 s lets the streaming copy be cut without encoding. */

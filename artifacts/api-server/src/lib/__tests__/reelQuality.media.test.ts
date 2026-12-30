@@ -1,10 +1,10 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { concatSegments, encodeAndValidateNativeClip, reelHlsArgs, renderGameSegments } from "../highlightGenerator";
-import { GAME_REEL_QUALITY, reelPictureHeight, SHARP_1080_REEL, STANDARD_REEL } from "../reelQuality";
+import { GAME_REEL_QUALITY, reelPictureHeight, SHARP_1080_REEL, sharpReelSize } from "../reelQuality";
 
 let dir = "";
 const probe = (file: string, entries: string) =>
@@ -30,7 +30,25 @@ const cut = (film: string, out: string) => {
 };
 
 describe("1080p reels", () => {
-  it("are not what games get yet", () => expect(GAME_REEL_QUALITY).toBe(STANDARD_REEL));
+  it("are what new game reels get", () => expect(GAME_REEL_QUALITY).toBe(SHARP_1080_REEL));
+
+  it("give every clip the film's size, also when the camera changes size partway", async () => {
+    const out = path.join(dir, "mixed-out");
+    mkdirSync(out);
+    // MPEG-TS files can simply follow each other, which leaves one film with two picture sizes.
+    const parts = ["film", "small"].map((name) => execFileSync("ffmpeg", ["-v", "error", "-i", path.join(dir, `${name}.mp4`), "-c", "copy",
+      "-output_ts_offset", name === "film" ? "0" : "30", "-f", "mpegts", "-"], { maxBuffer: 1024 ** 3 }));
+    const film = path.join(dir, "mixed.ts");
+    writeFileSync(film, Buffer.concat(parts));
+    const { segPaths, hasAudio } = await renderGameSegments(film, out, "g", [plays[0]!, { ...plays[0]!, videoTimestampMs: 50_000 }], new Map([[1, "Jordan Lee"]]), 0,
+      undefined, undefined, 60_000, undefined, undefined, undefined, path.resolve(import.meta.dirname, "../../../assets/watermark.png"), SHARP_1080_REEL);
+    expect(segPaths.map((p) => probe(p, "stream=width,height")[0])).toEqual(["1920,1080", "1920,1080"]);
+    const reel = path.join(out, "reel.mp4");
+    await concatSegments(segPaths, out, reel, hasAudio, undefined, undefined, SHARP_1080_REEL);
+    expect(probe(reel, "stream=nb_frames")).toEqual(["660"]);
+    // Every frame of the joined reel can be read.
+    expect(execFileSync("ffmpeg", ["-v", "error", "-i", reel, "-f", "null", "-"], { stdio: ["ignore", "pipe", "pipe"] }).toString()).toBe("");
+  }, 120_000);
 
   it("keep one even timeline and encode the picture once", async () => {
     const out = path.join(dir, "out");
@@ -59,5 +77,7 @@ describe("1080p reels", () => {
     expect(probe(segPaths[0]!, "stream=width,height")).toEqual(["1280,720"]);
     expect(reelPictureHeight(SHARP_1080_REEL, 1280, 720)).toBe(720);
     expect(reelPictureHeight(SHARP_1080_REEL, 3840, 2160)).toBe(1080);
+    expect(sharpReelSize(SHARP_1080_REEL, 3840, 2160)).toEqual({ width: 1920, height: 1080 });
+    expect(sharpReelSize(SHARP_1080_REEL, 1080, 1920)).toEqual({ width: 1080, height: 1920 });
   }, 60_000);
 });
