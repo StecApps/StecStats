@@ -42,7 +42,7 @@ vi.mock("../autoGameReels", () => ({ queueUploadedGameReels: async (id: number) 
 vi.mock("../videoDuration", async (original) => ({ ...(await original<object>()), scheduleVideoDurationProbe: () => {} }));
 
 import { db, gameCombinePartsTable, gameCombinesTable, gameEventsTable, gamesTable, playerGameStatsTable, playersTable, retainedGameFilmsTable, teamsTable, usersTable } from "@workspace/db";
-import { adoptLegacyMerge, refilePlays, retimePlays } from "../gameCombineLegacy";
+import { adoptLegacyMerge, LATE_PLAYS, refilePlays, retimePlays } from "../gameCombineLegacy";
 import { applyGameCombineSchema, attachFilmToCombinedPart, combineGames, CombineError, indexJoinedFilms, listCombinedGames, removeLeftoverPieces, restartBrokenReels, retryJoin, runJoinWorkerOnce, separateGame } from "../gameCombines";
 import { makeHlsChunkGcsPath, makeHlsSentinelGcsPath } from "../highlightGenerator";
 import { eventFilmTime } from "../recordingIntegrity";
@@ -337,6 +337,13 @@ describe("a game merged by the old code when only one half had video", () => {
     await separateGame(one, ownerId);
     expect(await filmTimes(one)).toEqual(["turnovers@1000", "rebounds@3100"]);
   }, 30_000);
+
+  it("never moves a late play onto another saved time, so a second start can't move it again", () => {
+    for (const { moves } of LATE_PLAYS) {
+      const from = new Set(moves.map((m) => m.fromMs));
+      expect(moves.some((m) => from.has(m.toMs) || m.toMs >= m.fromMs)).toBe(false);
+    }
+  });
 
   it("gives joined films an index, also those made before there was one", async () => {
     const one = await saveGame({ film: "red", seconds: 6 });

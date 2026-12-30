@@ -218,3 +218,21 @@ export async function retimePlays(fix: RetimeFix): Promise<boolean> {
   logger.info({ gameId }, "Play times moved to where the plays are in the film");
   return true;
 }
+
+/**
+ * Read off the film frame by frame. Each new time is a second or two after
+ * the play, as a tap would be, so the usual clip window holds all of it.
+ */
+export const LATE_PLAYS: RetimeFix[] = [{ gameId: 314, partGameId: 314, moves: [
+  { fromMs: 518_687, toMs: 512_500 },
+  { fromMs: 519_987, toMs: 513_000 },
+  { fromMs: 599_162, toMs: 591_000 },
+  { fromMs: 862_868, toMs: 851_500 },
+  { fromMs: 944_795, toMs: 936_000 },
+] }];
+
+export async function retimeLatePlays(): Promise<void> {
+  for (const fix of LATE_PLAYS) {
+    await retimePlays(fix).catch((err) => logger.error({ err, gameId: fix.gameId }, "Play times could not be moved"));
+  }
+}
