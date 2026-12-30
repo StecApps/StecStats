@@ -45,6 +45,19 @@ import { hasMp4Index } from "./filmIndex";
 import { logger } from "./logger";
 import { MediaJobQueue, type MediaJobLane } from "./mediaJobQueue";
 import { planProxyChunkBuild } from "./reelChunkPlan";
+import {
+  GAME_REEL_QUALITY,
+  reelPictureHeight,
+  sharpClipAudioArgs,
+  sharpClipVideoArgs,
+  sharpConcatList,
+  sharpJoinArgs,
+  sharpNativeClipArgs,
+  sharpScaleFilter,
+  STANDARD_REEL,
+  wholeFrames,
+  type ReelQuality,
+} from "./reelQuality";
 import { nativeHighlightClipArgs, NATIVE_HIGHLIGHT_PROBE_ENTRIES, validateNativeHighlightClip } from "./nativeHighlightClip";
 
 const objectStorageService = new ObjectStorageService();
@@ -2262,6 +2275,7 @@ export async function renderGameSegments(
   onClipComplete?: (completed: number, total: number) => Promise<void>,
   signal?: AbortSignal,
   logoFile: string = LOGO_FILE,
+  quality: ReelQuality = STANDARD_REEL,
 ): Promise<{ segPaths: string[]; hasAudio: boolean }> {
   const chunked = chunkedSrc != null && chunkedSrc.chunkObjectPaths.length > 0;
   if (!chunked && srcPath == null) {
@@ -2693,12 +2707,13 @@ export async function renderGameSegments(
   }
 
   // Base caption sizing on OUTPUT dimensions, not source (source may be 4K+).
-  const fontSize = Math.min(36, Math.max(12, Math.round(OUTPUT_HEIGHT / 20)));
+  const pictureHeight = reelPictureHeight(quality, displayWidth, displayHeight);
+  const fontSize = Math.max(12, Math.round(pictureHeight / 20));
   const boxBorder = Math.round(fontSize / 2);
   const margin = Math.round(fontSize * 1.2);
   // Logo watermark size: ~5% of output height, with a small margin.
-  const wmLogoHeight = Math.max(24, Math.round(OUTPUT_HEIGHT * 0.05));
-  const wmLogoMargin = Math.max(8, Math.round(OUTPUT_HEIGHT * 0.018));
+  const wmLogoHeight = Math.max(24, Math.round(pictureHeight * 0.05));
+  const wmLogoMargin = Math.max(8, Math.round(pictureHeight * 0.018));
 
   // Run one clip encode at a time. Running parallel ffmpeg processes in
   // production causes OOM kills because the container has limited memory and
@@ -2712,7 +2727,7 @@ export async function renderGameSegments(
     // chunks) with a seek RELATIVE to that input's own timeline.
     inputOverride?: { path: string; seek: number; concatInput?: boolean },
   ): Promise<string> => {
-    const segDur = seg.end - seg.start;
+    const segDur = quality.encodeOnce ? wholeFrames(seg.end - seg.start) : seg.end - seg.start;
 
     const drawFilters = seg.moments.map((m, j) => {
       const local = m.timeSec - seg.start;
@@ -2730,7 +2745,7 @@ export async function renderGameSegments(
     if (transposeFilter) filterParts.push(transposeFilter);
     // Same orientation-aware logic as the proxy encoder: portrait proxy chunks
     // (iw < ih) target 720×1280, landscape chunks target 1280×720.
-    filterParts.push(
+    filterParts.push(quality.encodeOnce ? sharpScaleFilter(quality) :
       `scale='if(gte(iw,ih),${OUTPUT_WIDTH},${OUTPUT_HEIGHT})':'if(gte(iw,ih),${OUTPUT_HEIGHT},${OUTPUT_WIDTH})':force_original_aspect_ratio=decrease:flags=fast_bilinear,` +
         `scale=trunc(iw/2)*2:trunc(ih/2)*2`,
     );
@@ -2765,7 +2780,7 @@ export async function renderGameSegments(
     ];
     const filterComplex = fcParts.join(";");
 
-    const segPath = path.join(tmpDir, `seg_${prefix}_${i}.ts`);
+    const segPath = path.join(tmpDir, `seg_${prefix}_${i}.${quality.encodeOnce ? "mov" : "ts"}`);
     // When Phase A ran, encode from the small local intermediate (seek is
     // relative to the window start); otherwise seek directly in the source.
     const input =
@@ -2782,23 +2797,31 @@ export async function renderGameSegments(
       "-t", segDur.toFixed(3),
       "-filter_complex", filterComplex,
       "-map", "[out]",
-      "-r", "30",
-      "-c:v", "libx264",
-      "-preset", "veryfast",
-      "-profile:v", "main",
-      "-pix_fmt", "yuv420p",
-      "-vsync", "cfr",
-      "-b:v", "4500k",
-      "-maxrate", "6000k",
-      "-bufsize", "12000k",
+      ...(quality.encodeOnce ? sharpClipVideoArgs(quality) : [
+        "-r", "30",
+        "-c:v", "libx264",
+        "-preset", "veryfast",
+        "-profile:v", "main",
+        "-pix_fmt", "yuv420p",
+        "-vsync", "cfr",
+        "-b:v", "4500k",
+        "-maxrate", "6000k",
+        "-bufsize", "12000k",
+      ]),
     ];
-    if (hasAudio) {
+    if (quality.encodeOnce) {
+      args.push(...sharpClipAudioArgs(hasAudio));
+    } else if (hasAudio) {
       args.push("-map", "0:a?", "-c:a", "aac", "-ar", "44100", "-b:a", "128k", "-ac", "2");
     } else {
       args.push("-an");
     }
-    args.push("-reset_timestamps", "1");
-    args.push("-f", "mpegts", segPath);
+    if (quality.encodeOnce) {
+      args.push("-f", "mov", segPath);
+    } else {
+      args.push("-reset_timestamps", "1");
+      args.push("-f", "mpegts", segPath);
+    }
 
     // A busy stretch can be one clip of up to MAX_SEGMENT_SEC, so allow for a slow server.
     await (jumps ? runFfmpegQueued(args, 30 * 60 * 1000, signal) : runFfmpegQueued(args));
@@ -2990,6 +3013,14 @@ export async function renderGameSegments(
   return { segPaths, hasAudio };
 }
 
+async function countFrames(clipPath: string): Promise<number> {
+  const frames = Number(await ffprobe([
+    "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=nb_frames", "-of", "default=nw=1:nk=1", clipPath,
+  ]));
+  if (!Number.isSafeInteger(frames) || frames < 1) throw new HighlightError("Could not read a clip's length");
+  return frames;
+}
+
 export async function concatSegments(
   segPaths: string[],
   tmpDir: string,
@@ -2997,8 +3028,15 @@ export async function concatSegments(
   hasAudio: boolean,
   musicTrackPath?: string,
   signal?: AbortSignal,
+  quality: ReelQuality = STANDARD_REEL,
 ): Promise<void> {
   const listPath = path.join(tmpDir, `list_${path.basename(outPath)}.txt`);
+  if (quality.encodeOnce) {
+    const clips = await Promise.all(segPaths.map(async (p) => ({ path: p, frames: await countFrames(p) })));
+    await fs.writeFile(listPath, sharpConcatList(clips), "utf8");
+    await runFfmpegQueued(sharpJoinArgs(listPath, clips, hasAudio, musicTrackPath, outPath), undefined, signal);
+    return;
+  }
   await fs.writeFile(
     listPath,
     segPaths.map((p) => `file '${p}'`).join("\n"),
@@ -3195,29 +3233,37 @@ async function uploadHighlight(
   throw lastErr;
 }
 
+/** ffmpeg arguments for the streaming copy of a finished reel. */
+export function reelHlsArgs(outPath: string, hlsDir: string, quality: ReelQuality = STANDARD_REEL): string[] {
+  return [
+    "-y", "-i", outPath,
+    "-map", "0:v:0", "-map", "0:a:0?",
+    ...(quality.encodeOnce ? ["-c", "copy"] : [
+      "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
+      "-c:a", "aac", "-ar", "44100", "-b:a", "128k", "-ac", "2",
+      "-force_key_frames", `expr:gte(t,n_forced*${REEL_HLS_SEGMENT_DURATION_SEC})`,
+    ]),
+    "-f", "hls",
+    "-hls_time", String(REEL_HLS_SEGMENT_DURATION_SEC),
+    "-hls_playlist_type", "vod",
+    "-hls_segment_filename", path.join(hlsDir, "segment-%d.ts"),
+    path.join(hlsDir, "index.m3u8"),
+  ];
+}
+
 async function buildAndUploadReelHls(
   outPath: string,
   combinedPath: string,
   ownerId: number,
   tmpDir: string,
   signal: AbortSignal,
+  quality: ReelQuality = STANDARD_REEL,
 ): Promise<void> {
   const hlsDir = path.join(tmpDir, `reel-hls-${randomUUID()}`);
   await fs.mkdir(hlsDir, { recursive: true });
   const playlistPath = path.join(hlsDir, "index.m3u8");
   try {
-    await runFfmpegQueued([
-      "-y", "-i", outPath,
-      "-map", "0:v:0", "-map", "0:a:0?",
-      "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
-      "-c:a", "aac", "-ar", "44100", "-b:a", "128k", "-ac", "2",
-      "-force_key_frames", `expr:gte(t,n_forced*${REEL_HLS_SEGMENT_DURATION_SEC})`,
-      "-f", "hls",
-      "-hls_time", String(REEL_HLS_SEGMENT_DURATION_SEC),
-      "-hls_playlist_type", "vod",
-      "-hls_segment_filename", path.join(hlsDir, "segment-%d.ts"),
-      playlistPath,
-    ], undefined, signal, { niceLevel: 0 });
+    await runFfmpegQueued(reelHlsArgs(outPath, hlsDir, quality), undefined, signal, { niceLevel: 0 });
     const playlist = await fs.readFile(playlistPath, "utf8");
     const durations = [...playlist.matchAll(/^#EXTINF:([\d.]+),/gm)]
       .map((match) => Number.parseFloat(match[1]!));
@@ -3265,13 +3311,16 @@ async function buildAndUploadReelHls(
   }
 }
 
-async function encodeAndValidateNativeClip(
+export async function encodeAndValidateNativeClip(
   segmentPath: string,
   clipPath: string,
   hasAudio: boolean,
   signal: AbortSignal,
+  quality: ReelQuality = STANDARD_REEL,
 ): Promise<number> {
-  const args = nativeHighlightClipArgs(segmentPath, clipPath, hasAudio);
+  const args = quality.encodeOnce
+    ? sharpNativeClipArgs({ path: segmentPath, frames: await countFrames(segmentPath) }, clipPath, hasAudio)
+    : nativeHighlightClipArgs(segmentPath, clipPath, hasAudio);
   await runFfmpegQueued(args, undefined, signal);
 
   const raw = await ffprobe([
@@ -3417,11 +3466,12 @@ export async function generateHighlight(gameId: number, musicTrackPath: string |
               .then((owned) => {
                 if (!owned) ac.abort();
               }),
+          undefined, undefined, GAME_REEL_QUALITY,
         );
       } finally {
         release();
       }
-    } else if ((game.videoDurationMs ?? 0) >= LONG_GAME_DIRECT_EXTRACTION_MIN_MS) {
+    } else if (GAME_REEL_QUALITY.encodeOnce || (game.videoDurationMs ?? 0) >= LONG_GAME_DIRECT_EXTRACTION_MIN_MS) {
       // The range server reads GCS through the SDK without downloading the
       // entire master into tmpfs. renderGameSegments uses one linear stream-copy
       // pass for URL inputs, then encodes only the small extracted windows.
@@ -3440,6 +3490,7 @@ export async function generateHighlight(gameId: number, musicTrackPath: string |
                 if (!owned) ac.abort();
               }),
           ac.signal,
+          undefined, GAME_REEL_QUALITY,
         ),
       );
     } else {
@@ -3496,6 +3547,7 @@ export async function generateHighlight(gameId: number, musicTrackPath: string |
             .then((owned) => {
               if (!owned) ac.abort();
             }),
+        undefined, undefined, GAME_REEL_QUALITY,
       );
       } catch (chunkErr) {
       if (ac.signal.aborted) throw chunkErr;
@@ -3525,6 +3577,7 @@ export async function generateHighlight(gameId: number, musicTrackPath: string |
               .then((owned) => {
                 if (!owned) ac.abort();
               }),
+          undefined, undefined, GAME_REEL_QUALITY,
         );
       } finally {
         release();
@@ -3541,7 +3594,7 @@ export async function generateHighlight(gameId: number, musicTrackPath: string |
     // resetting at each boundary, and no intermediate file is written to disk.
     const outPath = path.join(tmpDir, "highlight.mp4");
     await updateReelProgressIfOwner(gameId, "highlight", runToken, "finalizing", 0, 1);
-    await concatSegments(segPaths, tmpDir, outPath, hasAudio, musicTrackPath, ac.signal);
+    await concatSegments(segPaths, tmpDir, outPath, hasAudio, musicTrackPath, ac.signal, GAME_REEL_QUALITY);
     if (ac.signal.aborted) throw new HighlightError("Cancelled");
 
     const clipManifest: HighlightClipManifestEntry[] = [];
@@ -3552,6 +3605,7 @@ export async function generateHighlight(gameId: number, musicTrackPath: string |
         clipPath,
         hasAudio,
         ac.signal,
+        GAME_REEL_QUALITY,
       );
       const objectPath = await uploadNativeClip(
         clipPath,
@@ -3586,7 +3640,7 @@ export async function generateHighlight(gameId: number, musicTrackPath: string |
 
     const objectPath = await uploadHighlight(outPath, game.ownerId, ac.signal);
     uploadedCombinedPath = objectPath;
-    await buildAndUploadReelHls(outPath, objectPath, game.ownerId, tmpDir, ac.signal);
+    await buildAndUploadReelHls(outPath, objectPath, game.ownerId, tmpDir, ac.signal, GAME_REEL_QUALITY);
 
     const published = await setGameStatus(gameId, runToken, "ready", {
       highlightObjectPath: objectPath,
@@ -3731,11 +3785,12 @@ export async function generateLowlight(gameId: number, musicTrackPath: string | 
               .then((owned) => {
                 if (!owned) ac.abort();
               }),
+          undefined, undefined, GAME_REEL_QUALITY,
         );
       } finally {
         release();
       }
-    } else if ((game.videoDurationMs ?? 0) >= LONG_GAME_DIRECT_EXTRACTION_MIN_MS) {
+    } else if (GAME_REEL_QUALITY.encodeOnce || (game.videoDurationMs ?? 0) >= LONG_GAME_DIRECT_EXTRACTION_MIN_MS) {
       logger.info({ gameId }, "Lowlight: extracting windows directly from long master");
       rendered = await withObjectRangeServer(game.videoObjectPath, ac.signal, (url) =>
         renderGameSegments(
@@ -3751,6 +3806,7 @@ export async function generateLowlight(gameId: number, musicTrackPath: string | 
                 if (!owned) ac.abort();
               }),
           ac.signal,
+          undefined, GAME_REEL_QUALITY,
         ),
       );
     } else {
@@ -3799,6 +3855,7 @@ export async function generateLowlight(gameId: number, musicTrackPath: string | 
             .then((owned) => {
               if (!owned) ac.abort();
             }),
+        undefined, undefined, GAME_REEL_QUALITY,
       );
       } catch (chunkErr) {
       if (ac.signal.aborted) throw chunkErr;
@@ -3827,6 +3884,7 @@ export async function generateLowlight(gameId: number, musicTrackPath: string | 
               .then((owned) => {
                 if (!owned) ac.abort();
               }),
+          undefined, undefined, GAME_REEL_QUALITY,
         );
       } finally {
         release();
@@ -3843,7 +3901,7 @@ export async function generateLowlight(gameId: number, musicTrackPath: string | 
     // resetting at each boundary, and no intermediate file is written to disk.
     const outPath = path.join(tmpDir, "lowlight.mp4");
     await updateReelProgressIfOwner(gameId, "lowlight", runToken, "finalizing", 0, 1);
-    await concatSegments(segPaths, tmpDir, outPath, hasAudio, musicTrackPath, ac.signal);
+    await concatSegments(segPaths, tmpDir, outPath, hasAudio, musicTrackPath, ac.signal, GAME_REEL_QUALITY);
     if (ac.signal.aborted) throw new HighlightError("Cancelled");
 
     // Guard: check the game still exists before writing any new GCS object.
@@ -3862,7 +3920,7 @@ export async function generateLowlight(gameId: number, musicTrackPath: string | 
 
     const objectPath = await uploadHighlight(outPath, game.ownerId, ac.signal);
     uploadedCombinedPath = objectPath;
-    await buildAndUploadReelHls(outPath, objectPath, game.ownerId, tmpDir, ac.signal);
+    await buildAndUploadReelHls(outPath, objectPath, game.ownerId, tmpDir, ac.signal, GAME_REEL_QUALITY);
 
     const published = await setGameLowlightStatus(gameId, runToken, "ready", {
       lowlightObjectPath: objectPath,
