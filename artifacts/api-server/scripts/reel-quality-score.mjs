@@ -5,12 +5,12 @@ import { readFileSync } from "node:fs";
 
 const dir = process.argv[2];
 const { results } = JSON.parse(readFileSync(`${dir}/results.json`, "utf8"));
-const picks = [1, 4, 9, 14, 17].filter((i) => i < results[0].clipMs.length);
+const picks = [1, 4, 9, 14, 17].filter((i) => i < results[0].clipFrames.length);
 const fit = "fps=30,scale=1920:1080:flags=bicubic,crop=1500:760:80:120,format=yuv420p,setpts=N/(30*TB)";
 for (const reel of results) {
   let start = 0;
   const scores = [];
-  for (const [i, ms] of reel.clipMs.entries()) {
+  for (const [i, frames] of reel.clipFrames.entries()) {
     if (picks.includes(i)) {
       // The two pictures can start a frame apart, so the best of three starts is the true match.
       const tries = [-1, 0, 1].map((n) => {
@@ -21,7 +21,7 @@ for (const reel of results) {
       });
       scores.push(Math.max(...tries));
     }
-    start += Math.round((ms / 1000) * 30) / 30;
+    start += frames / 30;
   }
   console.log(reel.name, (scores.reduce((a, b) => a + b, 0) / scores.length).toFixed(4), scores.map((s) => s.toFixed(3)).join(" "));
 }

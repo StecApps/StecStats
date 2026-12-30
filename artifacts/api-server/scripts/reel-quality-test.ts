@@ -66,6 +66,16 @@ await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
 const plays = job.plays.map(([videoTimestampMs, playerId, statField]) => ({ videoTimestampMs, playerId, statField }));
 const names = new Map(Object.entries(job.names).map(([id, name]) => [Number(id), name]));
 
+/** Frames in each clip as cut, which is where the next clip starts in the joined reel. */
+async function clipFrames(name: string): Promise<number[]> {
+  const files = (await fs.readdir(path.join(outDir, name))).filter((f) => /^seg_g_\d+\./.test(f));
+  files.sort((a, b) => parseInt(a.slice(6), 10) - parseInt(b.slice(6), 10));
+  return Promise.all(files.map(async (f) => {
+    const { stdout } = await exec("ffprobe", ["-v", "error", "-count_packets", "-select_streams", "v:0", "-show_entries", "stream=nb_read_packets", "-of", "default=nw=1:nk=1", path.join(outDir, name, f)]);
+    return parseInt(stdout, 10);
+  }));
+}
+
 async function make(quality: ReelQuality) {
   const dir = path.join(outDir, quality.name);
   await fs.rm(dir, { recursive: true, force: true });
@@ -97,7 +107,7 @@ async function make(quality: ReelQuality) {
   const sizeMb = Number(probe.format.size) / 1e6;
   return {
     name: quality.name, width: probe.streams[0]!.width, height: probe.streams[0]!.height, seconds, sizeMb,
-    mbps: (sizeMb * 8) / seconds, times, total: Object.values(times).reduce((a, b) => a + b, 0), workMb, clipMs,
+    mbps: (sizeMb * 8) / seconds, times, total: Object.values(times).reduce((a, b) => a + b, 0), workMb, clipMs, clipFrames: [] as number[],
   };
 }
 
@@ -106,8 +116,9 @@ const results: Result[] = only === "page" ? JSON.parse(await fs.readFile(path.jo
 for (const quality of only === "page" ? [] : [STANDARD_REEL, SHARP_1080_REEL, SHARP_720_REEL]) {
   const result = await make(quality);
   results.push(result);
-  console.log(JSON.stringify({ ...result, clipMs: result.clipMs.length }));
+  console.log(JSON.stringify({ ...result, clipMs: result.clipMs.length, clipFrames: undefined }));
 }
+for (const result of results) result.clipFrames = await clipFrames(result.name);
 await fs.writeFile(path.join(outDir, "results.json"), JSON.stringify({ readMs, results }, null, 1));
 server.closeAllConnections();
 server.close();

@@ -1,16 +1,15 @@
 export interface ComparedReel {
-  name: string; width: number; height: number; seconds: number; sizeMb: number; mbps: number; total: number; clipMs: number[];
+  name: string; width: number; height: number; seconds: number; sizeMb: number; mbps: number; total: number; clipFrames: number[];
 }
 
 /** A private page that plays today's reel and the 1080p one in step, one over the other. */
 export function reelComparePage(reels: ComparedReel[]): string {
   const now = reels.find((r) => r.name === "standard")!;
   const sharp = reels.find((r) => r.name === "sharp-1080")!;
-  // Clips differ by a frame or so between the two, so each clip is lined up on its own start.
+  // Clips can differ by a frame between the two, so each clip is lined up on its own start.
   const startsOf = (r: ComparedReel) => {
-    const total = r.clipMs.reduce((a, b) => a + b, 0) / 1000;
     let at = 0;
-    return r.clipMs.map((ms) => { const start = at; at += (ms / 1000) * (r.seconds / total); return Math.round(start * 1000) / 1000; });
+    return r.clipFrames.map((frames) => { const start = at; at += frames; return Math.round((start / 30) * 1000) / 1000; });
   };
   const card = (title: string, r: ComparedReel) => `<div><b>${title}</b><span>${Math.round(r.sizeMb)} MB</span><a href="${r.name}.mp4">Watch alone</a></div>`;
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Reel test: 720p and 1080p</title><style>
