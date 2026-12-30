@@ -6,8 +6,12 @@ export interface ComparedReel {
 export function reelComparePage(reels: ComparedReel[]): string {
   const now = reels.find((r) => r.name === "standard")!;
   const sharp = reels.find((r) => r.name === "sharp-1080")!;
-  let at = 0;
-  const starts = now.clipMs.map((ms) => { const start = at; at += ms / 1000; return Math.round(start * 10) / 10; });
+  // Clips differ by a frame or so between the two, so each clip is lined up on its own start.
+  const startsOf = (r: ComparedReel) => {
+    const total = r.clipMs.reduce((a, b) => a + b, 0) / 1000;
+    let at = 0;
+    return r.clipMs.map((ms) => { const start = at; at += (ms / 1000) * (r.seconds / total); return Math.round(start * 1000) / 1000; });
+  };
   const card = (title: string, r: ComparedReel) => `<div><b>${title}</b><span>${Math.round(r.sizeMb)} MB</span><a href="${r.name}.mp4">Watch alone</a></div>`;
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Reel test: 720p and 1080p</title><style>
 :root{color-scheme:dark}*{box-sizing:border-box}body{margin:0;background:#0f1115;color:#f3f4f6;font:16px/1.45 system-ui,sans-serif}main{max-width:1280px;margin:auto;padding:16px}
@@ -28,13 +32,14 @@ input[type=range]{width:100%;height:36px;accent-color:#ff7a1a;margin:6px 0}
 <div class="row"><button id="play">Play</button><button id="prev">Previous clip</button><button id="next">Next clip</button><button id="zoom" aria-pressed="false">Zoom in 2x</button><button data-cut="100">All 720p</button><button data-cut="50">Half and half</button><button data-cut="0">All 1080p</button></div>
 <div class="cards">${card("Today, 720p", now)}${card("Test, 1080p", sharp)}</div>
 </main><script>
-const $=s=>document.querySelector(s),a=$('#a'),b=$('#b'),stage=$('#stage'),starts=${JSON.stringify(starts)};let want=false;
+const $=s=>document.querySelector(s),a=$('#a'),b=$('#b'),stage=$('#stage'),starts=${JSON.stringify(startsOf(now))},sharp=${JSON.stringify(startsOf(sharp))};let want=false;
 const cut=v=>{stage.style.setProperty('--cut',v+'%');$('#cut').value=v;$('#ta').hidden=v<12;$('#tb').hidden=v>88};
 $('#cut').oninput=e=>cut(+e.target.value);document.querySelectorAll('[data-cut]').forEach(x=>x.onclick=()=>cut(+x.dataset.cut));
+const match=t=>{let i=starts.length-1;while(i>0&&starts[i]>t)i--;return Math.min(sharp[i]+t-starts[i],(sharp[i+1]??1e9)-.04)};
 const ready=()=>a.readyState>2&&b.readyState>2&&!a.seeking&&!b.seeking;
-const tick=()=>{const ok=ready();$('#wait').hidden=ok||!want;if(want&&ok){if(Math.abs(a.currentTime-b.currentTime)>.12)b.currentTime=a.currentTime;else if(a.paused){a.play().catch(()=>{want=false});b.play().catch(()=>{})}}else if(!a.paused){a.pause();b.pause()}$('#play').textContent=want?'Pause':'Play'};
+const tick=()=>{const ok=ready();$('#wait').hidden=ok||!want;if(want&&ok){if(Math.abs(match(a.currentTime)-b.currentTime)>(a.paused?.02:.12))b.currentTime=match(a.currentTime);else if(a.paused){a.play().catch(()=>{want=false});b.play().catch(()=>{})}}else if(!a.paused){a.pause();b.pause()}$('#play').textContent=want?'Pause':'Play'};
 setInterval(tick,100);
-const go=t=>{a.currentTime=t;b.currentTime=t};
+const go=t=>{t+=.05;a.currentTime=t;b.currentTime=match(t)};
 $('#play').onclick=()=>{want=!want;if(want){a.play().catch(()=>{});b.play().catch(()=>{})}tick()};
 a.onended=()=>{want=false};
 $('#next').onclick=()=>go(starts.find(s=>s>a.currentTime+.3)??0);$('#prev').onclick=()=>go([...starts].reverse().find(s=>s<a.currentTime-1.5)??0);
