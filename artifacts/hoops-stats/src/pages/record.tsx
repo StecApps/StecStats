@@ -3995,6 +3995,18 @@ export default function RecordGame() {
                     <p className="text-sm text-muted-foreground">
                       Tag some made shots, rebounds, assists, steals or blocks during the game to build a highlight reel.
                     </p>
+                  ) : highlight?.status === "queued" ? (
+                    <div className="flex items-center justify-between gap-2" role="status">
+                      <p className="text-sm text-muted-foreground flex items-center gap-2">
+                        <Loader2 className="w-4 h-4 animate-spin shrink-0" /> Waiting in line. Reels are made one at a time.
+                      </p>
+                      <button
+                        onClick={handleCancelHighlight}
+                        className="text-xs text-muted-foreground underline underline-offset-2 shrink-0 hover:text-foreground transition-colors"
+                      >
+                        Cancel
+                      </button>
+                    </div>
                   ) : highlight?.status === "processing" ? (
                     <div className="space-y-2">
                       <p className="text-sm text-muted-foreground flex items-center gap-2">
@@ -4209,6 +4221,18 @@ export default function RecordGame() {
                       <p className="text-sm text-muted-foreground">
                         Tag missed shots or turnovers during the game to build a lowlight reel for review.
                       </p>
+                    ) : lowlight?.status === "queued" ? (
+                      <div className="flex items-center justify-between gap-2" role="status">
+                        <p className="text-sm text-muted-foreground flex items-center gap-2">
+                          <Loader2 className="w-4 h-4 animate-spin shrink-0" /> Waiting in line. Reels are made one at a time.
+                        </p>
+                        <button
+                          onClick={handleCancelLowlight}
+                          className="text-xs text-muted-foreground underline underline-offset-2 shrink-0 hover:text-foreground transition-colors"
+                        >
+                          Cancel
+                        </button>
+                      </div>
                     ) : lowlight?.status === "processing" ? (
                       <div className="space-y-2">
                         <p className="text-sm text-muted-foreground flex items-center gap-2">
