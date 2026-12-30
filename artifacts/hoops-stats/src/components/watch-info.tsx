@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { AlertTriangle, Check, Loader2, Maximize2, Minimize2, Radio, RotateCw, Share2, X } from "lucide-react";
+import { AlertTriangle, Check, Loader2, Maximize2, MessageCircle, Minimize2, Radio, RotateCw, Share2, X } from "lucide-react";
 import type { Rect, WatchLayout } from "@/lib/watchLayout";
 
 export type WatchPlay = { id: string; playerName: string; label: string };
@@ -23,6 +23,7 @@ type Props = {
   notice: WatchNotice | null;
   shared: boolean;
   onShare: () => void;
+  onReport: () => void;
   /** Left out where there is nothing to fill (YouTube). */
   fill?: { on: boolean; onToggle: () => void };
 };
@@ -85,15 +86,30 @@ function Notice({ notice, column = false }: { notice: WatchNotice; column?: bool
  * The score, the latest plays and the buttons around a live video. Everything
  * is placed by watchLayout(), which keeps it all off the picture.
  */
-export function WatchInfo({ layout, teamName, opponent, score, plays, notice, shared, onShare, fill }: Props) {
+export function WatchInfo({ layout, teamName, opponent, score, plays, notice, shared, onShare, onReport, fill }: Props) {
   const { mode, score: scoreBox, info, playsAsList, maxPlays } = layout;
   const narrowRow = !playsAsList && info.width < WIDE;
   const iconsOnly = narrowRow || mode === "rail";
+  // Score, play and buttons all share one narrow bar.
+  const tightStrip = mode === "strip" && narrowRow;
   const newestFirst = [...plays].reverse();
 
   const buttonClass = `flex shrink-0 items-center justify-center gap-1.5 rounded-full bg-white/10 text-white text-sm font-semibold hover:bg-white/20 transition-colors ${iconsOnly ? "h-10 w-10" : "h-10 px-4"}`;
+  // Where space is short it is drawn smaller, but still takes a full-size tap.
+  const smallReport = mode === "rail" || tightStrip;
+  const reportButton = (
+    <button
+      type="button"
+      onClick={onReport}
+      aria-label="Report an issue"
+      title="Report an issue"
+      className={`relative flex shrink-0 items-center justify-center rounded-full bg-white/10 text-white/70 hover:bg-white/20 hover:text-white transition-colors ${smallReport ? "h-7 w-7 before:absolute before:-inset-1.5" : "h-10 w-10"}`}
+    >
+      <MessageCircle className="w-3.5 h-3.5" />
+    </button>
+  );
   const buttons = (
-    <div className="flex shrink-0 items-center gap-2">
+    <div className={`flex shrink-0 items-center ${tightStrip ? "gap-1.5" : "gap-2"}`}>
       <button type="button" onClick={onShare} className={buttonClass} aria-label="Share">
         {shared ? <Check className="w-4 h-4 text-green-400" /> : <Share2 className="w-4 h-4" />}
         {!iconsOnly && (shared ? "Copied!" : "Share")}
@@ -110,13 +126,14 @@ export function WatchInfo({ layout, teamName, opponent, score, plays, notice, sh
           {!iconsOnly && (fill.on ? "Fit" : "Fill")}
         </button>
       )}
+      {mode !== "rail" && reportButton}
     </div>
   );
 
   // One line: names, score, LIVE. Used in bars.
   const scoreLine = score && (
     <div className="flex min-w-0 shrink-0 items-center gap-2">
-      {!(mode === "strip" && narrowRow) && (
+      {!tightStrip && (
         <span className="font-display font-bold uppercase tracking-wide text-white/90 text-base truncate max-w-[28vw] leading-none">
           {teamName}
         </span>
@@ -124,12 +141,14 @@ export function WatchInfo({ layout, teamName, opponent, score, plays, notice, sh
       <span className="font-display font-bold text-2xl tabular-nums shrink-0 text-primary leading-none">
         {score.teamScore}<span className="mx-1 text-white/35 text-lg">-</span><span className="text-white">{score.opponentScore}</span>
       </span>
-      {!(mode === "strip" && narrowRow) && (
+      {!tightStrip && (
         <span className="font-display font-bold uppercase tracking-wide text-white/90 text-base truncate max-w-[28vw] leading-none">
           {opponent}
         </span>
       )}
-      <LiveBadge />
+      {tightStrip
+        ? <span className="h-2 w-2 shrink-0 rounded-full bg-red-600" role="img" aria-label="Live" />
+        : <LiveBadge />}
     </div>
   );
 
@@ -144,7 +163,7 @@ export function WatchInfo({ layout, teamName, opponent, score, plays, notice, sh
       {newestFirst.slice(0, narrowRow ? 1 : maxPlays).map((play) => (
         <div
           key={play.id}
-          className={`flex items-center gap-1.5 rounded-full bg-white/10 px-2.5 py-1 text-white text-xs font-semibold animate-in fade-in slide-in-from-left-2 ${narrowRow ? "min-w-0" : "shrink-0"}`}
+          className={`flex bg-white/10 px-2.5 py-1 text-white font-semibold animate-in fade-in slide-in-from-left-2 ${tightStrip ? "min-w-0 flex-col rounded-lg text-[11px] leading-tight" : `items-center gap-1.5 rounded-full text-xs ${narrowRow ? "min-w-0" : "shrink-0"}`}`}
         >
           <span className="shrink-0 text-primary font-bold">{play.label}</span>
           <span className="truncate">{play.playerName}</span>
@@ -169,7 +188,10 @@ export function WatchInfo({ layout, teamName, opponent, score, plays, notice, sh
     const shown = Math.max(0, notice ? maxPlays - 3 : maxPlays);
     return (
       <div className="absolute flex flex-col items-center gap-2 overflow-hidden px-2 py-2" style={box(info)}>
-        <LiveBadge />
+        <div className="flex w-full max-w-40 shrink-0 items-center justify-between">
+          <LiveBadge />
+          {reportButton}
+        </div>
         {score && (
           <div className="flex w-full max-w-40 shrink-0 flex-col gap-1">
             {[
@@ -237,7 +259,7 @@ export function WatchInfo({ layout, teamName, opponent, score, plays, notice, sh
           </div>
           <div className="flex h-12 shrink-0 items-center justify-between gap-2">
             {buttons}
-            <Logo className="h-5 w-auto" />
+            {info.width >= 370 && <Logo className="h-5 w-auto" />}
           </div>
         </div>
       ) : (

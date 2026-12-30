@@ -4,6 +4,7 @@ import { Radio, Users, Loader2, WifiOff, VolumeX, Share2, Check, RefreshCw } fro
 import { getIceServers, liveWsUrl, getLiveStatus, getDailyViewerCredentials, type LiveStatus } from "@/lib/liveStream";
 import { trackEvent } from "@/lib/analytics";
 import { watchLayout } from "@/lib/watchLayout";
+import { hostFeedbackButton, requestFeedback } from "@/lib/feedbackLauncher";
 import { WatchInfo, type WatchNotice } from "@/components/watch-info";
 import DailyIframe from "@daily-co/daily-js";
 
@@ -1099,6 +1100,10 @@ export default function WatchStream() {
       ? { kind: "delay", text: `Video & scoreboard delayed by ${youtubeDelayS}s` }
       : null;
 
+  // The report button moves in with Share and Fill, off the picture.
+  const showsWatchInfo = state === "live" && hasPicture;
+  useEffect(() => (showsWatchInfo ? hostFeedbackButton() : undefined), [showsWatchInfo]);
+
   const toggleFill = () => {
     if (!fillMode) resetZoom();
     setFillMode(!fillMode);
@@ -1132,7 +1137,7 @@ export default function WatchStream() {
       {/* Zoom wrapper — only this element scales */}
       <div
         ref={videoWrapRef}
-        className="w-full h-full flex items-center justify-center will-change-transform"
+        className="relative w-full h-full flex items-center justify-center will-change-transform"
         style={{ transformOrigin: "center center" }}
       >
         {isYoutube ? (
@@ -1162,13 +1167,15 @@ export default function WatchStream() {
           )
         ) : (
           <>
+            {/* Both are taken out of the row: side by side, the hidden video
+                squeezed the snapshot picture into part of the screen. */}
             {/* MJPEG snapshot feed — shown for mobile broadcasters with camera */}
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               ref={mjpegImgRef}
               alt="Live stream"
               onLoad={(e) => updateVideoSize(e.currentTarget.naturalWidth, e.currentTarget.naturalHeight)}
-              className={`w-full h-full ${fillMode ? "object-cover" : "object-contain"} ${isMjpeg && state === "live" ? "" : "hidden"}`}
+              className={`absolute inset-0 w-full h-full ${fillMode ? "object-cover" : "object-contain"} ${isMjpeg && state === "live" ? "" : "hidden"}`}
             />
             <video
               ref={videoRef}
@@ -1176,7 +1183,7 @@ export default function WatchStream() {
               playsInline
               muted={muted}
               onLoadedMetadata={handleVideoSize}
-              className={`w-full h-full ${fillMode ? "object-cover" : "object-contain"} ${!isMjpeg && !scoreOnly && state === "live" ? "" : "invisible"}`}
+              className={`absolute inset-0 w-full h-full ${fillMode ? "object-cover" : "object-contain"} ${!isMjpeg && !scoreOnly && state === "live" ? "" : "invisible"}`}
             />
           </>
         )}
@@ -1194,7 +1201,7 @@ export default function WatchStream() {
         </div>
       )}
 
-      {state === "live" && hasPicture && (
+      {showsWatchInfo && (
         <WatchInfo
           layout={layout}
           teamName={status?.teamName ?? "Team"}
@@ -1204,6 +1211,7 @@ export default function WatchStream() {
           notice={notice}
           shared={shareStatus === "copied"}
           onShare={shareLink}
+          onReport={requestFeedback}
           fill={isYoutube ? undefined : { on: fillMode, onToggle: toggleFill }}
         />
       )}
