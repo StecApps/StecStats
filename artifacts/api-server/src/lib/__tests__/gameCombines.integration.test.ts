@@ -42,7 +42,7 @@ vi.mock("../autoGameReels", () => ({ queueUploadedGameReels: async (id: number) 
 vi.mock("../videoDuration", async (original) => ({ ...(await original<object>()), scheduleVideoDurationProbe: () => {} }));
 
 import { db, gameCombinePartsTable, gameCombinesTable, gameEventsTable, gamesTable, playerGameStatsTable, playersTable, retainedGameFilmsTable, teamsTable, usersTable } from "@workspace/db";
-import { adoptLegacyMerge, refilePlays } from "../gameCombineLegacy";
+import { adoptLegacyMerge, refilePlays, retimePlays } from "../gameCombineLegacy";
 import { applyGameCombineSchema, attachFilmToCombinedPart, combineGames, CombineError, indexJoinedFilms, listCombinedGames, removeLeftoverPieces, restartBrokenReels, retryJoin, runJoinWorkerOnce, separateGame } from "../gameCombines";
 import { makeHlsChunkGcsPath, makeHlsSentinelGcsPath } from "../highlightGenerator";
 import { eventFilmTime } from "../recordingIntegrity";
@@ -315,6 +315,27 @@ describe("a game merged by the old code when only one half had video", () => {
     expect((await plays(one)).map((e) => [e.playerId, e.statField, e.videoTimestampMs])).toEqual([[other.id, "rebounds", 2_000], [other.id, "turnovers", 3_000]]);
     expect(await box()).toEqual(before);
     expect(queued).toEqual([one]);
+  }, 30_000);
+
+  it("moves plays that a phone saved too late, once, and keeps them there", async () => {
+    const one = await saveGame({ film: "red", seconds: 6, plays: [["rebounds", 5_200], ["turnovers", 1_000]] });
+    const two = await saveGame({ film: "blue", seconds: 4, plays: [["rebounds", 1_500]], minutesLater: 40 });
+    await combineGames({ ownerId, primaryGameId: one, secondaryGameIds: [two] });
+    const fix = { gameId: one, partGameId: one, moves: [{ fromMs: 5_200, toMs: 3_100 }] };
+    expect(await retimePlays(fix)).toBe(false); // still joining
+    await runJoinWorkerOnce();
+    const box = await stats(one);
+    const before = await filmTimes(one);
+    expect(before).toContain("rebounds@5200");
+    queued.length = 0;
+    expect(await retimePlays({ ...fix, partGameId: two })).toBe(false); // that part doesn't start the film
+    expect(await retimePlays(fix)).toBe(true);
+    expect(await retimePlays(fix)).toBe(false); // the next server start changes nothing
+    expect((await filmTimes(one)).sort()).toEqual(before.map((t) => t.replace("@5200", "@3100")).sort());
+    expect(await stats(one)).toEqual(box);
+    expect(queued).toEqual([one]);
+    await separateGame(one, ownerId);
+    expect(await filmTimes(one)).toEqual(["turnovers@1000", "rebounds@3100"]);
   }, 30_000);
 
   it("gives joined films an index, also those made before there was one", async () => {

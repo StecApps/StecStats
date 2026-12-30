@@ -6,6 +6,7 @@ import { captureAndInvalidateHighlight, captureAndInvalidateLowlight, cleanupCap
 import { cancelHighlightGeneration } from "./highlightGenerator";
 import { queueUploadedGameReels } from "./autoGameReels";
 import { logger } from "./logger";
+import { eventFilmTime } from "./recordingIntegrity";
 
 /**
  * Games merged by the old code when only the later part had a film. That code
@@ -166,4 +167,54 @@ export async function refileMisfiledPlays(): Promise<void> {
   for (const fix of MISFILED_PLAYS) {
     await refilePlays(fix).catch((err) => logger.error({ err, gameId: fix.gameId }, "Plays could not be moved"));
   }
+}
+
+/**
+ * Plays saved by a phone whose play clock ran ahead of its film (each restart
+ * of the recording added a little). `moves` gives each saved time and the
+ * moment the play really happens in the film, read off the film itself.
+ */
+export type RetimeFix = { gameId: number; partGameId: number; moves: Array<{ fromMs: number; toMs: number }> };
+
+/** Safe to run on every start: a play is moved only while it still has its wrong time. */
+export async function retimePlays(fix: RetimeFix): Promise<boolean> {
+  const { gameId, partGameId } = fix;
+  const moves = new Map(fix.moves.map((m) => [m.fromMs, m.toMs]));
+  const cleanups: Array<() => Promise<unknown>> = [];
+  const done = await db.transaction(async (tx) => {
+    const [game] = await tx.select().from(gamesTable).where(eq(gamesTable.id, gameId)).for("update");
+    const [combine] = await tx.select().from(gameCombinesTable).where(eq(gameCombinesTable.gameId, gameId)).for("update");
+    // A running join rewrites the plays when it finishes, so wait for the next start.
+    if (!game?.ownerId || combine?.status !== "ready") return false;
+    // The times below are film times of the first part, so it has to start the film.
+    const part = (combine.layout as CombineLayout | null)?.parts.find((p) => p.gameId === partGameId);
+    if (part?.filmStartMs !== 0) return false;
+    const events = await tx.select().from(gameEventsTable).where(eq(gameEventsTable.gameId, gameId));
+    const wrong = events.filter((e) => moves.has(eventFilmTime(e.videoTimestampMs, game)));
+    if (!wrong.length) return false;
+    for (const e of wrong) {
+      const filmMs = eventFilmTime(e.videoTimestampMs, game);
+      await tx.update(gameEventsTable).set({ videoTimestampMs: e.videoTimestampMs + moves.get(filmMs)! - filmMs }).where(eq(gameEventsTable.id, e.id));
+    }
+    // Same for the saved part, so Separate or a new join doesn't bring the wrong times back.
+    const [saved] = await tx.select().from(gameCombinePartsTable)
+      .where(and(eq(gameCombinePartsTable.gameId, gameId), eq(gameCombinePartsTable.partGameId, partGameId)));
+    if (saved) {
+      const snapshot = saved.snapshot as PartSnapshot;
+      await tx.update(gameCombinePartsTable).set({
+        snapshot: { ...snapshot, events: snapshot.events.map((e) => ({ ...e, videoTimestampMs: moves.get(e.videoTimestampMs) ?? e.videoTimestampMs })) },
+      }).where(eq(gameCombinePartsTable.id, saved.id));
+    }
+    cancelHighlightGeneration(gameId);
+    const highlight = await captureAndInvalidateHighlight(tx, gameId, game.ownerId);
+    const lowlight = await captureAndInvalidateLowlight(tx, gameId, game.ownerId);
+    cleanups.push(() => cleanupCapturedHighlightDerivatives(highlight), () => cleanupCapturedLowlightDerivatives(lowlight));
+    await tx.update(gamesTable).set(noReels).where(eq(gamesTable.id, gameId));
+    return true;
+  });
+  if (!done) return false;
+  await Promise.allSettled(cleanups.map((run) => run()));
+  await queueUploadedGameReels(gameId).catch((err) => logger.warn({ err, gameId }, "Reels were not queued after moving play times"));
+  logger.info({ gameId }, "Play times moved to where the plays are in the film");
+  return true;
 }
