@@ -43,6 +43,7 @@ import {
 } from "./highlightDerivatives";
 import { hasMp4Index } from "./filmIndex";
 import { logger } from "./logger";
+import { MediaJobQueue, type MediaJobLane } from "./mediaJobQueue";
 import { planProxyChunkBuild } from "./reelChunkPlan";
 import { nativeHighlightClipArgs, NATIVE_HIGHLIGHT_PROBE_ENTRIES, validateNativeHighlightClip } from "./nativeHighlightClip";
 
@@ -1008,6 +1009,7 @@ async function encodeChunksToGcs(
       // Playback HLS is opportunistic background work. Reel proxy generation
       // is foreground work requested by the coach and must not be starved.
       niceLevel: chunkPathFactory ? 10 : 0,
+      lane: chunkPathFactory ? "background" : "requested",
       // A live lease only proves Node is alive. Kill FFmpeg when its own media
       // clock stops so a wedged GCS read cannot occupy the worker indefinitely.
       stallTimeoutMs: 5 * 60 * 1000,
@@ -1876,7 +1878,9 @@ function run(
 // hundred MB per process, and two highlight+lowlight jobs typically start at
 // the same millisecond. This queue ensures only ONE ffmpeg process is spawned
 // at a time, globally, regardless of how many reel jobs are in flight.
-let _ffmpegQueueTail: Promise<void> = Promise.resolve();
+// Reels and joins that someone asked for go ahead of background website copies;
+// a copy that has waited five minutes still gets one turn (see MediaJobQueue).
+const ffmpegQueue = new MediaJobQueue(5 * 60 * 1000);
 
 export function runFfmpegQueued(
   args: string[],
@@ -1884,6 +1888,7 @@ export function runFfmpegQueued(
   signal?: AbortSignal,
   options?: {
     niceLevel?: number;
+    lane?: MediaJobLane;
     stallTimeoutMs?: number;
     onStdout?: (chunk: string) => boolean;
     stdoutDestination?: Writable;
@@ -1891,25 +1896,25 @@ export function runFfmpegQueued(
     onStarted?: () => Promise<void>;
   },
 ): Promise<string> {
-  let unlock!: () => void;
-  const token = new Promise<void>((r) => { unlock = r; });
-  const prev = _ffmpegQueueTail;
-  _ffmpegQueueTail = token;
   // Background playback work stays at reduced priority, while user-requested
   // reel work can opt into normal priority. Even nice -n 10 can starve on a
   // single-vCPU production worker under frequent mobile polling.
   const niceLevel = options?.niceLevel ?? 10;
-  return prev.then(async () => {
-    if (signal?.aborted) throw new HighlightError("Cancelled");
-    await options?.onStarted?.();
-    return run(
-      "nice",
-      ["-n", String(niceLevel), "ffmpeg", ...args],
-      timeoutMs,
-      signal,
-      options,
-    );
-  }).finally(unlock);
+  return ffmpegQueue.acquire(options?.lane).then(async (release) => {
+    try {
+      if (signal?.aborted) throw new HighlightError("Cancelled");
+      await options?.onStarted?.();
+      return await run(
+        "nice",
+        ["-n", String(niceLevel), "ffmpeg", ...args],
+        timeoutMs,
+        signal,
+        options,
+      );
+    } finally {
+      release();
+    }
+  });
 }
 
 // Module-level reel-generation serializer.
