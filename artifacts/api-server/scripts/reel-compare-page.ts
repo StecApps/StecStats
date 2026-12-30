@@ -35,8 +35,9 @@ const $=s=>document.querySelector(s),a=$('#a'),b=$('#b'),stage=$('#stage'),start
 const cut=v=>{stage.style.setProperty('--cut',v+'%');$('#cut').value=v;$('#ta').hidden=v<12;$('#tb').hidden=v>88};
 $('#cut').oninput=e=>cut(+e.target.value);document.querySelectorAll('[data-cut]').forEach(x=>x.onclick=()=>cut(+x.dataset.cut));
 const match=t=>{let i=starts.length-1;while(i>0&&starts[i]>t)i--;return Math.min(sharp[i]+t-starts[i],(sharp[i+1]??1e9)-.04)};
+const settle=()=>{b.currentTime=match(a.currentTime)};a.onseeked=()=>{if(!want)settle()};
 const ready=()=>a.readyState>2&&b.readyState>2&&!a.seeking&&!b.seeking;
-const tick=()=>{const ok=ready();$('#wait').hidden=ok||!want;if(want&&ok){if(Math.abs(match(a.currentTime)-b.currentTime)>(a.paused?.02:.12))b.currentTime=match(a.currentTime);else if(a.paused){a.play().catch(()=>{want=false});b.play().catch(()=>{})}}else if(!a.paused){a.pause();b.pause()}$('#play').textContent=want?'Pause':'Play'};
+const tick=()=>{const ok=ready();$('#wait').hidden=ok||!want;if(want&&ok){const off=match(a.currentTime)-b.currentTime;b.playbackRate=Math.abs(off)<.015?1:1+Math.max(-.2,Math.min(.2,off));if(Math.abs(off)>.3)settle();else if(a.paused){a.play().catch(()=>{want=false});b.play().catch(()=>{})}}else if(!a.paused){a.pause();b.pause();if(!want)settle()}$('#play').textContent=want?'Pause':'Play'};
 setInterval(tick,100);
 const go=t=>{t+=.05;a.currentTime=t;b.currentTime=match(t)};
 $('#play').onclick=()=>{want=!want;if(want){a.play().catch(()=>{});b.play().catch(()=>{})}tick()};
