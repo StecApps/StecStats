@@ -313,25 +313,6 @@ export default function RecordGame() {
     return `stec-highlights-${opp || "game"}.mp4`;
   };
 
-  // Prefetch the highlight video into memory as soon as it's ready, so Share
-  // has zero network delay between the tap and calling navigator.share().
-  // iOS Safari revokes the "user activation" needed for share() if too much
-  // time passes after the tap — awaiting a fetch first was silently breaking
-  // Share on iPhone/iPad, where it looked like the button did nothing.
-  useEffect(() => {
-    if (highlight?.status !== "ready" || !highlight.highlightObjectPath) return;
-    const path = highlight.highlightObjectPath;
-    if (highlightBlobCacheRef.current?.path === path) return;
-    let cancelled = false;
-    fetch(videoObjectSrc(path))
-      .then((res) => (res.ok ? res.blob() : null))
-      .then((blob) => {
-        if (!cancelled && blob) highlightBlobCacheRef.current = { path, blob };
-      })
-      .catch(() => {});
-    return () => { cancelled = true; };
-  }, [highlight?.status, highlight?.highlightObjectPath]);
-
   // The server only reports processing/ready/failed — not a real completion
   // percentage, since duration depends on video length and how many
   // highlight-worthy moments were tagged. Ticking a clock while "processing"
@@ -422,7 +403,6 @@ export default function RecordGame() {
 
   const handleGenerateHighlight = async () => {
     if (!gameId) return;
-    highlightBlobCacheRef.current = null;
     setIsGeneratingHighlight(true);
     // Record which track is being used so the ready state can display it
     const trackUsed = highlightMusicTrack;
@@ -458,16 +438,11 @@ export default function RecordGame() {
   const handleDownloadHighlight = () => {
     if (billingStatus?.plan === "free") { navigate("/pricing?context=highlight"); return; }
     if (!highlight?.highlightObjectPath) return;
-    const cached = highlightBlobCacheRef.current;
     const a = document.createElement("a");
-    if (cached && cached.path === highlight.highlightObjectPath) {
-      a.href = URL.createObjectURL(cached.blob);
-    } else {
-      // Ask the server to send Content-Disposition: attachment so browsers
-      // that ignore the `download` attribute (notably iOS Safari) still
-      // offer to save the file instead of just playing it inline.
-      a.href = videoObjectSrc(highlight.highlightObjectPath, highlightFileName());
-    }
+    // Ask the server to send Content-Disposition: attachment so browsers
+    // that ignore the `download` attribute (notably iOS Safari) still
+    // offer to save the file instead of just playing it inline.
+    a.href = videoObjectSrc(highlight.highlightObjectPath, highlightFileName());
     a.download = highlightFileName();
     document.body.appendChild(a);
     a.click();
@@ -476,7 +451,6 @@ export default function RecordGame() {
       asset_type: "highlight",
       music_selected: Boolean(highlightLastUsedTrack),
     });
-    if (cached) setTimeout(() => URL.revokeObjectURL(a.href), 10000);
   };
 
   const [preparedShare, setPreparedShare] = useState<{ gameId: number; token: string } | null>(null);
@@ -547,7 +521,6 @@ export default function RecordGame() {
 
   const handleGenerateLowlight = async () => {
     if (!gameId) return;
-    lowlightBlobCacheRef.current = null;
     setIsGeneratingLowlight(true);
     // Record which track is being used so the ready state can display it
     const trackUsed = lowlightMusicTrack;
@@ -582,18 +555,12 @@ export default function RecordGame() {
 
   const handleDownloadLowlight = () => {
     if (!lowlight?.lowlightObjectPath) return;
-    const cached = lowlightBlobCacheRef.current;
     const a = document.createElement("a");
-    if (cached && cached.path === lowlight.lowlightObjectPath) {
-      a.href = URL.createObjectURL(cached.blob);
-    } else {
-      a.href = videoObjectSrc(lowlight.lowlightObjectPath, lowlightFileName());
-    }
+    a.href = videoObjectSrc(lowlight.lowlightObjectPath, lowlightFileName());
     a.download = lowlightFileName();
     document.body.appendChild(a);
     a.click();
     a.remove();
-    if (cached) setTimeout(() => URL.revokeObjectURL(a.href), 10000);
   };
 
   const handleShareLowlight = async () => {
@@ -688,8 +655,6 @@ export default function RecordGame() {
   const [isRepairing, setIsRepairing] = useState(false);
   const [repairError, setRepairError] = useState<string | null>(null);
   const [sidelineMode, setSidelineMode] = useState(false);
-  const highlightBlobCacheRef = useRef<{ path: string; blob: Blob } | null>(null);
-  const lowlightBlobCacheRef = useRef<{ path: string; blob: Blob } | null>(null);
   const [isPreparingShare, setIsPreparingShare] = useState(false);
   const [isPreparingLowlightShare, setIsPreparingLowlightShare] = useState(false);
 

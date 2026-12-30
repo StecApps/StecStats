@@ -357,8 +357,14 @@ const LOGO_FILE = path.resolve(__dirname, "..", "assets", "watermark.png");
 // Shared by highlight and lowlight windows, relative to the stored video tag.
 // Timestamp offsets/halftime mapping are applied separately in buildSegments.
 const PRE_SECONDS = 9;
-// Free throws intentionally stay shorter: three-second lead-in, one-second tail.
-export const FREE_THROW_CLIP_SECONDS = 4;
+// Free throws are tapped well after the ball drops: on real games a three-second
+// lead-in began once the first shot was already over. Eight seconds keeps the
+// release in frame and still leaves paired attempts (13s+ apart) as two clips.
+const FREE_THROW_PRE_SECONDS = 8;
+// Lead-in always kept, even when another play was tapped just before.
+const FREE_THROW_MIN_PRE_SECONDS = 3;
+const FREE_THROW_POST_SECONDS = 1;
+export const FREE_THROW_CLIP_SECONDS = FREE_THROW_PRE_SECONDS + FREE_THROW_POST_SECONDS;
 const POST_SECONDS = 2;
 
 // Hard cap on a single (merged) segment's length. buildSegments merges
@@ -2168,14 +2174,19 @@ export function buildSegments(
       ? Math.max(0.001, duration - END_EVENT_INSET_MS / 1000)
       : rawTimeSec;
     const freeThrow = e.statField === "ftMade" || e.statField === "ftAttempted";
-    const start = Math.max(0, t - (freeThrow ? FREE_THROW_CLIP_SECONDS - 1 : PRE_SECONDS));
-    const end = Math.min(duration, t + (freeThrow ? 1 : POST_SECONDS));
+    const end = Math.min(duration, t + (freeThrow ? FREE_THROW_POST_SECONDS : POST_SECONDS));
+    const last = segments[segments.length - 1];
+    const lastIsFreeThrow = last?.moments.every(m => /FT Made|FT Miss|Free Throw/i.test(m.caption));
+    let start = Math.max(0, t - (freeThrow ? FREE_THROW_PRE_SECONDS : PRE_SECONDS));
+    if (freeThrow && last && !lastIsFreeThrow) {
+      // Don't replay the basket or rebound that was tapped just before.
+      const previousTap = last.moments[last.moments.length - 1].timeSec;
+      start = Math.max(0, Math.min(t - FREE_THROW_MIN_PRE_SECONDS, Math.max(start, previousTap)));
+    }
     if (end - start < 0.5) continue;
     const label = STAT_LABELS[e.statField] ?? e.statField;
     const name = nameById.get(e.playerId) ?? "Player";
     const moment: Moment = { timeSec: t, caption: `${name} \u2014 ${label}` };
-    const last = segments[segments.length - 1];
-    const lastIsFreeThrow = last?.moments.every(m => /FT Made|FT Miss|Free Throw/i.test(m.caption));
     // Keep FT windows separate from normal plays. A free throw can overlap
     // the made basket's normal window in an and-one; preserve its own short
     // clip rather than absorbing it into (or clipping it against) the basket.
