@@ -96,6 +96,7 @@ import { noteSavedGame } from '@/lib/notificationTiming';
 import {
   createVideoTimelineClock,
   readVideoTimelineMs,
+  finishVideoTimelineSegment,
   startVideoTimelineSegment,
   stopVideoTimelineSegment,
 } from '@/lib/videoTimelineClock';
@@ -2566,7 +2567,7 @@ export default function ScorekeeperScreen() {
       addRecordedUri(event.uri);
       recordingStartedRef.current = false;
       nativeRecordingActiveRef.current = false;
-      stopVideoTimelineSegment(videoTimelineClockRef.current, event.timestampMs);
+      finishVideoTimelineSegment(videoTimelineClockRef.current, event, event.timestampMs);
       if (event.reason === 'lifecycle') {
         lifecycleInterruptedRef.current = true;
         lifecycleFinalizedRef.current = true;
