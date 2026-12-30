@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useParams } from "wouter";
-import { Radio, Users, Loader2, WifiOff, VolumeX, Share2, Check, X, RotateCw, Maximize2, Minimize2, RefreshCw, AlertTriangle } from "lucide-react";
+import { Radio, Users, Loader2, WifiOff, VolumeX, Share2, Check, RefreshCw } from "lucide-react";
 import { getIceServers, liveWsUrl, getLiveStatus, getDailyViewerCredentials, type LiveStatus } from "@/lib/liveStream";
 import { trackEvent } from "@/lib/analytics";
+import { watchLayout } from "@/lib/watchLayout";
+import { WatchInfo, type WatchNotice } from "@/components/watch-info";
 import DailyIframe from "@daily-co/daily-js";
 
 type ConnectionState = "connecting" | "waiting-for-broadcaster" | "live" | "reconnecting" | "ended" | "not-found";
@@ -142,6 +144,9 @@ export default function WatchStream() {
   // handling never triggers a React re-render.
   const videoWrapRef = useRef<HTMLDivElement | null>(null);
   const zoomRef = useRef(1);
+  // Only whether it is zoomed at all: the score and plays give up the space
+  // around the picture while it's enlarged. Changes at most once per gesture.
+  const [zoomed, setZoomed] = useState(false);
   const panRef = useRef({ x: 0, y: 0 });
   const pinchStartDistRef = useRef<number | null>(null);
   const panStartRef = useRef<{ x: number; y: number } | null>(null);
@@ -190,6 +195,7 @@ export default function WatchStream() {
     const z = zoomRef.current;
     const { x, y } = panRef.current;
     el.style.transform = z === 1 ? "" : `scale(${z}) translate(${x}px,${y}px)`;
+    setZoomed(z > 1);
   };
 
   const resetZoom = () => {
@@ -270,17 +276,14 @@ export default function WatchStream() {
     return () => ro.disconnect();
   }, []);
 
-  // Compute how many px of black bar sit on each axis when the video is
-  // object-contain inside the container. Both values are 0 when the video
-  // aspect ratio matches the container (one axis will always be 0).
-  const { letterboxTop, letterboxLeft } = useMemo(() => {
-    if (!videoNativeSize || fillMode) return { letterboxTop: 0, letterboxLeft: 0 };
-    const scale = Math.min(containerSize.w / videoNativeSize.width, containerSize.h / videoNativeSize.height);
-    return {
-      letterboxTop: Math.max(0, (containerSize.h - videoNativeSize.height * scale) / 2),
-      letterboxLeft: Math.max(0, (containerSize.w - videoNativeSize.width * scale) / 2),
-    };
-  }, [videoNativeSize, containerSize, fillMode]);
+  const layout = useMemo(
+    () => watchLayout(
+      { width: containerSize.w, height: containerSize.h },
+      videoNativeSize,
+      { fill: fillMode, zoomed },
+    ),
+    [videoNativeSize, containerSize, fillMode, zoomed],
+  );
 
   useEffect(() => {
     if (typeof window === "undefined" || !window.matchMedia) return;
@@ -354,12 +357,27 @@ export default function WatchStream() {
     });
   };
 
-  const handleLoadedMetadata = () => {
-    const v = videoRef.current;
-    if (v && v.videoWidth > 0 && v.videoHeight > 0) {
-      setVideoNativeSize({ width: v.videoWidth, height: v.videoHeight });
-    }
+  // Keeps the same object when nothing changed: MJPEG calls this every frame.
+  const updateVideoSize = (width: number, height: number) => {
+    if (width <= 0 || height <= 0) return;
+    setVideoNativeSize((prev) =>
+      prev && prev.width === width && prev.height === height ? prev : { width, height }
+    );
   };
+
+  const handleVideoSize = () => {
+    const v = videoRef.current;
+    if (v) updateVideoSize(v.videoWidth, v.videoHeight);
+  };
+
+  // A live track can change shape without new metadata (the coach turns the
+  // phone, or the connection drops to a smaller picture).
+  useEffect(() => {
+    const v = videoRef.current;
+    if (!v) return;
+    v.addEventListener("resize", handleVideoSize);
+    return () => v.removeEventListener("resize", handleVideoSize);
+  }, [status?.videoMode]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const dismissRotateTip = () => setRotateTipDismissed(true);
 
@@ -1054,25 +1072,74 @@ export default function WatchStream() {
     if (state === "live") attachStream();
   }, [state]);
 
+  const isYoutube = status?.videoMode === "youtube";
+  const hasPicture = !scoreOnly || isMjpeg;
+  const youtubeDelayS = isYoutube ? Math.round((status?.scoreboardDelayMs ?? 0) / 1000) : 0;
+
+  // One message at a time, most urgent first. It goes with the plays, off the
+  // picture.
+  const notice: WatchNotice | null =
+    broadcasterReconnecting
+      ? { kind: "reconnecting", text: "Coach signal reconnecting…" }
+      : turnRelayDown && !turnBannerDismissed
+      ? {
+          kind: "network",
+          text: "Your network may be blocking this stream — try switching to mobile data if the video freezes.",
+          shortText: "Video freezing? Try mobile data.",
+          onDismiss: () => setTurnBannerDismissed(true),
+        }
+      : showRotateTip
+      ? {
+          kind: "rotate",
+          text: `Turn your phone to ${isVideoPortrait ? "portrait" : "landscape"} to see the full video.`,
+          shortText: `Turn your phone to ${isVideoPortrait ? "portrait" : "landscape"}.`,
+          onDismiss: dismissRotateTip,
+        }
+      : youtubeDelayS > 0
+      ? { kind: "delay", text: `Video & scoreboard delayed by ${youtubeDelayS}s` }
+      : null;
+
+  const toggleFill = () => {
+    if (!fillMode) resetZoom();
+    setFillMode(!fillMode);
+  };
+
   return (
     <div
-      ref={containerRef}
-      className="fixed inset-0 bg-black flex items-center justify-center overflow-hidden"
+      className="fixed inset-0 bg-black overflow-hidden"
       style={{ touchAction: "none" }}
       onTouchStart={handleTouchStart}
       onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}
     >
-      {/* Zoom wrapper — only this element scales; all overlays stay fixed above it */}
+      {/* Everything below is placed inside this box, clear of notches and bars. */}
+      <div
+        ref={containerRef}
+        className="absolute"
+        style={{
+          top: "env(safe-area-inset-top)",
+          right: "env(safe-area-inset-right)",
+          bottom: "env(safe-area-inset-bottom)",
+          left: "env(safe-area-inset-left)",
+        }}
+      >
+      {/* The picture never leaves this box, not even zoomed in, so it can't
+          slide under the score or the plays. */}
+      <div
+        className="absolute overflow-hidden"
+        style={{ left: layout.stage.x, top: layout.stage.y, width: layout.stage.width, height: layout.stage.height }}
+      >
+      {/* Zoom wrapper — only this element scales */}
       <div
         ref={videoWrapRef}
         className="w-full h-full flex items-center justify-center will-change-transform"
         style={{ transformOrigin: "center center" }}
       >
-        {status?.videoMode === "youtube" ? (
+        {isYoutube ? (
           status.youtubeVideoId ? (
             <iframe
-              className={`w-full h-full border-0 pointer-events-auto ${state === "live" ? "" : "invisible"}`}
+              className={`border-0 pointer-events-auto ${state === "live" ? "" : "invisible"}`}
+              style={{ width: layout.picture.width, height: layout.picture.height }}
               src={`https://www.youtube-nocookie.com/embed/${status.youtubeVideoId}?autoplay=1&mute=1&playsinline=1&controls=1`}
               title="Live Stream"
               allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
@@ -1100,6 +1167,7 @@ export default function WatchStream() {
             <img
               ref={mjpegImgRef}
               alt="Live stream"
+              onLoad={(e) => updateVideoSize(e.currentTarget.naturalWidth, e.currentTarget.naturalHeight)}
               className={`w-full h-full ${fillMode ? "object-cover" : "object-contain"} ${isMjpeg && state === "live" ? "" : "hidden"}`}
             />
             <video
@@ -1107,14 +1175,16 @@ export default function WatchStream() {
               autoPlay
               playsInline
               muted={muted}
-              onLoadedMetadata={handleLoadedMetadata}
+              onLoadedMetadata={handleVideoSize}
               className={`w-full h-full ${fillMode ? "object-cover" : "object-contain"} ${!isMjpeg && !scoreOnly && state === "live" ? "" : "invisible"}`}
             />
           </>
         )}
       </div>
+      </div>
 
-      {broadcasterReconnecting && (
+      {/* With a live picture this message goes with the plays instead. */}
+      {broadcasterReconnecting && !(state === "live" && hasPicture) && (
         <div
           className="absolute inset-x-3 z-20 flex items-center gap-2 rounded-lg bg-black/75 px-3 py-2 text-white backdrop-blur-sm shadow-lg"
           style={{ top: "calc(env(safe-area-inset-top) + 0.75rem)" }}
@@ -1124,196 +1194,41 @@ export default function WatchStream() {
         </div>
       )}
 
-      {state === "live" && turnRelayDown && !turnBannerDismissed && (
-        <div
-          className="absolute inset-x-3 z-20 flex items-start justify-between gap-3 rounded-lg bg-amber-500/90 px-3 py-2.5 text-amber-950 backdrop-blur-sm shadow-lg"
-          style={{ top: "calc(env(safe-area-inset-top) + 0.75rem)" }}
-        >
-          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-          <span className="flex-1 text-xs font-semibold leading-snug">
-            Your network may be blocking this stream — try switching to mobile data if the video freezes.
-          </span>
-          <button
-            type="button"
-            onClick={() => setTurnBannerDismissed(true)}
-            className="shrink-0 rounded-full p-0.5 hover:bg-amber-700/20 transition-colors"
-            aria-label="Dismiss warning"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
+      {state === "live" && hasPicture && (
+        <WatchInfo
+          layout={layout}
+          teamName={status?.teamName ?? "Team"}
+          opponent={status?.opponent ?? "Opponent"}
+          score={scoreboard}
+          plays={statEvents}
+          notice={notice}
+          shared={shareStatus === "copied"}
+          onShare={shareLink}
+          fill={isYoutube ? undefined : { on: fillMode, onToggle: toggleFill }}
+        />
       )}
 
-      {state === "live" && showRotateTip && !scoreOnly && (
-        <div
-          className="absolute inset-x-3 z-10 flex items-center justify-between gap-3 rounded-lg bg-black/70 px-3 py-2 text-white backdrop-blur-sm"
-          style={{ bottom: "calc(env(safe-area-inset-bottom) + 4rem)" }}
+      {state === "live" && !hasPicture && (
+        <button
+          onClick={shareLink}
+          className="absolute left-3 bottom-3 flex items-center gap-1.5 rounded-full bg-white/10 text-white text-sm font-semibold px-4 py-2 hover:bg-white/20 transition-colors"
         >
-          <span className="flex items-center gap-2 text-xs font-medium">
-            <RotateCw className="w-4 h-4 shrink-0" />
-            Turn your phone to {isVideoPortrait ? "portrait" : "landscape"} to see the full video.
-          </span>
-          <button
-            type="button"
-            onClick={dismissRotateTip}
-            className="shrink-0 rounded-full p-1 hover:bg-white/20"
-            aria-label="Dismiss tip"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
+          {shareStatus === "copied"
+            ? <><Check className="w-4 h-4 text-green-400" /> Copied!</>
+            : <><Share2 className="w-4 h-4" /> Share</>}
+        </button>
       )}
 
-      {state === "live" && scoreboard && (!scoreOnly || isMjpeg) && (() => {
-        // Decide which black bar to anchor the scoreboard in.
-        // Priority: top bar (most legible) → left bar → minimal safe-area strip.
-        // The container div is sized to exactly the available black space so
-        // items-center vertically centers the pill within it.
-        const MIN_BAR = 32; // px — minimum bar size worth using
-        const useTopBar = letterboxTop >= MIN_BAR;
-        const useLeftBar = !useTopBar && letterboxLeft >= 80;
-
-        if (useLeftBar) {
-          // Portrait video on landscape device: side bars only.
-          // Stack score vertically in the left black bar.
-          return (
-            <div
-              className="absolute top-0 bottom-0 left-0 flex flex-col items-center justify-center gap-1 pointer-events-none py-4"
-              style={{ width: `${Math.round(letterboxLeft)}px` }}
-            >
-              <span className="font-display font-bold text-2xl tabular-nums text-primary leading-none drop-shadow-[0_0_8px_hsl(var(--primary)/0.7)]">
-                {scoreboard.teamScore}
-              </span>
-              <span className="text-white/40 text-xs font-bold leading-none">vs</span>
-              <span className="font-display font-bold text-2xl tabular-nums text-white leading-none">
-                {scoreboard.opponentScore}
-              </span>
-              <span className="mt-1 flex items-center gap-0.5 rounded-full bg-red-600/90 px-1.5 py-0.5 text-[9px] font-bold text-white">
-                <Radio className="w-2.5 h-2.5" /> LIVE
-              </span>
-            </div>
-          );
-        }
-
-        // Top bar (or minimal strip when no bar at all).
-        const barHeight = useTopBar
-          ? Math.round(letterboxTop)
-          : 0; // 0 → wrapper uses safe-area padding only
-        return (
-          <div
-            className="absolute top-0 left-0 right-0 flex justify-center items-center pointer-events-none"
-            style={useTopBar
-              ? { height: `${barHeight}px` }
-              : { paddingTop: "env(safe-area-inset-top)", paddingBottom: "0.5rem" }}
-          >
-            {/* Compact score pill — deliberately smaller than the old design
-                so it never crowds the actual video content. */}
-            <div className="flex items-center gap-2 rounded-xl border border-white/15 bg-black/85 px-3 py-1.5 backdrop-blur-md shadow-[0_4px_20px_rgba(0,0,0,0.65)]">
-              <span className="font-display font-bold uppercase tracking-wide text-white/90 text-xs truncate max-w-[22vw] text-right leading-none">
-                {(status?.teamName ?? "Team").slice(0, 12)}
-              </span>
-              <span className="font-display font-bold text-xl tabular-nums shrink-0 text-primary leading-none drop-shadow-[0_0_8px_hsl(var(--primary)/0.6)]">
-                {scoreboard.teamScore}<span className="mx-1 text-white/35 text-base">-</span>{scoreboard.opponentScore}
-              </span>
-              <span className="font-display font-bold uppercase tracking-wide text-white/90 text-xs truncate max-w-[22vw] text-left leading-none">
-                {(status?.opponent ?? "Opp").slice(0, 12)}
-              </span>
-              <span className="flex items-center gap-0.5 rounded-full bg-red-600/90 px-1.5 py-0.5 text-[9px] font-bold text-white shrink-0 ml-0.5">
-                <Radio className="w-2.5 h-2.5" /> LIVE
-              </span>
-            </div>
-          </div>
-        );
-      })()}
-
-      {state === "live" && statEvents.length > 0 && (!scoreOnly || isMjpeg) && (() => {
-        // Mirror the scoreboard logic: put stat pills in whichever black bar
-        // is available so they never land on top of court action.
-        const MIN_LEFT_BAR = 80;
-        const inLeftBar = letterboxLeft >= MIN_LEFT_BAR;
-        const inTopBar = !inLeftBar && letterboxTop >= 32;
-
-        const style: React.CSSProperties = inLeftBar
-          ? {
-              // Stack inside the left side bar, below any overlapping controls
-              left: 4,
-              top: "50%",
-              transform: "translateY(-50%)",
-              width: Math.round(letterboxLeft) - 8,
-              maxWidth: Math.round(letterboxLeft) - 8,
-            }
-          : inTopBar
-          ? {
-              // Below the scoreboard in the top bar
-              left: 8,
-              top: Math.round(letterboxTop) + 4,
-              maxWidth: "90%",
-            }
-          : {
-              // No good black space — float just inside the top of the video
-              left: 8,
-              top: 64,
-              maxWidth: "75%",
-            };
-
-        return (
-          <div className="absolute flex flex-col gap-1 pointer-events-none" style={style}>
-            {statEvents.slice(-4).map((ev) => (
-              <div
-                key={ev.id}
-                className="flex items-center gap-1 rounded-full bg-black/70 backdrop-blur-sm px-2.5 py-1 text-white text-[11px] font-semibold shadow-md animate-in fade-in slide-in-from-left-2"
-              >
-                <span className="text-primary font-bold">{ev.label}</span>
-                <span className="truncate">{ev.playerName}</span>
-              </div>
-            ))}
-          </div>
-        );
-      })()}
-
-      {state === "live" && (
-        <div
-          className="absolute left-3 right-3 flex items-center justify-between gap-2"
-          style={{ bottom: "calc(env(safe-area-inset-bottom) + 0.75rem)" }}
-        >
-          <div className="flex items-center gap-2">
-            <button
-              onClick={shareLink}
-              className="flex items-center gap-1.5 rounded-full bg-black/70 text-white text-sm font-semibold px-4 py-2 backdrop-blur-sm hover:bg-black/80 transition-colors pointer-events-auto"
-            >
-              {shareStatus === "copied"
-                ? <><Check className="w-4 h-4 text-green-400" /> Copied!</>
-                : <><Share2 className="w-4 h-4" /> Share</>}
-            </button>
-            {!scoreOnly && status?.videoMode !== "youtube" && (
-              <button
-                onClick={() => {
-                  setFillMode(prev => {
-                    if (!prev) resetZoom();
-                    return !prev;
-                  });
-                }}
-                className="flex items-center gap-1.5 rounded-full bg-black/70 text-white text-sm font-semibold px-4 py-2 backdrop-blur-sm hover:bg-black/80 transition-colors pointer-events-auto"
-                title={fillMode ? "Show full frame" : "Fill screen"}
-              >
-                {fillMode
-                  ? <><Minimize2 className="w-4 h-4" /> Fit</>
-                  : <><Maximize2 className="w-4 h-4" /> Fill</>}
-              </button>
-            )}
-          </div>
-          {status?.videoMode === "youtube" && status.scoreboardDelayMs !== undefined && status.scoreboardDelayMs > 0 && (
-            <div className="rounded-full bg-black/70 px-3 py-1.5 text-[11px] font-medium text-white/90 backdrop-blur-sm pointer-events-auto">
-              Video &amp; scoreboard delayed by {Math.round(status.scoreboardDelayMs / 1000)}s
-            </div>
-          )}
-        </div>
-      )}
-
-      {state === "live" && muted && !scoreOnly && status?.videoMode !== "youtube" && (
+      {state === "live" && muted && !scoreOnly && !isYoutube && (
         <button
           onClick={unmute}
-          className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/40 backdrop-blur-sm z-10"
+          className="absolute flex flex-col items-center justify-center bg-black/40 backdrop-blur-sm z-10"
+          style={{
+            left: layout.picture.x,
+            top: layout.picture.y,
+            width: layout.picture.width,
+            height: layout.picture.height,
+          }}
           aria-label="Tap to unmute"
         >
           <div className="flex flex-col items-center gap-3 rounded-2xl bg-black/70 px-8 py-6 text-white backdrop-blur-md">
@@ -1375,7 +1290,8 @@ export default function WatchStream() {
         </div>
       )}
 
-      {/* Branding watermark — always visible in corner */}
+      {/* Branding — with a live picture it sits next to the buttons instead */}
+      {!(state === "live" && hasPicture) && (
       <a
         href="https://stecstats.com"
         target="_blank"
@@ -1389,6 +1305,7 @@ export default function WatchStream() {
           className="h-7 w-auto object-contain opacity-60 hover:opacity-90 transition-opacity drop-shadow-[0_1px_4px_rgba(0,0,0,0.8)]"
         />
       </a>
+      )}
 
       {state !== "live" && (
         <div className="absolute inset-0 text-center text-white/80 flex flex-col items-center justify-center gap-3 p-6">
@@ -1585,6 +1502,7 @@ export default function WatchStream() {
           <p className="text-xs text-white/40 mt-4">No account needed to watch.</p>
         </div>
       )}
+      </div>
     </div>
   );
 }
