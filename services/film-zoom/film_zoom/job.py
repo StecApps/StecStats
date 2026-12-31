@@ -35,9 +35,9 @@ def choose(a: Analysis, settings: dict) -> tuple[np.ndarray, str | None]:
                 f"The phone moved at {clock(moved)}, so the court outline was only used up to there.")
     teams = [t for t in settings.get("teams") or [] if t in NAMES]
     if teams:
-        return plan(a, teams), None
+        return plan(a, teams, turned=True), None
     teams = suggest_teams(a)
-    return plan(a, teams), f"Jersey colors picked from the film: {' and '.join(teams)}." if teams else None
+    return plan(a, teams, turned=True), f"Jersey colors picked from the film: {' and '.join(teams)}." if teams else None
 
 
 def make(film: str, out: str, settings: dict, start: float = 0, stop: float | None = None,

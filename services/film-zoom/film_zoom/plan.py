@@ -15,6 +15,7 @@ from .colors import match, suggest
 SHAPE = 16 / 9
 MAX_ZOOM = 3.0
 PIECE, OVERLAP = 60.0, 6.0      # seconds; long films are planned in pieces that overlap
+FILMER = 0.5                    # how much to trust where a person turning the phone was pointing it
 MOVED = 0.05                    # the phone counts as moved after this share of the picture's width
 
 
@@ -153,7 +154,7 @@ def _weighted(values: np.ndarray, weights: np.ndarray, at) -> np.ndarray:
     return np.interp(np.array(at) * total[-1], total - .5 * weights[order], values[order])
 
 
-def _plan_piece(a: Analysis, teams: Sequence[str], outline: np.ndarray | None, outline_until: float) -> np.ndarray:
+def _plan_piece(a: Analysis, teams: Sequence[str], outline: np.ndarray | None, outline_until: float, turned: bool) -> np.ndarray:
     n, t = len(a.times), a.times
     spacing = float(np.median(np.diff(t))) if n > 1 else .05
     widest = min(UNITS, a.height * SHAPE)
@@ -192,7 +193,10 @@ def _plan_piece(a: Analysis, teams: Sequence[str], outline: np.ndarray | None, o
             tall = _weighted(crowd[:, 3], wc, [.6])[0]
             feet = _weighted(crowd[:, 2], wc, [.7])[0]
             wide = np.clip(max(right - left + 1.4 * tall, tall * 3.3 * SHAPE), UNITS / MAX_ZOOM * scale[i], widest * scale[i])
-            aim[i] = (.25 * (left + right) + .5 * np.average(now[:, 1], weights=w), feet - .29 * wide / SHAPE, wide)
+            across = .25 * (left + right) + .5 * np.average(now[:, 1], weights=w)
+            if turned:
+                across += FILMER * (_place(world[i], UNITS / 2, a.height / 2)[0] - across)
+            aim[i] = (across, feet - .29 * wide / SHAPE, wide)
     _fill_gaps(aim, t, world, scale, a.height, widest)
     x = _smooth(aim[:, 0], .9, .7, spacing)
     y = _smooth(aim[:, 1], 1.4, 1.0, spacing)
@@ -232,10 +236,11 @@ def _smooth(values, median_s, blur_s, spacing):
 
 
 def plan(a: Analysis, teams: Sequence[str] = (), outline: Sequence[Sequence[float]] | None = None,
-         outline_until: float = float("inf")) -> np.ndarray:
+         outline_until: float = float("inf"), turned: bool = False) -> np.ndarray:
     """One row per measured frame: middle x, middle y and width of the zoomed picture.
 
-    outline: court corners as shares of the picture (0 to 1), tapped on the first picture.
+    outline: court corners as shares of the picture (0 to 1), for a phone that stays still.
+    turned: someone held the phone and turned it toward the play, so where they pointed it counts too.
     """
     corners = None if outline is None else np.array(outline, float) * (UNITS, a.height)
     n = len(a.times)
@@ -249,7 +254,7 @@ def plan(a: Analysis, teams: Sequence[str] = (), outline: Sequence[Sequence[floa
             t = a.times[i:j]
             # Pieces fade into each other over the overlap, so the join cannot be seen.
             fade = np.clip(np.minimum(t - (start - OVERLAP / 2), start + PIECE + OVERLAP / 2 - t) / OVERLAP, 1e-6, 1)[:, None]
-            total[i:j] += fade * _plan_piece(a.part(i, j), teams, corners, outline_until)
+            total[i:j] += fade * _plan_piece(a.part(i, j), teams, corners, outline_until, turned)
             weight[i:j] += fade
         start += PIECE
         if start > a.times[-1]:

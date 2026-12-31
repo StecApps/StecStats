@@ -46,6 +46,11 @@ class Following(unittest.TestCase):
         world = plan(a)[:, 0] - np.array([shake(t) for t in a.times])    # what the viewer sees move
         self.assertLess(np.abs(np.diff(world, 2)).max(), 3)
 
+    def test_a_turned_phone_says_where_the_play_is(self):
+        # Two groups move. The person filming turned the phone so one of them is in the middle.
+        a = game(15, [runner(600 + 40 * k, at=k) for k in range(4)] + [runner(1300 + 40 * k, at=k) for k in range(4)], phone=lambda t: 300)
+        self.assertLess(np.median(plan(a, turned=True)[:, 0]), np.median(plan(a)[:, 0]) - 50)
+
     def test_people_standing_around_are_ignored(self):
         a = game(15, [runner(500 + k * 30, at=k, color="blue") for k in range(4)] + [stander(1500 + 40 * k) for k in range(10)])
         self.assertLess(np.median(plan(a)[:, 0]), 800)
