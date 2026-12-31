@@ -30,7 +30,10 @@ function Player({ src, getLightSrc, onError, style, ...video }: ReelPlayerProps)
   const [heldHeight, setHeldHeight] = useState<number>();
   const resume = useRef<{ time: number; play: boolean; rate: number } | null>(null);
   const settled = useRef(false);
-  /** The page is starting the video by itself and nothing has shown yet. */
+  /**
+   * The page is starting the video by itself. Browsers hold it back until they
+   * expect to play it through, which on a slow connection can take a minute.
+   */
   const opening = useRef(false);
   const lastData = useRef(0);
   const switchTo = (next: string | null) => {
@@ -76,13 +79,14 @@ function Player({ src, getLightSrc, onError, style, ...video }: ReelPlayerProps)
         onProgress={(e) => {
           const v = e.currentTarget;
           lastData.current = Date.now();
-          if (v.autoplay && v.paused && v.played.length === 0 && v.readyState < HTMLMediaElement.HAVE_FUTURE_DATA) {
+          if (v.autoplay && v.paused && v.played.length === 0 && v.readyState < HTMLMediaElement.HAVE_ENOUGH_DATA) {
             opening.current = true;
             clock.waiting();
           }
         }}
-        onCanPlay={() => { opening.current = false; clock.flowing(); }}
-        onPlaying={() => clock.flowing()}
+        onCanPlay={() => { if (!opening.current) clock.flowing(); }}
+        onCanPlayThrough={() => { opening.current = false; clock.flowing(); }}
+        onPlaying={() => { opening.current = false; clock.flowing(); }}
         onPause={() => clock.flowing()}
         onEnded={() => clock.flowing()}
         onLoadedMetadata={(e) => {
