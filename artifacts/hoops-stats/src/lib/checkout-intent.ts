@@ -2,7 +2,7 @@
 export const PENDING_CHECKOUT_KEY = "stec-pending-checkout";
 export const FAILED_CHECKOUT_KEY = "stec-failed-checkout";
 
-export type CheckoutIntent = { interval: "month" | "year" | "season_pass"; tier: "pro" | "premium" };
+export type CheckoutIntent = { interval: "month" | "year"; tier: "pro" | "premium" };
 
 export function clearPendingCheckoutIntent() {
   try { sessionStorage.removeItem(PENDING_CHECKOUT_KEY); } catch {
@@ -19,7 +19,8 @@ export function decodeCheckoutIntent(raw: string | null): CheckoutIntent | null 
   try {
     const parsed = JSON.parse(raw);
     if (
-      (parsed.interval === "month" || parsed.interval === "year" || parsed.interval === "season_pass") &&
+      // A saved Season Pass choice is dropped: the pass is no longer sold.
+      (parsed.interval === "month" || parsed.interval === "year") &&
       (parsed.tier === "pro" || parsed.tier === "premium")
     ) {
       return parsed as CheckoutIntent;

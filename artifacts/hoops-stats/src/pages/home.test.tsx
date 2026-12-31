@@ -1,5 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
-import { SEASON_PASS } from "@workspace/plan-copy";
+import { existsSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Router } from "wouter";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -32,15 +31,11 @@ describe("home page", () => {
     }
   });
 
-  it("offers the Season Pass at the price the server sells it for", () => {
-    const policy = readFileSync(new URL("../../../api-server/src/lib/seasonPassPolicy.ts", import.meta.url), "utf8");
-    const cents = Number(policy.match(/SEASON_PASS_CENTS = (\d+)/)![1]);
-    const months = Number(policy.match(/SEASON_PASS_MONTHS = (\d+)/)![1]);
-    expect(SEASON_PASS).toEqual({ price: `$${(cents / 100).toFixed(2)}`, perMonth: `$${Math.round(cents / 100 / months)}`, months });
+  it("no longer offers the Season Pass", () => {
     const html = page();
-    expect(html).toContain(SEASON_PASS.price);
-    expect(html).toContain("doesn&#x27;t renew");
-    expect(html).toContain('href="/pricing?plan=season_pass"');
+    expect(html).not.toContain("Season Pass");
+    expect(html).not.toContain("plan=season_pass");
+    expect(html).toContain("Pro Annual is one payment for the whole year");
   });
 
   it("keeps the Google Play badge off until it is switched on", () => {

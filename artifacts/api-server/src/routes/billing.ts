@@ -44,13 +44,14 @@ router.get("/billing/status", requireAuth, async (req, res) => {
 
 router.get("/billing/prices", async (_req, res) => {
   const stripe = await getUncachableStripeClient();
-  const [monthly, annual, seasonPass] = await Promise.all([
+  const [monthly, annual] = await Promise.all([
     findBillingPrice(stripe, "pro", "month"),
     findBillingPrice(stripe, "pro", "year"),
-    findBillingPrice(stripe, "pro", "season_pass"),
   ]);
   res.set("Cache-Control", "public, max-age=60");
-  res.json({ monthly: publicBillingPrice(monthly), annual: publicBillingPrice(annual), seasonPass: publicBillingPrice(seasonPass) });
+  // The Season Pass is no longer sold. It stays in the response, always
+  // unavailable, so older app versions that read it keep working.
+  res.json({ monthly: publicBillingPrice(monthly), annual: publicBillingPrice(annual), seasonPass: publicBillingPrice(null) });
 });
 
 router.post("/billing/season-pass/restore", requireAuth, async (req, res) => {
@@ -69,17 +70,21 @@ router.post("/billing/checkout", requireAuth, async (req, res) => {
   const { interval, tier = "pro" } = CreateCheckoutSessionBody.parse(req.body);
   const appUser = req.appUser!;
 
+  // The Season Pass is no longer sold. Passes already bought keep working
+  // until they end; store and Stripe refunds still remove them.
+  if (interval === "season_pass") {
+    res.status(400).json({ error: "The Season Pass is no longer offered. Please choose Monthly or Annual." });
+    return;
+  }
+
   const stripe = await getUncachableStripeClient();
 
-  // Look up current prices from Stripe. Pro Annual is pinned to its explicit
-  // $59.99 price ID so the still-active legacy $79 price is never sold to new
-  // subscribers. Product names in the live account include "STECSTATS Pro".
-  const isSeasonPass = interval === "season_pass";
+  // Look up current prices from Stripe. Pro Annual is pinned to the $29.99
+  // amount so the older $79 and $59.99 yearly prices, still active for
+  // anyone on them, are never sold to new subscribers.
   const price = await findBillingPrice(stripe, tier, interval);
   if (!price) {
-    res.status(400).json({ error: isSeasonPass
-      ? "Season Pass is not available yet. Please try again later or choose Monthly or Annual."
-      : "This plan is not available yet. Please try again later." });
+    res.status(400).json({ error: "This plan is not available yet. Please try again later." });
     return;
   }
 
@@ -94,12 +99,7 @@ router.post("/billing/checkout", requireAuth, async (req, res) => {
   }
 
   const baseUrl = getAppBaseUrl(req);
-  const paymentOptions = isSeasonPass ? {
-    mode: "payment" as const,
-    metadata: { purchaseKind: "season_pass", userId: String(appUser.id) },
-    payment_intent_data: { metadata: { purchaseKind: "season_pass", userId: String(appUser.id) } },
-    custom_text: { submit: { message: "6 months of Pro. One payment of $29.99, no renewal and no free trial. If your Season Pass is active, this adds 6 months to its end date." } },
-  } : { mode: "subscription" as const, ...trialCheckoutOptions() };
+  const paymentOptions = { mode: "subscription" as const, ...trialCheckoutOptions() };
   let session;
   try {
     session = await stripe.checkout.sessions.create({

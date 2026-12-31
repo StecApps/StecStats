@@ -99,7 +99,6 @@ export default function Billing() {
   const { data: prices } = useGetBillingPrices();
   const monthlyPrice = priceLabel(prices?.monthly);
   const annualPrice = priceLabel(prices?.annual);
-  const seasonPassPrice = priceLabel(prices?.seasonPass);
   const portal = useCreateBillingPortalSession();
   const youtube = useYoutubeStatus();
 
@@ -182,7 +181,7 @@ export default function Billing() {
     }
   }, [checkoutResult, toast]);
 
-  const handleUpgrade = async (interval: "month" | "year" | "season_pass", tier: "pro" | "premium" | "soccer" = "pro") => {
+  const handleUpgrade = async (interval: "month" | "year", tier: "pro" | "premium" | "soccer" = "pro") => {
     try {
       const res = await checkout.mutateAsync({ data: { interval, tier } });
       rememberTrialCheckoutSelection(tier, interval);
@@ -501,24 +500,20 @@ export default function Billing() {
         </CardContent>
       </Card>
 
-      <Card data-testid="season-pass-plan">
-        <CardHeader>
-          <CardTitle>Season Pass — 6 months of Pro</CardTitle>
-          <CardDescription>{seasonPassPrice} · one payment, no renewal, no free trial</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          <p className="text-sm text-muted-foreground">
-            Starts on payment. If your Season Pass is still active, this adds 6 months to its end date.
-            A Season Pass does not cancel a separate Monthly or Annual subscription.
-          </p>
-          {status?.seasonPassEnd && <p data-testid="season-pass-end">
-            Season Pass access ends {formatDate(String(status.seasonPassEnd))}.
-          </p>}
-          {!prices?.seasonPass.available && <p className="text-sm">Season Pass is not available yet. Please check back later.</p>}
-          <Button onClick={() => handleUpgrade("season_pass")} disabled={checkout.isPending || !prices?.seasonPass.available}
-            data-testid="button-buy-season-pass">Get 6 months of Pro</Button>
-        </CardContent>
-      </Card>
+      {/* The Season Pass is no longer sold; anyone who bought one still sees when it ends. */}
+      {status?.seasonPassEnd && (
+        <Card data-testid="season-pass-plan">
+          <CardHeader>
+            <CardTitle>Season Pass</CardTitle>
+            <CardDescription>One payment, no renewal</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <p data-testid="season-pass-end">
+              Season Pass access ends {formatDate(String(status.seasonPassEnd))}.
+            </p>
+          </CardContent>
+        </Card>
+      )}
 
       {/* Soccer add-on — shown to Pro/Premium users who don't have it yet */}
       {(isPro || isPremium) && !hasSoccer && (

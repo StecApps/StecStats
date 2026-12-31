@@ -18,7 +18,7 @@ const { stripe, user, dbWhere } = vi.hoisted(() => ({
   },
 }));
 
-const PRO_ANNUAL_PRICE_ID = "price_1UgFjv6vApWe2vRRQo3xGdJR";
+const PRO_ANNUAL_PRICE_ID = "price_annual_2999";
 
 vi.mock("@workspace/db", () => ({
   db: { update: () => ({ set: () => ({ where: dbWhere }) }) },
@@ -62,7 +62,7 @@ beforeEach(() => {
   stripe.products.search.mockResolvedValue({ data: [{ id: "prod_Uq1YC23nG58L4I", name: "STECSTATS Pro" }] });
   stripe.prices.list.mockResolvedValue({ data: [
     { id: "price_month", unit_amount: 999, currency: "usd", type: "recurring", recurring: { interval: "month", interval_count: 1 } },
-    { id: PRO_ANNUAL_PRICE_ID, unit_amount: 5999, currency: "usd", type: "recurring", recurring: { interval: "year", interval_count: 1 } },
+    { id: PRO_ANNUAL_PRICE_ID, unit_amount: 2999, currency: "usd", type: "recurring", recurring: { interval: "year", interval_count: 1 } },
   ] });
   stripe.customers.create.mockResolvedValue({ id: "cus_fresh" });
   stripe.checkout.sessions.create.mockResolvedValue({ url: "https://checkout.stripe.com/test-session" });
@@ -95,26 +95,20 @@ async function withProductionHost<T>(operation: () => Promise<T>): Promise<T> {
 }
 
 describe("optional card-backed Pro trial", () => {
-  it("creates a Season Pass payment without subscription or trial options", async () => {
-    stripe.prices.list.mockResolvedValue({ data: [{
-      id: "price_pass", unit_amount: 2999, currency: "usd", type: "one_time", recurring: null,
-    }] });
-    const result = await post("/billing/checkout", { interval: "season_pass" });
-    expect(result.status).toBe(200);
-    const options = stripe.checkout.sessions.create.mock.calls[0][0];
-    expect(options).toMatchObject({
-      mode: "payment", line_items: [{ price: "price_pass", quantity: 1 }],
-      metadata: { purchaseKind: "season_pass", userId: String(user.id) },
-      payment_intent_data: { metadata: { purchaseKind: "season_pass", userId: String(user.id) } },
-    });
-    expect(options).not.toHaveProperty("subscription_data");
-    expect(JSON.stringify(options.custom_text)).toContain("no renewal and no free trial");
-  });
-  it("shows friendly unavailability and does not create a payment when the pass is absent", async () => {
-    stripe.products.search.mockResolvedValue({ data: [] });
+  it("no longer sells the Season Pass and never reaches Stripe for it", async () => {
     const result = await post("/billing/checkout", { interval: "season_pass" });
     expect(result.status).toBe(400);
-    expect((await result.json() as { error: string }).error).toContain("Season Pass is not available yet");
+    expect((await result.json() as { error: string }).error).toContain("no longer offered");
+    expect(stripe.products.search).not.toHaveBeenCalled();
+    expect(stripe.checkout.sessions.create).not.toHaveBeenCalled();
+  });
+  it("does not sell the older $59.99 or $79 yearly prices to new subscribers", async () => {
+    stripe.prices.list.mockResolvedValue({ data: [
+      { id: "price_annual_5999", unit_amount: 5999, currency: "usd", type: "recurring", recurring: { interval: "year", interval_count: 1 } },
+      { id: "price_annual_7900", unit_amount: 7900, currency: "usd", type: "recurring", recurring: { interval: "year", interval_count: 1 } },
+    ] });
+    const result = await post("/billing/checkout", { interval: "year", tier: "pro" });
+    expect(result.status).toBe(400);
     expect(stripe.checkout.sessions.create).not.toHaveBeenCalled();
   });
   for (const interval of ["month", "year"]) {
@@ -147,12 +141,12 @@ describe("optional card-backed Pro trial", () => {
     expect(dbWhere).toHaveBeenCalledOnce();
   });
 
-  it.each(["month", "year", "season_pass"])(
+  it.each(["month", "year"])(
     "returns to the canonical production host from %s Checkout",
     async interval => withProductionHost(async () => {
       stripe.prices.list.mockResolvedValue({ data: [
         { id: "price_month", unit_amount: 999, currency: "usd", type: "recurring", recurring: { interval: "month", interval_count: 1 } },
-        { id: PRO_ANNUAL_PRICE_ID, unit_amount: 5999, currency: "usd", type: "recurring", recurring: { interval: "year", interval_count: 1 } },
+        { id: PRO_ANNUAL_PRICE_ID, unit_amount: 2999, currency: "usd", type: "recurring", recurring: { interval: "year", interval_count: 1 } },
         { id: "price_pass", unit_amount: 2999, currency: "usd", type: "one_time", recurring: null },
       ] });
       const result = await post("/billing/checkout", { interval, tier: "pro" });
@@ -163,13 +157,14 @@ describe("optional card-backed Pro trial", () => {
     }),
   );
 
-  it("returns the exact $59.99 annual price from the public price catalog", async () => {
+  it("returns the $29.99 annual price and no Season Pass from the public price catalog", async () => {
     const response = await fetch(`${base}/billing/prices`);
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({
+      seasonPass: { available: false },
       annual: {
         available: true,
-        amount: 5999,
+        amount: 2999,
         currency: "usd",
         priceId: PRO_ANNUAL_PRICE_ID,
       },

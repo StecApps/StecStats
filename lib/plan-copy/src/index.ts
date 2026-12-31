@@ -25,9 +25,6 @@ export const PRO_FEATURES: string[] = [
   "Share your player's profile with family and coaches",
 ];
 
-/** The one-time 6-month plan. The server only sells it at this price (seasonPassPolicy.ts). */
-export const SEASON_PASS = { price: '$29.99', perMonth: '$5', months: 6 };
-
 export type PaywallContext = 'highlight' | 'profile' | 'career';
 
 export function getPaywallCopy(context?: string | string[] | null) {

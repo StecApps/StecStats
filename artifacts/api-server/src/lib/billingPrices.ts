@@ -1,8 +1,14 @@
 import type Stripe from "stripe";
 import { SEASON_PASS_CENTS, SEASON_PASS_STRIPE_PRODUCT } from "./seasonPassPolicy";
 
-export const PRO_ANNUAL_PRICE_ID = "price_1UgFjv6vApWe2vRRQo3xGdJR";
-export const PRO_ANNUAL_PRICE_CENTS = 5999;
+/**
+ * Pro Annual is sold only at $29.99 a year. Older yearly prices ($79 and
+ * $59.99) stay active in Stripe for anyone already on them, so the amount
+ * pins which yearly price new buyers get. If no active $29.99 yearly price
+ * exists on the Pro product, Annual shows as unavailable instead of falling
+ * back to an older price.
+ */
+export const PRO_ANNUAL_PRICE_CENTS = 2999;
 
 export async function findBillingPrice(stripe: Stripe, tier: string, interval: string) {
   const name = interval === "season_pass" ? SEASON_PASS_STRIPE_PRODUCT :
@@ -24,9 +30,7 @@ export async function findBillingPrice(stripe: Stripe, tier: string, interval: s
       return false;
     }
     if (tier === "pro" && interval === "year") {
-      return p.id === PRO_ANNUAL_PRICE_ID &&
-        p.currency === "usd" &&
-        p.unit_amount === PRO_ANNUAL_PRICE_CENTS;
+      return p.currency === "usd" && p.unit_amount === PRO_ANNUAL_PRICE_CENTS;
     }
     return true;
   });

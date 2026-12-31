@@ -21,10 +21,9 @@ export default function Pricing() {
   const [, setLocation] = useLocation();
   const { toast } = useToast();
   const { isSignedIn, isLoaded } = useUser();
-  const [interval, setInterval] = useState<"month" | "year" | "season_pass">(query.get("plan") === "season_pass" ? "season_pass" : "month");
+  const [interval, setInterval] = useState<"month" | "year">(query.get("plan") === "year" ? "year" : "month");
   const { data: prices, isLoading: pricesLoading } = useGetBillingPrices();
-  const isPass = interval === "season_pass";
-  const selectedPrice = isPass ? prices?.seasonPass : interval === "year" ? prices?.annual : prices?.monthly;
+  const selectedPrice = interval === "year" ? prices?.annual : prices?.monthly;
   const selectedLabel = pricesLoading ? "Loading price…" : priceLabel(selectedPrice);
   const savings = annualSavings(prices);
   const checkout = useCreateCheckoutSession();
@@ -88,19 +87,9 @@ export default function Pricing() {
           <TabsList>
             <TabsTrigger value="month" data-testid="tab-monthly">Monthly</TabsTrigger>
             <TabsTrigger value="year" data-testid="tab-annual">Annual{savings ? ` — save ${savings}%` : ""}</TabsTrigger>
-            <TabsTrigger value="season_pass" data-testid="tab-season-pass">Season Pass</TabsTrigger>
           </TabsList>
         </Tabs>
 
-        {!isPass && prices?.seasonPass.available && (
-          <p className="-mt-6 max-w-md text-center text-sm text-muted-foreground">
-            Rather not subscribe?{" "}
-            <button type="button" className="font-semibold text-primary underline underline-offset-4" onClick={() => setInterval("season_pass")} data-testid="link-season-pass">
-              Get 6 months of Pro for {priceLabel(prices.seasonPass)}
-            </button>
-            , paid once.
-          </p>
-        )}
 
         <div className="grid md:grid-cols-2 gap-6 max-w-3xl w-full">
           <Card>
@@ -131,7 +120,7 @@ export default function Pricing() {
 
           <Card id="pro-trial" className="border-primary/50 shadow-md relative overflow-hidden">
             <div className="absolute top-0 right-0 bg-primary text-primary-foreground text-[10px] font-bold uppercase tracking-widest px-3 py-1 rounded-bl-lg">
-              {isPass ? "6 months · no renewal" : "14-day free trial"}
+              14-day free trial
             </div>
             <CardHeader>
               <div className="flex items-center gap-2">
@@ -141,7 +130,7 @@ export default function Pricing() {
               <CardDescription className="text-3xl font-display font-bold text-foreground pt-2">
                 {selectedLabel}
                 {selectedPrice?.available && <span className="text-sm font-sans font-normal text-muted-foreground">
-                  {isPass ? " / 6 months" : interval === "year" ? " / year" : " / month"}
+                  {interval === "year" ? " / year" : " / month"}
                 </span>}
               </CardDescription>
             </CardHeader>
@@ -163,12 +152,10 @@ export default function Pricing() {
                 data-testid="button-start-trial"
               >
                 {checkout.isPending ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : null}
-                {isPass ? "Get 6 months of Pro" : "Try Pro Free for 14 Days"}
+                Try Pro Free for 14 Days
               </Button>
               <p className="text-xs leading-relaxed text-muted-foreground" data-testid="trial-terms">
-                {isPass
-                  ? `6 months of Pro. One payment${selectedPrice?.available ? ` of ${selectedLabel}` : ""}, no renewal and no free trial. Starts on payment; if your Season Pass is active, adds 6 months to its end date.`
-                  : `Optional trial with all Pro features. Card required; no subscription charge for 14 days. Then ${selectedLabel}/${interval === "month" ? "month" : "year"}, billed automatically unless you cancel before your trial ends. Stripe shows your exact first charge date. Cancel through Billing → Manage subscription.`}
+                {`Optional trial with all Pro features. Card required; no subscription charge for 14 days. Then ${selectedLabel}/${interval === "month" ? "month" : "year"}, billed automatically unless you cancel before your trial ends. Stripe shows your exact first charge date. Cancel through Billing → Manage subscription.`}
                 {!selectedPrice?.available && !pricesLoading && " This option is not available yet. Please try again later."}
               </p>
             </CardContent>

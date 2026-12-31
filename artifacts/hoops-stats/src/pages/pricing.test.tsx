@@ -14,24 +14,18 @@ import Pricing from "./pricing";
 
 const page = (search = "") => renderToStaticMarkup(<Router ssrPath="/pricing" ssrSearch={search}><Pricing /></Router>);
 
-describe("pricing page Season Pass", () => {
-  beforeEach(() => { prices.current = { monthly: plan(999), annual: plan(5999), seasonPass: plan(2999) }; });
+describe("pricing page without the Season Pass", () => {
+  beforeEach(() => { prices.current = { monthly: plan(999), annual: plan(2999), seasonPass: { available: false, amount: null, currency: null, priceId: null } }; });
 
-  it("opens on the Season Pass from the home page link", () => {
-    const html = page("plan=season_pass");
-    expect(html).toContain("Get 6 months of Pro");
-    expect(html).toContain("One payment of $29.99");
-    expect(html).not.toContain("Try Pro Free for 14 Days");
+  it("opens on Monthly with the trial, even from an old Season Pass link", () => {
+    for (const html of [page(), page("plan=season_pass")]) {
+      expect(html).toContain("Try Pro Free for 14 Days");
+      expect(html).not.toContain("Season Pass");
+      expect(html).not.toContain("Get 6 months of Pro");
+    }
   });
 
-  it("opens on Monthly otherwise and points to the Season Pass", () => {
-    const html = page();
-    expect(html).toContain("Try Pro Free for 14 Days");
-    expect(html).toContain("Get 6 months of Pro for $29.99");
-  });
-
-  it("does not point to the Season Pass when it is not on sale", () => {
-    prices.current = { monthly: plan(999), annual: plan(5999), seasonPass: { available: false, amount: null, currency: null, priceId: null } };
-    expect(page()).not.toContain("Rather not subscribe?");
+  it("shows the Annual savings against Monthly", () => {
+    expect(page()).toContain("save 75%");
   });
 });
