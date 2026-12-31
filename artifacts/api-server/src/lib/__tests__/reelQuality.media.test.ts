@@ -1,10 +1,10 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { concatSegments, encodeAndValidateNativeClip, reelHlsArgs, renderGameSegments } from "../highlightGenerator";
-import { GAME_REEL_QUALITY, reelPictureHeight, SHARP_1080_REEL, sharpReelSize } from "../reelQuality";
+import { GAME_REEL_QUALITY, lightReelArgs, reelPictureHeight, SHARP_1080_REEL, sharpReelSize } from "../reelQuality";
 
 let dir = "";
 const probe = (file: string, entries: string) =>
@@ -28,6 +28,23 @@ const cut = (film: string, out: string) => {
   return renderGameSegments(path.join(dir, `${film}.mp4`), out, "g", plays, new Map([[1, "Jordan Lee"]]), 0, undefined, undefined, 30_000,
     undefined, undefined, undefined, path.resolve(import.meta.dirname, "../../../assets/watermark.png"), SHARP_1080_REEL);
 };
+
+describe("the lighter copy", () => {
+  it("has the reel's own frames and times, fits a slow connection, and is never enlarged", () => {
+    for (const [name, filter, size] of [["wide", "null", "854,480"], ["upright", "transpose", "480,854"], ["tiny", "scale=640:360", "640,360"]] as const) {
+      const reel = path.join(dir, `${name}-reel.mp4`);
+      const light = path.join(dir, `${name}-light.mp4`);
+      // Noise is the hardest picture to shrink, so this checks the ceiling and not a lucky easy film.
+      execFileSync("ffmpeg", ["-v", "error", "-i", path.join(dir, "film.mp4"), "-t", "20", "-vf", `${filter},noise=alls=40:allf=t`,
+        "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "copy", reel]);
+      execFileSync("ffmpeg", ["-v", "error", ...lightReelArgs(reel, light)]);
+      expect(probe(light, "stream=width,height")).toEqual([size]);
+      const times = (file: string) => probe(file, "packet=pts_time").map((t) => parseFloat(t).toFixed(2)).sort();
+      expect(times(light)).toEqual(times(reel));
+      expect((statSync(light).size * 8) / 20).toBeLessThan(950_000);
+    }
+  }, 120_000);
+});
 
 describe("1080p reels", () => {
   it("are what new game reels get", () => expect(GAME_REEL_QUALITY).toBe(SHARP_1080_REEL));

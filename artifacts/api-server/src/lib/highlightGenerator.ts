@@ -39,6 +39,7 @@ import {
   cleanupReelHlsDerivative,
   reelHlsManifestPath,
   reelHlsSegmentPath,
+  reelLightPath,
   type ReelHlsManifest,
 } from "./highlightDerivatives";
 import { hasMp4Index } from "./filmIndex";
@@ -47,6 +48,7 @@ import { MediaJobQueue, type MediaJobLane } from "./mediaJobQueue";
 import { planProxyChunkBuild } from "./reelChunkPlan";
 import {
   GAME_REEL_QUALITY,
+  lightReelArgs,
   reelPictureHeight,
   sharpClipAudioArgs,
   sharpClipVideoArgs,
@@ -3314,6 +3316,25 @@ async function buildAndUploadReelHls(
   }
 }
 
+/** The reel is complete without its lighter copy, so a failure here is logged and nothing more. */
+async function buildAndUploadLightReel(
+  outPath: string,
+  combinedPath: string,
+  tmpDir: string,
+  signal: AbortSignal,
+): Promise<void> {
+  const lightPath = path.join(tmpDir, `reel-light-${randomUUID()}.mp4`);
+  try {
+    await runFfmpegQueued(lightReelArgs(outPath, lightPath), undefined, signal, { niceLevel: 0 });
+    await objectStorageService.uploadLocalFileToObjectPath(lightPath, reelLightPath(combinedPath), "video/mp4", signal);
+  } catch (err) {
+    if (signal.aborted) throw new HighlightError("Cancelled");
+    logger.warn({ err, combinedPath }, "Lighter reel copy failed; the reel is published without it");
+  } finally {
+    await fs.unlink(lightPath).catch(() => {});
+  }
+}
+
 export async function encodeAndValidateNativeClip(
   segmentPath: string,
   clipPath: string,
@@ -3647,6 +3668,7 @@ export async function generateHighlight(gameId: number, musicTrackPath: string |
     const objectPath = await uploadHighlight(outPath, game.ownerId, ac.signal);
     uploadedCombinedPath = objectPath;
     await buildAndUploadReelHls(outPath, objectPath, game.ownerId, tmpDir, ac.signal, GAME_REEL_QUALITY);
+    await buildAndUploadLightReel(outPath, objectPath, tmpDir, ac.signal);
 
     const published = await setGameStatus(gameId, runToken, "ready", {
       highlightObjectPath: objectPath,
@@ -3930,6 +3952,7 @@ export async function generateLowlight(gameId: number, musicTrackPath: string | 
     const objectPath = await uploadHighlight(outPath, game.ownerId, ac.signal);
     uploadedCombinedPath = objectPath;
     await buildAndUploadReelHls(outPath, objectPath, game.ownerId, tmpDir, ac.signal, GAME_REEL_QUALITY);
+    await buildAndUploadLightReel(outPath, objectPath, tmpDir, ac.signal);
 
     const published = await setGameLowlightStatus(gameId, runToken, "ready", {
       lowlightObjectPath: objectPath,

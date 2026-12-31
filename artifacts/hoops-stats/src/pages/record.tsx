@@ -12,6 +12,7 @@ import {
 } from "@/lib/cameraOrientation";
 import { uploadVideoBlob } from "@/lib/videoUpload";
 import FilmRoom from "@/components/film-room";
+import ReelPlayer, { savedLightReelSrc } from "@/components/reel-player";
 import FullFilmActions from "@/components/full-film-actions";
 import GameVideoLinks from "@/components/game-video-links";
 import { CombinedFilmNotice } from "@/components/combine-recordings";
@@ -4026,8 +4027,9 @@ export default function RecordGame() {
                   ) : highlight?.status === "ready" && highlight.highlightObjectPath ? (
                     <div className="space-y-3">
                       <div className="relative inline-block w-auto max-w-full mx-auto">
-                        <video
+                        <ReelPlayer
                           src={videoObjectSrc(highlight.highlightObjectPath)}
+                          getLightSrc={() => savedLightReelSrc(highlight.highlightObjectPath!)}
                           controls
                           playsInline
                           preload="none"
@@ -4252,8 +4254,9 @@ export default function RecordGame() {
                     ) : lowlight?.status === "ready" && lowlight.lowlightObjectPath ? (
                       <div className="space-y-3">
                         <div className="relative inline-block w-auto max-w-full mx-auto">
-                          <video
+                          <ReelPlayer
                             src={videoObjectSrc(lowlight.lowlightObjectPath)}
+                            getLightSrc={() => savedLightReelSrc(lowlight.lowlightObjectPath!)}
                             controls
                             playsInline
                             preload="none"

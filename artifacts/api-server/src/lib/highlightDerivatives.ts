@@ -37,6 +37,11 @@ export function reelHlsSegmentPath(combinedPath: string, index: number): string 
   return `${reelHlsPrefix(combinedPath)}/segment-${index}.ts`;
 }
 
+/** The lighter copy for slow connections. Kept with the streaming copy, so both are deleted together. */
+export function reelLightPath(combinedPath: string): string {
+  return `${reelHlsPrefix(combinedPath)}/light.mp4`;
+}
+
 export async function readReelHlsManifest(
   combinedPath: string,
 ): Promise<ReelHlsManifest | null> {

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useParams } from "wouter";
 import { Loader2, AlertCircle, Film } from "lucide-react";
+import ReelPlayer from "@/components/reel-player";
 
 interface PublicReel {
   teamName: string;
@@ -10,6 +11,8 @@ interface PublicReel {
   teamScore: number;
   opponentScore: number;
   videoUrl: string;
+  /** For slow connections. Reels made before January 2027 have none. */
+  lightVideoUrl?: string | null;
   hlsUrl?: string;
   brandedAvailable?: boolean;
 }
@@ -192,17 +195,30 @@ function PublicReelPage({ reelType }: { reelType: "highlight" | "lowlight" | "fi
 
             {/* Video player */}
             <div className="w-full rounded-xl overflow-hidden bg-black mb-4 shadow-2xl">
-              <video
-                ref={videoRef}
-                src={reelType === "film" && nativeHls ? highlight.hlsUrl ?? highlight.videoUrl : highlight.videoUrl}
-                controls
-                autoPlay
-                playsInline
-                preload="metadata"
-                className="w-full max-h-[70vh] object-contain"
-                onCanPlay={() => { if (reelType === "film") setFilmPlaybackError(false); }}
-                onError={() => { if (reelType === "film") setFilmPlaybackError(true); else setStatus("error"); }}
-              />
+              {reelType === "film" ? (
+                <video
+                  ref={videoRef}
+                  src={nativeHls ? highlight.hlsUrl ?? highlight.videoUrl : highlight.videoUrl}
+                  controls
+                  autoPlay
+                  playsInline
+                  preload="metadata"
+                  className="w-full max-h-[70vh] object-contain"
+                  onCanPlay={() => setFilmPlaybackError(false)}
+                  onError={() => setFilmPlaybackError(true)}
+                />
+              ) : (
+                <ReelPlayer
+                  src={highlight.videoUrl}
+                  getLightSrc={async () => highlight.lightVideoUrl ?? null}
+                  controls
+                  autoPlay
+                  playsInline
+                  preload="metadata"
+                  className="w-full max-h-[70vh] object-contain"
+                  onError={() => setStatus("error")}
+                />
+              )}
             </div>
 
             {reelType === "film" && <div className="text-center space-y-2 mb-4">

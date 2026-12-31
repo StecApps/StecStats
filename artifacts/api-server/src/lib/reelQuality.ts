@@ -66,6 +66,23 @@ export function sharpClipVideoArgs(quality: ReelQuality): string[] {
   ];
 }
 
+/**
+ * The lighter copy the website switches to when a connection can't keep up with
+ * the reel. It fits 854x480 (480x854 upright) and stays under about 0.9 Mbit/s with
+ * sound: a slow connection measured in December 2026 gave around 1. Same frames
+ * at the same times as the reel, so a viewer can switch partway through.
+ */
+export function lightReelArgs(reelPath: string, outPath: string): string[] {
+  return [
+    "-y", "-i", reelPath, "-map", "0:v:0", "-map", "0:a:0?",
+    "-vf", "scale=w='if(gte(iw,ih),min(854,iw),-2)':h='if(gte(iw,ih),-2,min(854,ih))':flags=bicubic,setsar=1",
+    "-c:v", "libx264", "-preset", "fast", "-crf", "26", "-maxrate", "750k", "-bufsize", "1500k",
+    "-profile:v", "high", "-pix_fmt", "yuv420p", "-g", String(REEL_FPS * 2),
+    "-c:a", "aac", "-ar", String(AUDIO_RATE), "-b:a", "96k", "-ac", "2",
+    "-movflags", "+faststart", outPath,
+  ];
+}
+
 /** Uncompressed until the reel is joined, so the sound is also encoded once. */
 export function sharpClipAudioArgs(hasAudio: boolean): string[] {
   return hasAudio

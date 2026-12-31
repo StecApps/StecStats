@@ -52,6 +52,7 @@ import {
   cleanupCapturedHighlightDerivatives,
   cleanupReelHlsDerivative,
   readReelHlsManifest,
+  reelLightPath,
 } from "../lib/highlightDerivatives";
 import {
   PROXY_VERSION,
@@ -605,6 +606,11 @@ router.get("/games/public/:shareToken", publicGameRateLimit, async (req, res) =>
   });
 });
 
+/** Address of a reel's lighter copy, or null: reels made before January 2027 have none. */
+async function signedLightReelUrl(reelPath: string): Promise<string | null> {
+  return objectStorageService.getObjectEntitySignedURL(reelLightPath(reelPath), 3600).catch(() => null);
+}
+
 // ── Public highlight reel (no auth) ──────────────────────────────────────────
 // Registered before /:gameId so Express never confuses "public" with a numeric id.
 // Returns metadata + a time-limited signed video URL so the public page can
@@ -638,10 +644,10 @@ router.get("/games/public/:shareToken/highlight", publicGameRateLimit, async (re
 
   // Generate a 1-hour signed URL so browsers can play the MP4 without auth.
   // Do NOT append extra params after signing (see GCS signed URL memory note).
-  const videoUrl = await objectStorageService.getObjectEntitySignedURL(
-    game.highlightObjectPath,
-    3600,
-  );
+  const [videoUrl, lightVideoUrl] = await Promise.all([
+    objectStorageService.getObjectEntitySignedURL(game.highlightObjectPath, 3600),
+    signedLightReelUrl(game.highlightObjectPath),
+  ]);
 
   return res.json({
     teamName: team?.name ?? "",
@@ -651,6 +657,7 @@ router.get("/games/public/:shareToken/highlight", publicGameRateLimit, async (re
     teamScore: game.teamScore,
     opponentScore: game.opponentScore,
     videoUrl,
+    lightVideoUrl,
   });
 });
 
@@ -679,10 +686,10 @@ router.get("/games/public/:shareToken/lowlight", publicGameRateLimit, async (req
   const team = await db.query.teamsTable.findFirst({
     where: eq(teamsTable.id, game.teamId),
   });
-  const videoUrl = await objectStorageService.getObjectEntitySignedURL(
-    game.lowlightObjectPath,
-    3600,
-  );
+  const [videoUrl, lightVideoUrl] = await Promise.all([
+    objectStorageService.getObjectEntitySignedURL(game.lowlightObjectPath, 3600),
+    signedLightReelUrl(game.lowlightObjectPath),
+  ]);
 
   return res.json({
     teamName: team?.name ?? "",
@@ -692,6 +699,7 @@ router.get("/games/public/:shareToken/lowlight", publicGameRateLimit, async (req
     teamScore: game.teamScore,
     opponentScore: game.opponentScore,
     videoUrl,
+    lightVideoUrl,
   });
 });
 

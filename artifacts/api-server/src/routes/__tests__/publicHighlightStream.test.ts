@@ -42,6 +42,7 @@ const {
   SHARE_TOKEN,
   PATH_HIGHLIGHT,
   SIGNED_URL,
+  LIGHT_URL,
   /** Controls which scenario is active for a given test. */
   scenario,
 } = vi.hoisted(() => {
@@ -54,8 +55,11 @@ const {
       | "no-reel"     // game has no highlight / status !== ready
       | "no-game"     // gamesTable returns null
       | "no-owner",   // owner lookup returns null
+    /** Reels made before January 2027 have no lighter copy. */
+    hasLight: false,
   };
-  return { SHARE_TOKEN, PATH_HIGHLIGHT, SIGNED_URL, scenario };
+  const LIGHT_URL     = "https://storage.googleapis.com/bucket/highlight-42.mp4.hls/light.mp4?X-Goog-Signature=def456";
+  return { SHARE_TOKEN, PATH_HIGHLIGHT, SIGNED_URL, LIGHT_URL, scenario };
 });
 
 // ---------------------------------------------------------------------------
@@ -218,6 +222,10 @@ vi.mock("../../lib/objectStorage", () => {
     getObjectEntitySignedURL = vi.fn().mockImplementation(async (path: string, ttl: number) => {
       storageCalls.getSignedURL += 1;
       signedUrlCalls.push({ path, ttl });
+      if (path.endsWith(".hls/light.mp4")) {
+        if (!scenario.hasLight) throw new Error("Not found");
+        return LIGHT_URL;
+      }
       return SIGNED_URL;
     });
     uploadLocalFileAsObjectEntity  = vi.fn().mockResolvedValue("/objects/private/out.mp4");
@@ -364,8 +372,19 @@ describe("A — Happy path: signed URL in JSON body (no server-side streaming)",
 
   it("signs the correct GCS object path (not a generic one)", async () => {
     await fetch(`${baseUrl}/api/games/public/${SHARE_TOKEN}/highlight`);
-    expect(signedUrlCalls).toHaveLength(1);
-    expect(signedUrlCalls[0].path).toBe(PATH_HIGHLIGHT);
+    expect(signedUrlCalls.map((call) => call.path)).toEqual([PATH_HIGHLIGHT, `${PATH_HIGHLIGHT}.hls/light.mp4`]);
+  });
+
+  it("offers the lighter copy when the reel has one, and still plays a reel that has none", async () => {
+    for (const reel of ["highlight", "lowlight"]) {
+      for (const hasLight of [true, false]) {
+        scenario.hasLight = hasLight;
+        const res = await fetch(`${baseUrl}/api/games/public/${SHARE_TOKEN}/${reel}`);
+        expect(res.status).toBe(200);
+        expect(await res.json()).toMatchObject({ videoUrl: SIGNED_URL, lightVideoUrl: hasLight ? LIGHT_URL : null });
+      }
+    }
+    scenario.hasLight = false;
   });
 
   it("uses a 3600 s TTL so the full reel can finish without the URL expiring", async () => {
