@@ -37,6 +37,8 @@ import { requireAuth } from "../middlewares/requireAuth";
 import { normalizeGameEventTimestamps } from "../middlewares/normalizeGameEventTimestamps";
 import { getEntitlementsForUser, getEntitlements, isPro } from "../lib/entitlements";
 import { registerFilmRoutes } from "./film";
+import { registerFilmZoomRoutes } from "./film-zoom";
+import { captureFilmZoomForDeletion } from "../lib/filmZooms";
 import { registerCombineRoutes } from "./game-combines";
 import { attachFilmToCombinedPart, isCombinedPartFilm } from "../lib/gameCombines";
 import { scheduleVideoDurationProbe } from "../lib/videoDuration";
@@ -1114,6 +1116,7 @@ router.delete("/games/:gameId", requireAuth, async (req, res) => {
   // new GCS objects and don't try to update a row that no longer exists.
   cancelHighlightGeneration(gameId);
   cancelProxyBuild(gameId);
+  const removeZoomedCopy = await captureFilmZoomForDeletion(gameId, ownerId);
 
   let deletionSnapshot: {
     videoObjectPath: string | null;
@@ -1172,7 +1175,7 @@ router.delete("/games/:gameId", requireAuth, async (req, res) => {
   // stored an absolute GCS URL (instead of /objects/...) are handled correctly.
   // Log errors but don't fail the response — the row is already gone and the
   // blob is orphaned at worst, not cross-accessible.
-  const deletions: Promise<void>[] = [];
+  const deletions: Promise<void>[] = [removeZoomedCopy()];
 
   const deleteIfPresent = (objectPath: string | null | undefined, label: string) => {
     if (!objectPath) return;
@@ -2042,6 +2045,7 @@ const STREAM_ENTITLEMENT_RECHECK_MS = 5 * 60_000; // 5 min
 // token gate only applies to NEW requests to /stream/:type; it has no effect
 // on URLs already in the player's hands.
 const STREAM_SIGNED_URL_TTL_S = 5 * 60 * 60; // 5 h = 18 000 s
+registerFilmZoomRoutes(router);
 registerFilmRoutes(router, publicGameRateLimit, (game) => {
   const token = signStreamToken({
     objectPath: game.videoObjectPath, ownerId: game.ownerId, gameId: game.id,

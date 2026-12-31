@@ -14,6 +14,8 @@ import { uploadVideoBlob } from "@/lib/videoUpload";
 import FilmRoom from "@/components/film-room";
 import ReelPlayer, { savedLightReelSrc } from "@/components/reel-player";
 import FullFilmActions from "@/components/full-film-actions";
+import ZoomedFilm, { CourtOutline } from "@/components/zoomed-film";
+import { useFilmZoom, type Corner } from "@/lib/filmZoom";
 import GameVideoLinks from "@/components/game-video-links";
 import { CombinedFilmNotice } from "@/components/combine-recordings";
 import SidelineMode from "@/components/sideline-mode";
@@ -1000,6 +1002,29 @@ export default function RecordGame() {
       if (retry) clearTimeout(retry);
     };
   }, [gameId, existingVideoObjectPath]);
+
+  // The zoomed copy is a second film on the same clock as the wide one, so
+  // switching keeps the moment on screen and every tapped play still lines up.
+  const { zoom: filmZoom, request: requestFilmZoom, refresh: refreshFilmZoom } = useFilmZoom(gameId, !!existingVideoObjectPath);
+  const [watchingZoom, setWatchingZoom] = useState(false);
+  const [courtCorners, setCourtCorners] = useState<Corner[] | null>(null);
+  const zoomedFilmUrl = watchingZoom && filmZoom?.status === "ready" ? filmZoom.url : null;
+  const watchZoom = (zoomed: boolean) => {
+    const video = playbackRef.current;
+    if (zoomed === watchingZoom) return;
+    if (video) streamTokenPendingRestoreRef.current = { time: video.currentTime, play: !video.paused && !video.ended };
+    setWatchingZoom(zoomed);
+  };
+  const outlineCourt = (corners: Corner[] | null) => {
+    if (corners && !courtCorners) {
+      watchZoom(false);
+      const video = playbackRef.current;
+      // The film isn't loaded until someone plays it, and there has to be a picture to tap on.
+      if (video && video.readyState < 2) void video.play().then(() => video.pause()).catch(() => {});
+      else video?.pause();
+    }
+    setCourtCorners(corners);
+  };
 
   // Centralized token-refresh routine used by both the proactive timer and the
   // onError handler. Single-flight guard (streamTokenRefreshingRef) ensures at
@@ -4325,10 +4350,15 @@ export default function RecordGame() {
                     This recording is too long for the iOS app to optimize — it plays natively here in your browser.
                   </p>
                 )}
+                {filmZoom && streamVideoUrl && (
+                  <ZoomedFilm zoom={filmZoom} watchingZoom={watchingZoom} onWatchZoom={watchZoom}
+                    corners={courtCorners} onCorners={outlineCourt} onRequest={requestFilmZoom} />
+                )}
                 {streamVideoUrl ? (
+                  <div className="relative mx-auto w-fit max-w-full">
                   <video
                     ref={playbackRef}
-                    src={streamVideoUrl}
+                    src={zoomedFilmUrl ?? streamVideoUrl}
                     controls
                     playsInline
                     preload="none"
@@ -4351,6 +4381,12 @@ export default function RecordGame() {
                     }}
                     onError={(e) => {
                       const v = e.currentTarget;
+                      if (zoomedFilmUrl) {
+                        // The copy's link ran out or it was made again. The wide film always works.
+                        watchZoom(false);
+                        refreshFilmZoom();
+                        return;
+                      }
                       const err = v.error;
                       const codes: Record<number, string> = {
                         1: "MEDIA_ERR_ABORTED", 2: "MEDIA_ERR_NETWORK",
@@ -4380,6 +4416,8 @@ export default function RecordGame() {
                     }}
                     className="block w-auto max-w-full max-h-[70vh] mx-auto rounded-lg bg-black landscape:max-h-none landscape:w-[62vw]"
                   />
+                  {courtCorners && <CourtOutline corners={courtCorners} onChange={setCourtCorners} />}
+                  </div>
                 ) : (
                   <div className="flex items-center gap-2 py-8 text-sm text-muted-foreground justify-center">
                     <Loader2 className="w-4 h-4 animate-spin" />

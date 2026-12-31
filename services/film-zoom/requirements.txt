@@ -1,0 +1,6 @@
+# Tested with Python 3.13. All free for commercial use: BSD, Apache-2.0 or MIT style licenses.
+av==19.1.0
+numpy==2.5.3
+opencv-python-headless==5.1.0.95
+openvino==2026.5.1
+scipy==1.18.1

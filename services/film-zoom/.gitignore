@@ -1,0 +1,7 @@
+__pycache__/
+.venv/
+*.onnx
+*.npz
+*.mp4
+*.webm
+*.mkv

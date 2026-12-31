@@ -33,6 +33,7 @@ import { startSeasonPassFulfillmentWorker } from "./lib/seasonPasses";
 import { startPaidAdsUploadRetries } from "./lib/paidAdsConversions";
 import { applyApprovedFilmReplacement } from "./lib/approvedFilmReplacement";
 import { applyBrandedFilmSchema, startBrandedFilmWorker } from "./lib/brandedFilmExports";
+import { applyFilmZoomSchema } from "./lib/filmZooms";
 import { applyYoutubeUploadSchema, startYoutubeUploadWorker } from "./lib/youtubeUploadJobs";
 import { applyGameCombineSchema, indexJoinedFilms, removeLeftoverPieces, restartBrokenReels, startGameCombineWorker } from "./lib/gameCombines";
 import { adoptLegacyMerges, refileMisfiledPlays, retimeLatePlays } from "./lib/gameCombineLegacy";
@@ -599,6 +600,7 @@ async function boot() {
   await applyBrandedFilmSchema();
   await applyYoutubeUploadSchema();
   await applyGameCombineSchema();
+  await applyFilmZoomSchema();
   if (process.env.NODE_ENV !== "test") startYoutubeUploadWorker();
 
   // First-paid Stripe events are persisted by the webhook handler. This
