@@ -46,12 +46,15 @@ def main() -> None:
             shown[0] = int(share * 10)
             print(f"  {shown[0]}0%", flush=True)
 
-    length = min(SECONDS, _length(str(film)) or SECONDS)
     began = time.time()
     try:
+        length = min(SECONDS, _length(str(film)) or SECONDS)
         made = make(str(film), str(out), {"filmed": "hand", "teams": []}, stop=SECONDS, progress=show, length=length, finder=finder)
     except NothingToFollow as error:
         raise SystemExit(str(error)) from None
+    except PermissionError:
+        raise SystemExit("The Mac didn't let Terminal open that film. Move it to your home folder, or allow Terminal under "
+                         "System Settings > Privacy & Security > Files & Folders. Then: ~/stecstats-zoom/zoom try") from None
     took, seconds = time.time() - began, max(1.0, made["film_seconds"])
     print(f"\nDone. {spoken(seconds)} of film took {spoken(took)}.")
     print(f"A 40-minute recording would take about {spoken(2400 * took / seconds)} on this Mac, plus the time to download it and send the copy back.")

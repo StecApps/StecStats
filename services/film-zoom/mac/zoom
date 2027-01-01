@@ -9,6 +9,9 @@ log="$home/log.txt"
 export PYTHONPATH="$home/code" PYTHONDONTWRITEBYTECODE=1 FILM_ZOOM_MODEL="$home/yolox_s.onnx"
 export FILM_ZOOM_SITE="${FILM_ZOOM_SITE:-https://stecstats.com}"
 
+# Two of the video tools carry the same camera driver, which is never used here. The Mac mentions it at every start.
+quiet() { exec 2> >(grep --line-buffered -v "^objc\[.*is implemented in both" >&2); }
+
 running() { launchctl print "gui/$(id -u)/$name" >/dev/null 2>&1; }
 
 copy_key() {
@@ -19,6 +22,7 @@ copy_key() {
 
 case "${1:-}" in
   try)
+    quiet
     exec "$home/env/bin/python" -m film_zoom.tryout "${@:2}" ;;
   on)
     # The key is made here and kept in one file that only this Mac user can read.
@@ -50,6 +54,7 @@ PLIST
     if [[ -f "$log" ]] && (( $(stat -f %z "$log") > 1000000 )); then : > "$log"; fi
     FILM_ZOOM_WORKER_KEY="$(tr -d '\n' < "$home/key")"
     export FILM_ZOOM_WORKER_KEY
+    quiet
     exec "$home/env/bin/python" -u -m film_zoom.worker ;;
   status)
     if running; then echo "On."; else echo "Off."; fi

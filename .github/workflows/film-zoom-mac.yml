@@ -34,11 +34,16 @@ jobs:
       - name: Speed of the real player finder
         run: |
           cd services/film-zoom && PYTHONPATH=.:tests FILM_ZOOM_MODEL=~/stecstats-zoom/yolox_s.onnx ~/stecstats-zoom/env/bin/python - <<'P'
-          import time, numpy as np
-          from film_zoom.finder import Finder
-          f = Finder(); im = np.random.default_rng(1).integers(0, 255, (1080, 1920, 3), np.uint8)
-          f(im); t = time.time(); [f(im) for _ in range(30)]; print("seconds a look:", (time.time() - t) / 30)
-          print("precision:", f.net.get_property("INFERENCE_PRECISION_HINT"))
+          import time, numpy as np, openvino as ov
+          from film_zoom import finder
+          im = np.random.default_rng(1).integers(0, 255, (68, 120, 3), np.uint8).repeat(16, 0).repeat(16, 1)[:736, :1280]
+          x = im.transpose(2, 0, 1)[None].astype(np.float32); outs = {}
+          for kind in ("f16", "f32"):
+              core = ov.Core(); core.set_property("CPU", {"INFERENCE_PRECISION_HINT": kind}); m = core.read_model(str(finder.model_path())); m.reshape([1, 3, 736, 1280])
+              net = core.compile_model(m, "CPU", {"PERFORMANCE_HINT": "LATENCY"}); net(x)
+              t = time.time(); [net(x) for _ in range(20)]; print(kind, "seconds a look:", (time.time() - t) / 20)
+              outs[kind] = net(x)[0][0].copy()
+          d = np.abs(outs["f16"] - outs["f32"]); print("largest difference: place", d[:, :4].max(), "score", d[:, 4:].max(), "typical size of values", np.abs(outs["f32"]).mean())
           P
       - name: On, status, key and off
         run: |
