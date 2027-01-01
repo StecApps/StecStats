@@ -6,6 +6,7 @@ from typing import Sequence
 
 import cv2
 import numpy as np
+from scipy.linalg import cho_solve_banded, cholesky_banded
 from scipy.ndimage import gaussian_filter1d, median_filter
 from scipy.optimize import linear_sum_assignment
 
@@ -16,6 +17,10 @@ SHAPE = 16 / 9
 MAX_ZOOM = 3.0
 PIECE, OVERLAP = 60.0, 6.0      # seconds; long films are planned in pieces that overlap
 FILMER = 0.5                    # how much to trust where a person turning the phone was pointing it
+ROOM = 0.85                     # widest picture when the phone is held by hand; the rest is room to take out the shake
+STEADY = 1.0                    # seconds; higher is steadier and slower to follow
+ROUNDS = 300
+MAX_TILT = 0.03                 # radians, just under two degrees
 MOVED = 0.05                    # the phone counts as moved after this share of the picture's width
 
 
@@ -198,16 +203,60 @@ def _plan_piece(a: Analysis, teams: Sequence[str], outline: np.ndarray | None, o
                 across += FILMER * (_place(world[i], UNITS / 2, a.height / 2)[0] - across)
             aim[i] = (across, feet - .29 * wide / SHAPE, wide)
     _fill_gaps(aim, t, world, scale, a.height, widest)
-    x = _smooth(aim[:, 0], .9, .7, spacing)
-    y = _smooth(aim[:, 1], 1.4, 1.0, spacing)
-    wide = np.exp(_smooth(np.log(aim[:, 2]), 1.4, 1.0, spacing))
-    crop = np.zeros((n, 3))
-    for i in range(n):
-        px, py, _ = np.linalg.inv(world[i]) @ (x[i], y[i], 1)
-        w = min(widest, wide[i] / scale[i])
-        h = w / SHAPE
-        crop[i] = np.clip(px, w / 2, UNITS - w / 2), np.clip(py, h / 2, a.height - h / 2), w
-    return crop
+    wide = _smooth(np.log(aim[:, 2]), 1.4, 1.0, spacing)
+    wide = _steady(wide, np.log(UNITS / MAX_ZOOM * scale), np.log(widest * (ROOM if turned else 1) * scale), spacing)
+    wide = np.minimum(np.exp(wide) / scale, widest)
+    want = np.c_[_smooth(aim[:, 0], .9, .7, spacing), _smooth(aim[:, 1], 1.4, 1.0, spacing)]
+    turn = np.unwrap(np.arctan2(world[:, 1, 0], world[:, 0, 0]))
+    tilt = np.clip(turn - gaussian_filter1d(turn, STEADY / spacing, mode="nearest"), -MAX_TILT, MAX_TILT)
+    return np.c_[_glide(want, wide, tilt, world, a.height, spacing), wide, tilt]
+
+
+def _glide(want: np.ndarray, wide: np.ndarray, tilt: np.ndarray, world: np.ndarray, height: float, spacing: float) -> np.ndarray:
+    """The steadiest path for the middle of the zoomed picture that never leaves the film.
+
+    Cutting a path off at the film's edge would pass on every shake of the phone. This one sees the edge coming
+    and eases away from it. Returns middles in the film's own picture.
+    """
+    half = np.c_[wide / 2, wide / SHAPE / 2]
+    half += np.abs(tilt)[:, None] * half[:, ::-1]    # a tilted picture reaches a little further at its corners
+    half = np.minimum(half, np.array([UNITS, height]) / 2)
+    low, high = half, np.array([UNITS, height]) - half
+    back = np.linalg.inv(world)
+    path = want.copy()
+    for _ in range(2):    # the phone is hardly ever level, so across and up-down depend a little on each other
+        here = np.einsum("nij,nj->ni", back[:, :2, :2], path) + back[:, :2, 2]
+        for k in range(2):
+            ends = []
+            for side in (low, high):
+                spot = here.copy()
+                spot[:, k] = side[:, k]
+                ends.append(np.einsum("nj,nj->n", world[:, k, :2], spot) + world[:, k, 2])
+            path[:, k] = _steady(want[:, k], np.minimum(*ends), np.maximum(*ends), spacing)
+    here = np.einsum("nij,nj->ni", back[:, :2, :2], path) + back[:, :2, 2]
+    return np.clip(here, low, high)
+
+
+def _steady(want: np.ndarray, low: np.ndarray, high: np.ndarray, spacing: float) -> np.ndarray:
+    """Close to `want`, between `low` and `high`, with as little change of speed as possible."""
+    n = len(want)
+    if n < 4:
+        return np.clip(want, low, high)
+    # Smallest sum of (x - want)^2 + bend * (change of speed)^2, inside the limits, by ADMM. All matrices are narrow bands.
+    bend, pull = (STEADY / spacing) ** 4, 100.0
+    bands = np.zeros((3, n))
+    for offset, weight in enumerate((1.0, -2.0, 1.0)):
+        for other, w2 in enumerate((1.0, -2.0, 1.0)):
+            if other >= offset:
+                bands[other - offset, offset:offset + n - 2] += bend * weight * w2
+    bands[0] += 1 + pull
+    factor = cholesky_banded(bands, lower=True)
+    inside, push = np.clip(want, low, high), np.zeros(n)
+    for _ in range(ROUNDS):
+        x = cho_solve_banded((factor, True), want + pull * (inside - push))
+        inside = np.clip(x + push, low, high)
+        push += x - inside
+    return x
 
 
 def _fill_gaps(aim, t, world, scale, height, widest):
@@ -237,7 +286,7 @@ def _smooth(values, median_s, blur_s, spacing):
 
 def plan(a: Analysis, teams: Sequence[str] = (), outline: Sequence[Sequence[float]] | None = None,
          outline_until: float = float("inf"), turned: bool = False) -> np.ndarray:
-    """One row per measured frame: middle x, middle y and width of the zoomed picture.
+    """One row per measured frame: middle x, middle y, width and tilt (radians) of the zoomed picture.
 
     outline: court corners as shares of the picture (0 to 1), for a phone that stays still.
     turned: someone held the phone and turned it toward the play, so where they pointed it counts too.
@@ -245,8 +294,8 @@ def plan(a: Analysis, teams: Sequence[str] = (), outline: Sequence[Sequence[floa
     corners = None if outline is None else np.array(outline, float) * (UNITS, a.height)
     n = len(a.times)
     if n == 0:
-        return np.zeros((0, 3))
-    total, weight = np.zeros((n, 3)), np.zeros((n, 1))
+        return np.zeros((0, 4))
+    total, weight = np.zeros((n, 4)), np.zeros((n, 1))
     start = a.times[0]
     while True:
         i, j = np.searchsorted(a.times, [start - OVERLAP, start + PIECE + OVERLAP])

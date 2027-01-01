@@ -33,6 +33,24 @@ class Following(unittest.TestCase):
         self.assertLess(np.median(far[:, 2]), .6 * np.median(near[:, 2]))
         self.assertGreaterEqual(far[:, 2].min(), 1920 / 3 - 1)
 
+    def test_takes_out_the_shake_even_when_the_play_is_at_the_edge_of_the_film(self):
+        shake = lambda t: 25 * np.sin(2 * np.pi * 3 * t) + 120 * np.sin(t / 2)
+        a = game(20, [runner(1750 + k * 20, at=k, swing=60) for k in range(6)], phone=shake)
+        crops = plan(a, turned=True)
+        self.assertTrue((crops[:, 0] + crops[:, 2] / 2 > 1800).mean() > .5)    # really is at the edge
+        seen = crops[:, 0] - np.array([shake(t) for t in a.times])    # where it looks in the gym, without the phone's own movement
+        fast = lambda path: np.abs(np.diff(path, 2)).mean()
+        self.assertLess(fast(seen), .05 * fast(np.array([shake(t) for t in a.times])))
+
+    def test_levels_a_wobbling_phone(self):
+        a = game(10, [runner(960 + k * 40, at=k) for k in range(6)])
+        wobble = np.radians(.8) * np.sin(2 * np.pi * 2 * a.times)
+        for i in range(1, len(a.times)):
+            c, s = np.cos(wobble[i] - wobble[i - 1]), np.sin(wobble[i] - wobble[i - 1])
+            a.moves[i] = [[c, -s, 960 - c * 960 + s * 540], [s, c, 540 - s * 960 - c * 540]]
+        tilt = plan(a)[:, 3]
+        self.assertLess((tilt + wobble)[20:-20].std(), .2 * wobble.std())
+
     def test_moves_smoothly(self):
         rng = np.random.default_rng(1)
         jump = rng.normal(0, 40, 2000)
@@ -57,10 +75,10 @@ class Following(unittest.TestCase):
 
     def test_shows_the_whole_picture_when_nothing_is_happening(self):
         quiet = plan(game(15, [stander(300 + 100 * k) for k in range(8)]))
-        np.testing.assert_allclose(quiet, np.tile([960, 540, 1920], (len(quiet), 1)), atol=1)
+        np.testing.assert_allclose(quiet, np.tile([960, 540, 1920, 0], (len(quiet), 1)), atol=1)
 
     def test_an_empty_film_and_one_with_nobody(self):
-        self.assertEqual(plan(Analysis(1080, np.zeros(0), np.zeros((0, 2, 3)), [])).shape, (0, 3))
+        self.assertEqual(plan(Analysis(1080, np.zeros(0), np.zeros((0, 2, 3)), [])).shape, (0, 4))
         self.assertTrue((plan(game(5, []))[:, 2] > 1919).all())
         with self.assertRaises(NothingToFollow):
             choose(game(5, []), {"filmed": "hand", "teams": []})

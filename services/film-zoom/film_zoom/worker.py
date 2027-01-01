@@ -25,6 +25,7 @@ from .job import NothingToFollow, make
 
 # What a broken connection looks like: refused, cut off, timed out, or an answer that is an error.
 OFFLINE = (OSError, http.client.HTTPException)
+TRIES, PAUSE = 5, 15    # how often to try a broken transfer again, and the seconds in between
 
 
 class JobGone(Exception):
@@ -52,13 +53,30 @@ class Site:
 
 
 def download(url: str, to: Path, beat: Callable[[], None]) -> None:
-    with urllib.request.urlopen(url, timeout=120) as response, open(to, "wb") as f:
-        while part := response.read(1 << 20):
-            f.write(part)
+    """Picks up where it stopped when the connection drops, because a game can take hours on a slow one."""
+    size, stuck = None, 0
+    while size is None or to.stat().st_size < size:
+        have = to.stat().st_size if to.exists() else 0
+        try:
+            request = urllib.request.Request(url, headers={"Range": f"bytes={have}-"} if have else {})
+            with urllib.request.urlopen(request, timeout=120) as response, open(to, "ab" if response.status == 206 else "wb") as f:
+                if response.status != 206:
+                    have = 0
+                size = have + int(response.headers["Content-Length"])
+                while part := response.read(1 << 20):
+                    f.write(part)
+                    beat()
+        except urllib.error.HTTPError:
+            raise    # the site said no, so asking again won't help
+        except OFFLINE:
+            pass
+        now = to.stat().st_size if to.exists() else 0
+        stuck = 0 if now > have else stuck + 1
+        if stuck >= TRIES:
+            raise ConnectionError("The film did not download completely.")
+        if size is None or now < size:
+            time.sleep(PAUSE)
             beat()
-        expected = response.headers.get("Content-Length")
-    if expected and to.stat().st_size != int(expected):
-        raise ConnectionError("The film did not download completely.")
 
 
 def upload(url: str, film: Path, beat: Callable[[], None]) -> None:
@@ -131,7 +149,14 @@ def run_one(site: Site, finder: Finder | None = None) -> bool:
             download(job["filmUrl"], film, lambda: progress(0))
             result = make(str(film), str(out), job["settings"], progress=progress, finder=finder)
             tell("progress", progress=.99)
-            upload(tell("upload")["uploadUrl"], out, lambda: progress(.99))
+            for left in reversed(range(TRIES)):
+                try:
+                    upload(tell("upload")["uploadUrl"], out, lambda: progress(.99))
+                    break
+                except OFFLINE:
+                    if not left:
+                        raise
+                    time.sleep(PAUSE)    # the film is made, so only send it again
             tell("done", note=result["note"])
         print(f"game {game}: done {json.dumps(result)}", flush=True)
     except JobGone:

@@ -134,9 +134,21 @@ class Film(unittest.TestCase):
                 self.wfile.write(body)
 
             def do_GET(self):
-                self.reply(200, film)
+                # The first try breaks off halfway, and the second asks for the rest.
+                start = int((self.headers.get("Range") or "bytes=0-")[6:-1])
+                calls.append(("GET", start))
+                self.send_response(206 if start else 200)
+                self.send_header("Content-Length", str(len(film) - start))
+                self.end_headers()
+                self.wfile.write(film[start:] if start else film[: len(film) // 2])
+                self.close_connection = True
 
             def do_PUT(self):
+                if not any(c[0] == "refused" for c in calls):
+                    calls.append(("refused",))
+                    self.rfile.read(1000)
+                    self.close_connection = True
+                    return
                 calls.append(("PUT", self.headers["Content-Type"], self.headers.get("Authorization")))
                 (folder / "uploaded.mp4").write_bytes(self.rfile.read(int(self.headers["Content-Length"])))
                 self.reply(200)
@@ -157,20 +169,22 @@ class Film(unittest.TestCase):
         server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
+            self.enterContext(mock.patch.object(worker, "PAUSE", 0))
             site = worker.Site(f"http://127.0.0.1:{server.server_port}", KEY)
             self.assertTrue(worker.run_one(site, finder))
             self.assertFalse(worker.run_one(site, finder))
         finally:
             server.shutdown()
             server.server_close()
-        self.assertEqual([c[0] for c in calls if c[0] != "progress"], ["claim", "upload", "PUT", "done", "claim"])
+        self.assertEqual([c[0] for c in calls if c[0] != "progress"], ["claim", "GET", "GET", "upload", "refused", "upload", "PUT", "done", "claim"])
+        self.assertEqual([c[1] for c in calls if c[0] == "GET"], [0, len(film) // 2])
         self.assertIn(("PUT", "video/mp4", None), calls)    # the key never goes to storage
         self.assertTrue(all(c[1]["runToken"] == "t" for c in calls if c[0] in ("progress", "upload", "done")))
         self.check(folder / "uploaded.mp4")
 
     def test_a_part_of_a_film_keeps_its_sound_in_time(self):
         out = Path(self.folder.name) / "part.mp4"
-        render(str(self.film), str(out), np.array([0., 8]), np.array([[960., 540, 1920]] * 2), start=2.5, stop=6.5)
+        render(str(self.film), str(out), np.array([0., 8]), np.array([[960., 540, 1920, 0]] * 2), start=2.5, stop=6.5)
         np.testing.assert_allclose(beeps(out), [.5, 2.5, 3.5], atol=.03)
         self.assertAlmostEqual(list(frames(str(out)))[0][0], 0, delta=.06)
 
@@ -182,7 +196,7 @@ class Film(unittest.TestCase):
                 if packet.dts is not None:
                     packet.stream = stream
                     box.mux(packet)
-        render(str(silent), str(out), np.array([0., 8]), np.array([[960., 540, 1920]] * 2))
+        render(str(silent), str(out), np.array([0., 8]), np.array([[960., 540, 1920, 0]] * 2))
         with av.open(str(out)) as f:
             self.assertEqual([s.type for s in f.streams], ["video"])
 

@@ -1,0 +1,49 @@
+name: Zoomed copy on a Mac
+
+# Runs the Mac setup and the tests on a borrowed Mac, with made-up film only. Uses no secrets.
+on:
+  push:
+    branches: [claude/zoomed-game-film-efb743]
+    paths: [services/film-zoom/**, .github/workflows/film-zoom-mac.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Checks on the scripts
+        run: bash -n services/film-zoom/mac/install.sh && bash -n services/film-zoom/mac/zoom && sw_vers && sysctl -n machdep.cpu.brand_string hw.ncpu
+      - name: The leftovers of the first version, and a folder that is not ours
+        run: |
+          old="$(mktemp -d)"; other="$(mktemp -d)"; echo "$old $other" > /tmp/dirs
+          mkdir -p "$old/code/services/film-zoom/mac"; touch "$old/code.tgz" "$old/uv.zip" "$old/code/services/film-zoom/mac/install.sh" "$other/code.tgz"
+      - name: The one line, broken off halfway, then again, then once more
+        run: |
+          line() { curl -fsSL "https://raw.githubusercontent.com/StecApps/StecStats/$GITHUB_SHA/services/film-zoom/mac/install.sh" | bash -s "$GITHUB_SHA" /nowhere.mp4; }
+          (line & p=$!; sleep 9; pkill -P $p || true; kill $p || true; pkill -f scripts/uv || true; wait) || true
+          echo "--- after the break"; du -sh ~/stecstats-zoom; ls ~/stecstats-zoom ~/stecstats-zoom/downloads || true
+          echo "--- again"; time line || true
+          echo "--- once more"; time line || true
+          ls ~/stecstats-zoom; du -sh ~/stecstats-zoom
+          read -r old other < /tmp/dirs; test ! -e "$old" && test -e "$other" && echo "only our leftovers were cleared"
+      - name: Tests, with the Python the setup installed
+        run: cd services/film-zoom && PYTHONPATH=.:tests ~/stecstats-zoom/env/bin/python -m unittest discover -s tests
+      - name: The real finder on a made-up film, which has no people in it
+        run: |
+          cd services/film-zoom && PYTHONPATH=.:tests ~/stecstats-zoom/env/bin/python -c "from pathlib import Path; from test_film import write_film; write_film(Path('/tmp/made-up.mkv'))"
+          ~/stecstats-zoom/zoom try /tmp/made-up.mkv 2>&1 | tee /tmp/said || true
+          grep -q "No players were found" /tmp/said
+      - name: On, status, key and off
+        run: |
+          z=~/stecstats-zoom/zoom; export FILM_ZOOM_SITE=https://127.0.0.1:9
+          $z on; stat -f "%Sp" ~/stecstats-zoom/key
+          test "$(pbpaste)" = "$(cat ~/stecstats-zoom/key)" && echo "clipboard holds the key"
+          k="$(cat ~/stecstats-zoom/key)"; sleep 25; $z status; $z on >/dev/null; test "$k" = "$(cat ~/stecstats-zoom/key)" && echo "same key kept"
+          if grep -rqF "$k" ~/stecstats-zoom/log.txt ~/Library/LaunchAgents; then echo "KEY LEAKED"; exit 1; fi
+          sleep 5; $z off; $z status

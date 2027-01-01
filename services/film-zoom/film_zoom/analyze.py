@@ -14,7 +14,7 @@ UNITS = 1920.0          # every position is stored as if the picture were 1920 w
 LOOK_WIDTH = 1280       # picture size the finder sees
 FLOW_WIDTH = 640        # picture size used to measure the phone's own movement
 LOOK_EVERY = 0.12       # seconds between looks for people
-FLOW_EVERY = 0.03       # seconds between measurements of the phone's movement
+FLOW_EVERY = 0.012      # seconds between measurements of the phone's movement: every picture, up to 60 a second
 
 
 @dataclass

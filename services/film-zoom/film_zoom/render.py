@@ -17,9 +17,10 @@ RATE = 48000    # sound samples a second
 
 def zoomed(picture: np.ndarray, crop: np.ndarray, size: tuple[int, int] = SIZE) -> np.ndarray:
     ratio = picture.shape[1] / UNITS
-    x, y, w = crop * ratio
+    x, y, w = crop[:3] * ratio
     k = size[0] / w
-    m = np.array([[k, 0, size[0] / 2 - x * k], [0, k, size[1] / 2 - y * k]])
+    turn = k * np.array([[np.cos(crop[3]), -np.sin(crop[3])], [np.sin(crop[3]), np.cos(crop[3])]])
+    m = np.c_[turn, np.array(size) / 2 - turn @ (x, y)]
     out = cv2.warpAffine(picture, m, size, flags=cv2.INTER_CUBIC if k > 1 else cv2.INTER_AREA, borderMode=cv2.BORDER_REPLICATE)
     return cv2.addWeighted(out, 1.35, cv2.GaussianBlur(out, (0, 0), 1.6), -.35, 0) if k > 1 else out
 
@@ -31,14 +32,14 @@ def render(film: str, out: str, times: np.ndarray, crops: np.ndarray, start: flo
     clock = Fraction(1, 90000)
     try:
         with av.open(str(silent), "w") as box:
-            stream = box.add_stream("libx264", rate=30, options={"preset": "veryfast", "crf": "24", "maxrate": "4M", "bufsize": "8M"})
+            stream = box.add_stream("libx264", rate=30, options={"preset": "veryfast", "crf": "28"})
             stream.codec_context.width, stream.codec_context.height = SIZE
             stream.codec_context.pix_fmt = "yuv420p"
             stream.codec_context.time_base = clock
             stream.codec_context.gop_size = 60
             last = -1
             for n, (t, frame) in enumerate(frames(film, start, stop)):
-                crop = np.array([np.interp(t, times, crops[:, k]) for k in range(3)])
+                crop = np.array([np.interp(t, times, crops[:, k]) for k in range(4)])
                 picture = av.VideoFrame.from_ndarray(zoomed(frame.to_ndarray(format="bgr24"), crop), format="bgr24")
                 pts = max(last + 1, round((t - start) * 90000))
                 picture.pts, picture.time_base, last = pts, clock, pts
