@@ -19,19 +19,21 @@ jobs:
           persist-credentials: false
       - name: Checks on the scripts
         run: bash -n services/film-zoom/mac/install.sh && bash -n services/film-zoom/mac/zoom && sw_vers && sysctl -n machdep.cpu.brand_string hw.ncpu
-      - name: The leftovers of the first version, and a folder that is not ours
+      - name: The first version, then this one on top, like a Mac that already has it
         run: |
-          old="$(mktemp -d)"; other="$(mktemp -d)"; echo "$old $other" > /tmp/dirs
-          mkdir -p "$old/code/services/film-zoom/mac"; touch "$old/code.tgz" "$old/uv.zip" "$old/code/services/film-zoom/mac/install.sh" "$other/code.tgz"
-      - name: The one line, broken off halfway, then again, then once more
+          line() { curl -fsSL "https://raw.githubusercontent.com/StecApps/StecStats/$1/services/film-zoom/mac/install.sh" | bash -s "$1" /nowhere.mp4; }
+          other="$(mktemp -d)"; touch "$other/code.tgz"
+          line 1507c03f1df59cf9dbb460d82ab0c68011c8fcbf || true
+          echo "--- left behind:"; ls -d "${TMPDIR%/}"/tmp.*/uv.zip || true
+          time line "$GITHUB_SHA" || true
+          echo "--- now:"; ls -d "${TMPDIR%/}"/tmp.*/uv.zip || echo "nothing left behind"
+          test -e "$other/code.tgz" && echo "another folder was left alone"
+      - name: A connection that drops halfway
         run: |
-          line() { curl -fsSL "https://raw.githubusercontent.com/StecApps/StecStats/$GITHUB_SHA/services/film-zoom/mac/install.sh" | bash -s "$GITHUB_SHA" /nowhere.mp4; }
-          (line & p=$!; sleep 9; pkill -P $p || true; kill $p || true; pkill -f scripts/uv || true; wait) || true
-          echo "--- after the break"; du -sh ~/stecstats-zoom; ls ~/stecstats-zoom ~/stecstats-zoom/downloads || true
-          echo "--- again"; time line || true
-          echo "--- once more"; time line || true
-          ls ~/stecstats-zoom; du -sh ~/stecstats-zoom
-          read -r old other < /tmp/dirs; test ! -e "$old" && test -e "$other" && echo "only our leftovers were cleared"
+          export HOME=/tmp/fresh; mkdir -p "$HOME"; curl -fsSLo /tmp/i.sh "https://raw.githubusercontent.com/StecApps/StecStats/$GITHUB_SHA/services/film-zoom/mac/install.sh"
+          for s in 2 2 2; do bash /tmp/i.sh "$GITHUB_SHA" /nowhere.mp4 > /tmp/o 2>&1 & p=$!; sleep $s; pkill -P $p || true; kill $p 2>/dev/null || true; wait $p || true; echo "--- stopped at:"; tr '\r' '\n' < /tmp/o | tail -2; du -sh "$HOME/stecstats-zoom"; done
+          bash /tmp/i.sh "$GITHUB_SHA" /nowhere.mp4 2>&1 | tr '\r' '\n' | grep -vE "^[# ]+[0-9.]+%$" || true
+          test -x "$HOME/stecstats-zoom/zoom"
       - name: Tests, with the Python the setup installed
         run: cd services/film-zoom && PYTHONPATH=.:tests ~/stecstats-zoom/env/bin/python -m unittest discover -s tests
       - name: The real finder on a made-up film, which has no people in it

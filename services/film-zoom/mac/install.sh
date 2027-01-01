@@ -71,7 +71,7 @@ main() {
   if ready "$home" "$home/code.new/requirements.txt"; then
     say "2 of 3: Python and the video tools are already here, so nothing to download"
   else
-    say "2 of 3: Getting its own copy of Python and the video tools. This is about 250 MB, so it can take a while on slow internet."
+    say "2 of 3: Getting its own copy of Python and the video tools. This is about 140 MB, so it can take a while on slow internet."
     get "$UV_URL" "$keep/uv.zip" "$UV_SHA256"
     unzip -qo "$keep/uv.zip" -d "$keep/uv"
     local uv="$keep/uv/uv-0.14.0.data/scripts/uv"

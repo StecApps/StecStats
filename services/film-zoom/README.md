@@ -7,7 +7,7 @@ Makes a second film from a saved game recording, closer in on the play. The reco
 
 ## Setup on a Mac
 
-`mac/install.sh` does everything (Apple chip, macOS 15 or newer). Its first lines show the one line to paste in Terminal. It makes one folder, `~/stecstats-zoom`, then zooms up to 90 seconds of a film and says how long it took. After that:
+`mac/install.sh` does everything (Apple chip, macOS 15 or newer). Its first lines show the one line to paste in Terminal. It makes one folder, `~/stecstats-zoom`, then zooms up to 90 seconds of a film and says how long it took. Running it again keeps what is already downloaded. After that:
 
 - `~/stecstats-zoom/zoom try` zooms a clip again.
 - `~/stecstats-zoom/zoom on` makes the key, copies it for pasting into the site's secrets, and keeps the worker running while the Mac is awake.
@@ -33,7 +33,8 @@ Nothing shows and no table is made until the server has `FILM_ZOOM_WORKER_KEY` (
 1. About 8 times a second, find people and the ball. In between, measure how the phone itself moved from the walls and floor.
 2. Join people over time. Count those who move, and leave out people standing around.
 3. Phone on a stand: count only feet inside the court outline, until the phone moves. Held by hand: count mostly the two jersey colors, and lean halfway toward where the person was pointing the phone.
-4. Frame that group, never closer than 3x, and smooth it using both past and future. When nothing is happening, show the whole picture.
+4. Frame that group, never closer than 3x, and smooth it using both past and future. When nothing is happening, show the whole picture, or a little less when the phone is held by hand.
+5. Find the steadiest path that stays inside the film. The phone's own shaking and tilting are taken out, and the picture eases away from the film's edge instead of bumping into it.
 
 It follows the group around the play, not one player, and it can only show what the phone was pointed at.
 
