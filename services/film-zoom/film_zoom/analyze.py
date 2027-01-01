@@ -95,7 +95,9 @@ def analyze(path: str, finder: Callable[[np.ndarray], np.ndarray], start: float 
         height = frame.height * UNITS / frame.width
         flow_h = round(look_h * FLOW_WIDTH / LOOK_WIDTH)
         gray = cv2.resize(cv2.cvtColor(picture, cv2.COLOR_BGR2GRAY), (FLOW_WIDTH, flow_h), interpolation=cv2.INTER_AREA)
-        move = _phone_move(previous, gray, points)
+        # Some films hold one picture two or three times. Then there is nothing new to measure.
+        repeat = previous is not None and previous.shape == gray.shape and cv2.norm(previous, gray, cv2.NORM_L1) < .3 * gray.size
+        move = np.eye(2, 3) if repeat else _phone_move(previous, gray, points)
         look = None
         if t - last_look >= LOOK_EVERY:
             last_look = t
@@ -104,8 +106,9 @@ def analyze(path: str, finder: Callable[[np.ndarray], np.ndarray], start: float 
             boxes = boxes.copy()
             boxes[:, :4] *= UNITS / LOOK_WIDTH
             look = Look(boxes, worn)
-        points = _background_points(gray, boxes)
-        previous = gray
+        if not repeat:
+            points = _background_points(gray, boxes)
+            previous = gray
         times.append(t)
         moves.append(move)
         looks.append(look)
