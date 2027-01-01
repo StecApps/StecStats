@@ -17,7 +17,7 @@ import numpy as np
 from made_up import BLUE, WHITE
 
 from film_zoom import tryout, worker
-from film_zoom.analyze import frames
+from film_zoom.analyze import _background_points, _phone_move, frames
 from film_zoom.job import make
 from film_zoom.render import render
 
@@ -187,6 +187,17 @@ class Film(unittest.TestCase):
         render(str(self.film), str(out), np.array([0., 8]), np.array([[960., 540, 1920, 0]] * 2), start=2.5, stop=6.5)
         np.testing.assert_allclose(beeps(out), [.5, 2.5, 3.5], atol=.03)
         self.assertAlmostEqual(list(frames(str(out)))[0][0], 0, delta=.06)
+
+    def test_sees_a_quick_pinch_to_zoom_and_ignores_a_cut(self):
+        rng = np.random.default_rng(5)
+        gym = cv2.GaussianBlur(cv2.resize(rng.integers(0, 255, (90, 160), np.uint8), (640, 360), interpolation=cv2.INTER_CUBIC), (0, 0), 1)
+        for zoom in (.66, 1.02, 1.5):
+            m = np.array([[zoom, 0, 320 * (1 - zoom) + 20], [0, zoom, 180 * (1 - zoom)]])
+            move = _phone_move(gym, cv2.warpAffine(gym, m, (640, 360)), _background_points(gym, np.zeros((0, 6))))
+            self.assertAlmostEqual(np.hypot(move[0, 0], move[1, 0]), zoom, delta=.02)
+        other = cv2.GaussianBlur(cv2.resize(rng.integers(0, 255, (90, 160), np.uint8), (640, 360), interpolation=cv2.INTER_CUBIC), (0, 0), 1)
+        cut = _phone_move(gym, other, _background_points(gym, np.zeros((0, 6))))
+        self.assertLess(abs(np.hypot(cut[0, 0], cut[1, 0]) - 1), .45)
 
     def test_a_film_without_sound(self):
         silent, out = Path(self.folder.name) / "silent.mkv", Path(self.folder.name) / "silent.mp4"

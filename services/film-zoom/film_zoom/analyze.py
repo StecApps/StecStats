@@ -131,11 +131,30 @@ def _phone_move(before, after, points) -> np.ndarray:
         return still
     moved, found, _ = cv2.calcOpticalFlowPyrLK(before, after, points, None, winSize=(21, 21), maxLevel=3)
     ok = found.ravel() == 1
-    if ok.sum() < 20:
-        return still
+    m = _fit(points[ok], moved[ok], needed=.4 * len(points)) if ok.sum() >= 20 else None
+    if m is None:
+        # A quick pinch to zoom is too big a step to trace. Look for the same spots anywhere in the picture instead.
+        m = _same_spots(before, after)
+    if m is None and ok.sum() >= 20:
+        m = _fit(points[ok], moved[ok], needed=0, most=1.4)    # a blurred picture: a rough answer beats none
+    return still if m is None else m
+
+
+def _fit(before: np.ndarray, after: np.ndarray, needed: float, most: float = 2.5) -> np.ndarray | None:
+    """One shift, turn and zoom that explains enough of the spots, or None. A camera cut has no such thing."""
     scale = UNITS / FLOW_WIDTH
-    m, _ = cv2.estimateAffinePartial2D(points[ok] * scale, moved[ok] * scale, method=cv2.RANSAC, ransacReprojThreshold=4)
-    # A camera cut or a very blurred picture gives nonsense. Treat it as no movement.
-    if m is None or not .7 < np.hypot(m[0, 0], m[1, 0]) < 1.4:
-        return still
+    m, agree = cv2.estimateAffinePartial2D(before * scale, after * scale, method=cv2.RANSAC, ransacReprojThreshold=4)
+    if m is None or agree.sum() < needed or not 1 / most < np.hypot(m[0, 0], m[1, 0]) < most:
+        return None
     return m
+
+
+def _same_spots(before: np.ndarray, after: np.ndarray) -> np.ndarray | None:
+    orb = cv2.ORB_create(1200, fastThreshold=8)
+    (a, da), (b, db) = orb.detectAndCompute(before, None), orb.detectAndCompute(after, None)
+    if da is None or db is None:
+        return None
+    pairs = [p[0] for p in cv2.BFMatcher(cv2.NORM_HAMMING).knnMatch(da, db, k=2) if len(p) == 2 and p[0].distance < .75 * p[1].distance]
+    if len(pairs) < 20:
+        return None
+    return _fit(np.float32([a[p.queryIdx].pt for p in pairs]), np.float32([b[p.trainIdx].pt for p in pairs]), needed=max(15, .3 * len(pairs)))
