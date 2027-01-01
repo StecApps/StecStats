@@ -7,13 +7,13 @@ describe("background worker timing", () => {
     vi.unstubAllEnvs();
   });
 
-  it("uses one shared 30-minute safety sweep interval by default", () => {
+  it("uses one shared hourly safety sweep interval by default", () => {
     vi.stubEnv("BACKGROUND_SWEEP_MINUTES", "");
-    expect(getBackgroundSweepIntervalMs()).toBe(30 * 60_000);
+    expect(getBackgroundSweepIntervalMs()).toBe(60 * 60_000);
     vi.stubEnv("BACKGROUND_SWEEP_MINUTES", "12");
     expect(getBackgroundSweepIntervalMs()).toBe(12 * 60_000);
     vi.stubEnv("BACKGROUND_SWEEP_MINUTES", "invalid");
-    expect(getBackgroundSweepIntervalMs()).toBe(30 * 60_000);
+    expect(getBackgroundSweepIntervalMs()).toBe(60 * 60_000);
     vi.stubEnv("BACKGROUND_SWEEP_MINUTES", "999999999");
     expect(getBackgroundSweepIntervalMs()).toBe(2_147_483_647);
   });

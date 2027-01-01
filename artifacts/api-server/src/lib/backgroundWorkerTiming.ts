@@ -1,4 +1,6 @@
-const DEFAULT_BACKGROUND_SWEEP_MINUTES = 30;
+// Each sweep wakes the production database for at least five billed minutes, so
+// these only back up the one-shot wake-ups that do the real scheduling.
+const DEFAULT_BACKGROUND_SWEEP_MINUTES = 60;
 
 export function getBackgroundSweepIntervalMs(): number {
   const configured = Number(process.env.BACKGROUND_SWEEP_MINUTES);

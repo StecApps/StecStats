@@ -491,8 +491,8 @@ function wakeJoinWorker() {
 
 export function startGameCombineWorker(): void {
   if (sweepTimer) return;
-  // Picks up joins cut off by a restart or a publish.
-  sweepTimer = setInterval(wakeJoinWorker, Math.min(getBackgroundSweepIntervalMs(), 10 * 60_000));
+  // A back-up: drainJoins() already wakes itself when a cut-off join's lease ends.
+  sweepTimer = setInterval(wakeJoinWorker, getBackgroundSweepIntervalMs());
   sweepTimer.unref();
   wakeJoinWorker();
 }

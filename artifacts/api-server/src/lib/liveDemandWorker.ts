@@ -1,3 +1,17 @@
+import { sql } from "drizzle-orm";
+
+/**
+ * A live session that still needs the workers: seen in the last two hours, or
+ * waiting to be closed. Sessions left open when a phone or browser just went
+ * away stay active = true for good, and polling for those kept the production
+ * database awake (and billed) around the clock.
+ */
+export const liveSessionInUse = sql`
+  active = true AND (
+    last_seen_at > NOW() - INTERVAL '2 hours'
+    OR youtube_lifecycle_status IN ('ending', 'ending_error')
+  )`;
+
 type LiveDemandWorkerOptions = {
   intervalMs: number;
   runOnce: () => Promise<void>;

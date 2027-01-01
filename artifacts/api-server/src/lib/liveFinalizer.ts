@@ -6,7 +6,7 @@ import { stopLiveBroadcast } from "./youtubeClient";
 import { decryptToken } from "./tokenEncryption";
 import { liveStreamRegistry } from "./liveStream";
 import { logger } from "./logger";
-import { createLiveDemandWorker } from "./liveDemandWorker";
+import { createLiveDemandWorker, liveSessionInUse } from "./liveDemandWorker";
 
 export async function finalizeDueLiveSessions(): Promise<void> {
   const claimToken = randomUUID();
@@ -98,7 +98,7 @@ export async function finalizeDueLiveSessions(): Promise<void> {
 async function hasLiveWork(): Promise<boolean> {
   const result = await db.execute(sql`
     SELECT
-      EXISTS (SELECT 1 FROM live_sessions WHERE active = true) AS active_sessions,
+      EXISTS (SELECT 1 FROM live_sessions WHERE ${liveSessionInUse}) AS active_sessions,
       EXISTS (SELECT 1 FROM live_public_events WHERE status IN ('queued', 'claimed')) AS pending_events,
       EXISTS (
         SELECT 1 FROM live_sessions

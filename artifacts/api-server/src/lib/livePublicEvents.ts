@@ -3,7 +3,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { db, livePublicEventsTable, liveSessionsTable } from "@workspace/db";
 import { liveStreamRegistry } from "./liveStream";
 import { logger } from "./logger";
-import { createLiveDemandWorker } from "./liveDemandWorker";
+import { createLiveDemandWorker, liveSessionInUse } from "./liveDemandWorker";
 
 const LEASE_MS = 60_000;
 const POLL_MS = 1_000;
@@ -66,7 +66,7 @@ async function pollOnce(): Promise<void> {
 async function hasLiveWork(): Promise<boolean> {
   const result = await db.execute(sql`
     SELECT
-      EXISTS (SELECT 1 FROM live_sessions WHERE active = true) AS active_sessions,
+      EXISTS (SELECT 1 FROM live_sessions WHERE ${liveSessionInUse}) AS active_sessions,
       EXISTS (SELECT 1 FROM live_public_events WHERE status IN ('queued', 'claimed')) AS pending_events
   `);
   const row = result.rows[0] as { active_sessions?: boolean; pending_events?: boolean } | undefined;
