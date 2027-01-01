@@ -1,21 +1,25 @@
 """Real files through the whole job, with a stand-in for the finder so no model is needed."""
+import io
 import json
-import subprocess
 import tempfile
 import threading
 import unittest
+import urllib.error
+from contextlib import redirect_stdout
 from fractions import Fraction
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from unittest import mock
 
 import av
 import cv2
 import numpy as np
 from made_up import BLUE, WHITE
 
-from film_zoom import worker
+from film_zoom import tryout, worker
 from film_zoom.analyze import frames
 from film_zoom.job import make
+from film_zoom.render import render
 
 KEY = "k" * 40
 
@@ -25,14 +29,23 @@ def spot(t):
 
 
 def write_film(path: Path, seconds=8) -> None:
-    """An uneven recording like a browser makes: gaps of 40 and 60 ms, a beep for sound."""
+    """An uneven recording like a browser makes: gaps of 40 and 60 ms, and a beep every second with a hole in the sound from 3.5 to 4.5 s."""
     rng = np.random.default_rng(3)
     floor = cv2.resize(rng.integers(90, 170, (68, 120, 3), np.uint8), (1920, 1080), interpolation=cv2.INTER_NEAREST)
-    video = path.with_suffix(".v.mkv")
-    with av.open(str(video), "w") as box:
+    with av.open(str(path), "w") as box:
         s = box.add_stream("libx264", rate=25, options={"preset": "ultrafast"})
         s.codec_context.width, s.codec_context.height, s.codec_context.pix_fmt = 1920, 1080, "yuv420p"
         s.codec_context.time_base = Fraction(1, 1000)
+        a = box.add_stream("libopus", rate=48000, layout="mono")
+        for start in range(0, seconds * 48000, 960):
+            at = start / 48000
+            if 3.5 <= at < 4.5:
+                continue
+            wave = .5 * np.sin(2 * np.pi * 440 * (start + np.arange(960)) / 48000) * (at % 1 < .1)
+            f = av.AudioFrame.from_ndarray(wave.astype(np.float32)[None], format="flt", layout="mono")
+            f.sample_rate, f.pts, f.time_base = 48000, start, Fraction(1, 48000)
+            box.mux(a.encode(f))
+        box.mux(a.encode())
         ms, n = 0, 0
         while ms < seconds * 1000:
             t, im = ms / 1000, floor.copy()
@@ -45,7 +58,20 @@ def write_film(path: Path, seconds=8) -> None:
             ms += 40 if n % 2 else 60
             n += 1
         box.mux(s.encode())
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(video), "-f", "lavfi", "-i", f"sine=440:duration={seconds}", "-c:v", "copy", "-c:a", "libopus", str(path)], check=True)
+
+
+def beeps(path: Path) -> list[float]:
+    """When each beep starts, in seconds."""
+    with av.open(str(path)) as f:
+        starts, quiet = [], True
+        for frame in f.decode(audio=0):
+            wave = np.abs(frame.to_ndarray()).max(0)
+            for k in range(0, len(wave), 64):
+                loud = wave[k:k + 64].max() > .1
+                if loud and quiet and (not starts or frame.time + k / 48000 - starts[-1] > .5):
+                    starts.append(frame.time + k / frame.sample_rate)
+                quiet = not loud
+        return starts
 
 
 def finder(picture):
@@ -78,6 +104,8 @@ class Film(unittest.TestCase):
         self.assertEqual((zoomed[0][1].width, zoomed[0][1].height), (1280, 720))
         with av.open(str(out)) as f:
             self.assertEqual([s.codec_context.name for s in f.streams], ["h264", "aac"])
+        # The sound stays with the picture, also after the hole in it.
+        np.testing.assert_allclose(beeps(out), [0, 1, 2, 3, 5, 6, 7], atol=.03)
         # The players are in the zoomed picture, and bigger than in the wide one.
         seen = [finder(f.to_ndarray(format="bgr24")) for _, f in zoomed[::20]]
         self.assertGreaterEqual(np.mean([len(s) >= 4 for s in seen]), .9)
@@ -139,6 +167,49 @@ class Film(unittest.TestCase):
         self.assertIn(("PUT", "video/mp4", None), calls)    # the key never goes to storage
         self.assertTrue(all(c[1]["runToken"] == "t" for c in calls if c[0] in ("progress", "upload", "done")))
         self.check(folder / "uploaded.mp4")
+
+    def test_a_part_of_a_film_keeps_its_sound_in_time(self):
+        out = Path(self.folder.name) / "part.mp4"
+        render(str(self.film), str(out), np.array([0., 8]), np.array([[960., 540, 1920]] * 2), start=2.5, stop=6.5)
+        np.testing.assert_allclose(beeps(out), [.5, 2.5, 3.5], atol=.03)
+        self.assertAlmostEqual(list(frames(str(out)))[0][0], 0, delta=.06)
+
+    def test_a_film_without_sound(self):
+        silent, out = Path(self.folder.name) / "silent.mkv", Path(self.folder.name) / "silent.mp4"
+        with av.open(str(self.film)) as film, av.open(str(silent), "w") as box:
+            stream = box.add_stream_from_template(film.streams.video[0])
+            for packet in film.demux(video=0):
+                if packet.dts is not None:
+                    packet.stream = stream
+                    box.mux(packet)
+        render(str(silent), str(out), np.array([0., 8]), np.array([[960., 540, 1920]] * 2))
+        with av.open(str(out)) as f:
+            self.assertEqual([s.type for s in f.streams], ["video"])
+
+    def test_the_tryout_says_how_long_it_took(self):
+        said = io.StringIO()
+        with tempfile.TemporaryDirectory() as home, redirect_stdout(said), mock.patch.object(tryout.sys, "argv", ["tryout", str(self.film)]), \
+                mock.patch.object(tryout.Path, "home", lambda: Path(home)), mock.patch.object(tryout, "Finder", lambda: finder), \
+                mock.patch.object(tryout.subprocess, "run"):
+            tryout.main()
+            self.assertTrue((Path(home) / "stecstats-zoom" / "zoomed-clip.mp4").exists())
+        self.assertRegex(said.getvalue(), r"Done\. 8 s of film took \d+ s\.\nA 40-minute recording would take about ")
+        self.assertEqual([tryout.spoken(s) for s in (8, 75, 3700)], ["8 s", "1 min 15 s", "1 h 1 min"])
+
+    def test_waits_quietly_and_says_why_without_secrets(self):
+        errors = [urllib.error.HTTPError("https://site.test/secret", 404, "x", {}, None)] * 2 + [
+            urllib.error.HTTPError("https://site.test/secret", 401, "x", {}, None), ConnectionResetError("https://site.test/secret"), False, KeyboardInterrupt()]
+        said = io.StringIO()
+        with redirect_stdout(said), mock.patch.dict("os.environ", {"FILM_ZOOM_WORKER_KEY": KEY, "FILM_ZOOM_SITE": "https://site.test"}), \
+                mock.patch.object(worker, "run_one", side_effect=errors), mock.patch.object(worker, "Finder"), mock.patch.object(worker.time, "sleep"):
+            with self.assertRaises(KeyboardInterrupt):
+                worker.main()
+        lines = said.getvalue().splitlines()
+        self.assertEqual(len(lines), 4)    # said once, not every minute
+        for line, words in zip(lines, ["not turned on", "different key", "can't be reached", "ready"]):
+            self.assertIn(words, line)
+        self.assertNotIn("secret", said.getvalue())
+        self.assertNotIn(KEY, said.getvalue())
 
     def test_refuses_to_send_the_key_without_https(self):
         with self.assertRaises(SystemExit):

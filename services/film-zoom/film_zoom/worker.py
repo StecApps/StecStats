@@ -6,10 +6,11 @@ It only reaches out, so the computer needs no open ports. Film is kept in a temp
 """
 from __future__ import annotations
 
+import contextlib
 import http.client
 import json
 import os
-import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -17,9 +18,13 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
+from typing import Callable
 
 from .finder import Finder
 from .job import NothingToFollow, make
+
+# What a broken connection looks like: refused, cut off, timed out, or an answer that is an error.
+OFFLINE = (OSError, http.client.HTTPException)
 
 
 class JobGone(Exception):
@@ -46,29 +51,60 @@ class Site:
             raise
 
 
-def download(url: str, to: Path) -> None:
+def download(url: str, to: Path, beat: Callable[[], None]) -> None:
     with urllib.request.urlopen(url, timeout=120) as response, open(to, "wb") as f:
-        shutil.copyfileobj(response, f, 1 << 20)
+        while part := response.read(1 << 20):
+            f.write(part)
+            beat()
         expected = response.headers.get("Content-Length")
     if expected and to.stat().st_size != int(expected):
         raise ConnectionError("The film did not download completely.")
 
 
-def upload(url: str, film: Path) -> None:
+def upload(url: str, film: Path, beat: Callable[[], None]) -> None:
     """One streamed upload. Never reads the whole film into memory."""
+    def parts():
+        with open(film, "rb") as f:
+            while piece := f.read(1 << 20):
+                yield piece
+                beat()
+
     part = urllib.parse.urlsplit(url)
     kind = http.client.HTTPSConnection if part.scheme == "https" else http.client.HTTPConnection
     connection = kind(part.netloc, timeout=600)
     try:
-        with open(film, "rb") as f:
-            connection.request("PUT", f"{part.path}?{part.query}" if part.query else part.path, f,
-                               {"Content-Type": "video/mp4", "Content-Length": str(film.stat().st_size)})
+        connection.request("PUT", f"{part.path}?{part.query}" if part.query else part.path, parts(),
+                           {"Content-Type": "video/mp4", "Content-Length": str(film.stat().st_size)})
         response = connection.getresponse()
         response.read()
         if response.status not in (200, 201):
             raise ConnectionError(f"The copy was not accepted ({response.status}).")
     finally:
         connection.close()
+
+
+@contextlib.contextmanager
+def stay_awake():
+    """A Mac left alone goes to sleep and drops the job. This holds that off while a film is being made."""
+    if sys.platform != "darwin":
+        yield
+        return
+    keeper = subprocess.Popen(["caffeinate", "-i", "-w", str(os.getpid())])
+    try:
+        yield
+    finally:
+        keeper.terminate()
+        keeper.wait()
+
+
+def trouble(error: BaseException) -> str:
+    """Why the site can't be used right now, in words that help. Never the address, the key or a link."""
+    code = error.code if isinstance(error, urllib.error.HTTPError) else None
+    if code == 404:
+        return "waiting: zoomed copies are not turned on at the site yet"
+    if code == 401:
+        return "waiting: the site has a different key"
+    return f"waiting: the site can't be reached ({code or type(error).__name__})"
 
 
 def run_one(site: Site, finder: Finder | None = None) -> bool:
@@ -85,17 +121,17 @@ def run_one(site: Site, finder: Finder | None = None) -> bool:
             last[0] = time.time()
             try:
                 tell("progress", progress=share)
-            except (urllib.error.URLError, TimeoutError):
+            except OFFLINE:
                 pass    # a short outage is fine, the site waits ten minutes before giving the job away
 
     print(f"game {game}: started", flush=True)
     try:
-        with tempfile.TemporaryDirectory(prefix="film-zoom-") as folder:
+        with stay_awake(), tempfile.TemporaryDirectory(prefix="film-zoom-") as folder:
             film, out = Path(folder) / "film", Path(folder) / "zoomed.mp4"
-            download(job["filmUrl"], film)
+            download(job["filmUrl"], film, lambda: progress(0))
             result = make(str(film), str(out), job["settings"], progress=progress, finder=finder)
             tell("progress", progress=.99)
-            upload(tell("upload")["uploadUrl"], out)
+            upload(tell("upload")["uploadUrl"], out, lambda: progress(.99))
             tell("done", note=result["note"])
         print(f"game {game}: done {json.dumps(result)}", flush=True)
     except JobGone:
@@ -106,7 +142,7 @@ def run_one(site: Site, finder: Finder | None = None) -> bool:
         print(f"game {game}: failed ({type(error).__name__})", flush=True)
         try:
             tell("failed", error=str(error) if final else "The zoomed copy could not be made.", final=final)
-        except (JobGone, urllib.error.URLError, TimeoutError):
+        except (JobGone, *OFFLINE):
             pass
     return True
 
@@ -116,12 +152,15 @@ def main() -> None:
     if len(key) < 32:
         raise SystemExit("Set FILM_ZOOM_WORKER_KEY to the same key the website has.")
     site, finder = Site(os.environ.get("FILM_ZOOM_SITE", ""), key), Finder()
+    last = ""
     while True:
         try:
-            worked = run_one(site, finder)
-        except (urllib.error.URLError, TimeoutError) as error:
-            print(f"site not reachable ({type(error).__name__})", flush=True)
-            worked = False
+            worked, now = run_one(site, finder), "ready: watching for films to zoom"
+        except OFFLINE as error:
+            worked, now = False, trouble(error)
+        if now != last:
+            print(time.strftime("%b %d %H:%M"), now, flush=True)
+            last = now
         if "--once" in sys.argv[1:] and not worked:
             return
         if not worked:

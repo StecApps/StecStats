@@ -1,0 +1,63 @@
+#!/bin/bash
+# The zoomed copy on this Mac.  ~/stecstats-zoom/zoom try | on | key | status | off
+set -euo pipefail
+
+home="$(cd "$(dirname "$0")" && pwd)"
+name="com.stecstats.zoom"
+plist="$HOME/Library/LaunchAgents/$name.plist"
+log="$home/log.txt"
+export PYTHONPATH="$home/code" PYTHONDONTWRITEBYTECODE=1 FILM_ZOOM_MODEL="$home/yolox_s.onnx"
+export FILM_ZOOM_SITE="${FILM_ZOOM_SITE:-https://stecstats.com}"
+
+running() { launchctl print "gui/$(id -u)/$name" >/dev/null 2>&1; }
+
+copy_key() {
+  tr -d '\n' < "$home/key" | pbcopy
+  echo "The key is copied. In Replit, open Secrets, add FILM_ZOOM_WORKER_KEY, and paste it as the value."
+  echo "Don't paste it in a chat or an email. To copy it again: ~/stecstats-zoom/zoom key"
+}
+
+case "${1:-}" in
+  try)
+    exec "$home/env/bin/python" -m film_zoom.tryout "${@:2}" ;;
+  on)
+    # The key is made here and kept in one file that only this Mac user can read.
+    [[ -s "$home/key" ]] || (umask 077; openssl rand -hex 32 > "$home/key")
+    mkdir -p "$(dirname "$plist")"
+    cat > "$plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>$name</string>
+  <key>ProgramArguments</key><array><string>$home/zoom</string><string>work</string></array>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>ThrottleInterval</key><integer>60</integer>
+  <key>Nice</key><integer>5</integer>
+  <key>StandardOutPath</key><string>$log</string>
+  <key>StandardErrorPath</key><string>$log</string>
+</dict></plist>
+PLIST
+    if running; then launchctl bootout "gui/$(id -u)/$name"; while running; do sleep 1; done; fi
+    launchctl bootstrap "gui/$(id -u)" "$plist"
+    echo "On. This Mac now makes zoomed copies whenever it's awake and you're signed in."
+    copy_key ;;
+  key)
+    [[ -s "$home/key" ]] || { echo "There is no key yet. Run: ~/stecstats-zoom/zoom on"; exit 1; }
+    copy_key ;;
+  work)
+    # Started by the Mac itself. Keep the log small.
+    if [[ -f "$log" ]] && (( $(stat -f %z "$log") > 1000000 )); then : > "$log"; fi
+    FILM_ZOOM_WORKER_KEY="$(tr -d '\n' < "$home/key")"
+    export FILM_ZOOM_WORKER_KEY
+    exec "$home/env/bin/python" -u -m film_zoom.worker ;;
+  status)
+    if running; then echo "On."; else echo "Off."; fi
+    if [[ -f "$log" ]]; then tail -n 8 "$log"; fi ;;
+  off)
+    if running; then launchctl bootout "gui/$(id -u)/$name"; fi
+    rm -f "$plist"
+    echo "Off. To remove everything, drag the stecstats-zoom folder to the Trash." ;;
+  *)
+    echo "Use one of these after ~/stecstats-zoom/zoom:  try  on  key  status  off"; exit 1 ;;
+esac

@@ -5,20 +5,28 @@ Makes a second film from a saved game recording, closer in on the play. The reco
 - **On this computer:** `python -m film_zoom game.webm zoomed.mp4 --colors blue white` (leave `--colors` out to have them picked from the film). For a phone on a stand: `--court "0.1,0.4 0.9,0.4 1,0.95 0,0.95"`, the court's corners as shares of the picture.
 - **For the website:** `FILM_ZOOM_SITE=https://... FILM_ZOOM_WORKER_KEY=... python -m film_zoom.worker`. It asks the site for waiting films, one at a time. `--once` stops when none are left. It only reaches out, so nothing needs to be opened to the internet.
 
-## Setup
+## Setup on a Mac
 
-Python 3.11 or newer and ffmpeg.
+`mac/install.sh` does everything (Apple chip, macOS 15 or newer). Its first lines show the one line to paste in Terminal. It makes one folder, `~/stecstats-zoom`, then zooms up to 90 seconds of a film and says how long it took. After that:
+
+- `~/stecstats-zoom/zoom try` zooms a clip again.
+- `~/stecstats-zoom/zoom on` makes the key, copies it for pasting into the site's secrets, and keeps the worker running while the Mac is awake.
+- `key` copies the key again, `status` shows what it is doing, `off` stops it.
+
+## Setup anywhere else
+
+Python 3.12 or newer. ffmpeg isn't needed.
 
 ```
 python3 -m venv .venv && . .venv/bin/activate
-pip install -r requirements.txt && pip uninstall -y openvino-telemetry
+pip install --no-deps -r requirements.txt
 ```
 
 The player-finding model (YOLOX-s, Apache-2.0, 34 MB) downloads by itself the first time and is checked against a fixed fingerprint.
 
 ## Turning it on for the website
 
-Nothing shows and no table is made until the server has `FILM_ZOOM_WORKER_KEY` (32 characters or more). The next start creates one new table, `game_film_zooms`. Give the worker the same key. Removing the key hides the feature again; copies already made stay in storage.
+Nothing shows and no table is made until the server has `FILM_ZOOM_WORKER_KEY` (32 characters or more). The next start creates one new table, `game_film_zooms`. Give the worker the same key. On Replit, first run `node lib/db/scripts/apply-dev-recording-schema.mjs` in the Shell: a publish copies the development database, and would offer to drop a table that only production has. Removing the key hides the feature again; copies already made stay in storage.
 
 ## How it decides where to look
 
