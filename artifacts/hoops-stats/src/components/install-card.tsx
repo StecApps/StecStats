@@ -1,6 +1,8 @@
 import { useState } from "react";
-import { MonitorDown, Share, Smartphone, X } from "lucide-react";
+import { MonitorDown, Smartphone, X } from "lucide-react";
+import InstallSteps from "@/components/install-steps";
 import { Button } from "@/components/ui/button";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useInstall } from "@/hooks/use-install";
 import { trackEvent } from "@/lib/analytics";
 import { dismissInstall, installDismissed } from "@/lib/installedApp";
@@ -10,8 +12,8 @@ export default function InstallCard() {
   const { way, computer, install } = useInstall();
   const [hidden, setHidden] = useState(() => installDismissed());
 
-  // "menu" often means it is installed already, so only the top bar mentions it.
-  if (hidden || way === null || way === "menu") return null;
+  // These often mean it is installed already, so only the top bar mentions it.
+  if (hidden || way === null || way === "menu" || way === "android-chrome" || way === "android-menu") return null;
 
   const dismiss = () => {
     dismissInstall();
@@ -36,15 +38,23 @@ export default function InstallCard() {
         <div>
           <p className="font-semibold text-foreground">{title}</p>
           <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
-            {way === "ios" && <>Tap <Share className="mx-0.5 inline h-4 w-4 align-[-2px] text-primary" aria-label="Share" /> in Safari, then <strong className="text-foreground">Add to Home Screen</strong>. </>}
             {way === "mac-safari" && <>In Safari, open the <strong className="text-foreground">File</strong> menu, then choose <strong className="text-foreground">Add to Dock</strong>. </>}
             {why}
           </p>
         </div>
-        {way === "button" && (
+        {way === "button" ? (
           <Button size="sm" className="mt-3 min-h-11 shrink-0 md:mt-0" onClick={() => void install().then((added) => { if (added) setHidden(true); })}>
             {computer ? "Install it" : "Add it"}
           </Button>
+        ) : way !== "mac-safari" && (
+          <Popover>
+            <PopoverTrigger asChild>
+              <Button size="sm" className="mt-3 min-h-11 shrink-0 md:mt-0">Show me how</Button>
+            </PopoverTrigger>
+            <PopoverContent align="start" collisionPadding={12} className="w-72 text-sm">
+              <InstallSteps way={way} />
+            </PopoverContent>
+          </Popover>
         )}
       </div>
       <button

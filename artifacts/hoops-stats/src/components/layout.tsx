@@ -112,13 +112,14 @@ export default function Layout({ children }: { children: React.ReactNode }) {
             <div className="order-2 shrink-0 min-[1480px]:order-3"><UserMenu /></div>
           </div>
 
-          {/* Mobile nav — logo left, plan badge + icon-only log out right */}
-          <div className="flex w-full items-center justify-between md:hidden">
-            <Link href="/dashboard">
+          {/* Mobile nav — logo left; install button, plan badge + icon-only log out right.
+              The logo gives up width first, so the buttons fit on a narrow phone. */}
+          <div className="flex w-full items-center justify-between gap-3 md:hidden">
+            <Link href="/dashboard" className="min-w-0">
               <img
                 src="/logo.png"
                 alt="StecStats"
-                className="h-8 w-auto object-contain flex-shrink-0 drop-shadow-[0_0_8px_rgba(249,115,22,0.5)]"
+                className="h-8 w-auto max-w-full object-contain object-left drop-shadow-[0_0_8px_rgba(249,115,22,0.5)]"
               />
             </Link>
             <UserMenu />

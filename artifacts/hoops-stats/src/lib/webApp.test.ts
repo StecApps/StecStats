@@ -2,7 +2,7 @@ import { readFileSync, statSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { isUpdateAvailable } from "./appUpdate";
 import { FAILED_CHECKOUT_KEY, PENDING_CHECKOUT_KEY, decodeCheckoutIntent, encodeCheckoutIntent } from "./checkout-intent";
-import { hasSessionHint, installPrompt, isComputer, isIosSafari, isMacSafari, watchForInstallPrompt } from "./installedApp";
+import { hasSessionHint, installPrompt, isComputer, isMacSafari, phoneInstallWay, safariVersion, watchForInstallPrompt } from "./installedApp";
 
 const upload = vi.hoisted(() => ({ state: null as null | { status: string } }));
 vi.mock("@/lib/backgroundUpload", () => ({ backgroundUpload: { getSnapshot: () => upload.state, subscribe: () => () => {} } }));
@@ -63,14 +63,24 @@ describe("installed app", () => {
     expect(hasSessionHint("")).toBe(false);
   });
 
-  it("gives the Share-menu steps only where they work", () => {
-    const safari = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1";
-    expect(isIosSafari(safari, 5)).toBe(true);
-    expect(isIosSafari(safari.replace("Version/18.0", "CriOS/130.0"), 5)).toBe(false);
-    const mac = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/18.0 Safari/605.1.15";
-    expect(isIosSafari(mac, 0)).toBe(false);
-    expect(isIosSafari(mac, 5)).toBe(true);
-    expect(isIosSafari("Mozilla/5.0 (Linux; Android 15) Chrome/130.0 Mobile Safari/537.36", 5)).toBe(false);
+  it("knows which menu adds it on each phone and tablet", () => {
+    const safari = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1";
+    expect(phoneInstallWay(safari, 5)).toBe("ios");
+    expect(phoneInstallWay(safari.replace("Version/18.0", "CriOS/143.0.0.0"), 5)).toBe("ios-chrome");
+    expect(phoneInstallWay(safari.replace("Version/18.0", "FxiOS/140.0"), 5)).toBe("ios-menu");
+    expect(phoneInstallWay(safari.replace("Version/18.0", "EdgiOS/143.0"), 5)).toBe("ios-menu");
+    expect(phoneInstallWay(safari.replace("Version/18.0", "GSA/380.0"), 5)).toBe("other-app");
+    expect(phoneInstallWay(safari.replace(" Version/18.0", "").replace(" Safari/604.1", " Instagram 350.0"), 5)).toBe("other-app");
+    const mac = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15";
+    expect(phoneInstallWay(mac, 0)).toBeNull();
+    expect(phoneInstallWay(mac, 5)).toBe("ios"); // an iPad
+    const android = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Mobile Safari/537.36";
+    expect(phoneInstallWay(android, 5)).toBe("android-chrome");
+    expect(phoneInstallWay(android.replace("Chrome/", "SamsungBrowser/29.0 Chrome/"), 5)).toBe("android-menu");
+    expect(phoneInstallWay("Mozilla/5.0 (Android 15; Mobile; rv:140.0) Gecko/140.0 Firefox/140.0", 5)).toBe("android-menu");
+    expect(phoneInstallWay(android.replace("; K)", "; Pixel 9; wv)"), 5)).toBe("other-app");
+    expect(phoneInstallWay("Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/143.0.0.0 Safari/537.36", 10)).toBeNull();
+    expect(safariVersion(safari)).toBe(18);
   });
 
   it("knows a computer, and which Mac Safari can add to the Dock", () => {
@@ -92,8 +102,10 @@ describe("installed app", () => {
     target.dispatchEvent(event);
     expect(event.defaultPrevented).toBe(true);
     expect(installPrompt.getSnapshot()).toBe(event);
+    installPrompt.answered(false);
+    expect([installPrompt.getSnapshot(), installPrompt.wasInstalled()]).toEqual([null, false]);
     target.dispatchEvent(new Event("appinstalled"));
-    expect(installPrompt.getSnapshot()).toBeNull();
+    expect(installPrompt.wasInstalled()).toBe(true);
   });
 });
 

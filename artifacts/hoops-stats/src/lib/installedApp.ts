@@ -8,6 +8,7 @@ const DISMISSED_KEY = "stec:install-dismissed-at";
 const DISMISS_MS = 60 * 24 * 60 * 60 * 1000;
 
 let promptEvent: InstallPromptEvent | null = null;
+let justInstalled = false;
 const listeners = new Set<() => void>();
 const notify = () => listeners.forEach((listener) => listener());
 
@@ -20,6 +21,7 @@ export function watchForInstallPrompt(target: Window = window) {
   });
   target.addEventListener("appinstalled", () => {
     promptEvent = null;
+    justInstalled = true;
     notify();
   });
 }
@@ -30,7 +32,9 @@ export const installPrompt = {
     return () => { listeners.delete(listener); };
   },
   getSnapshot: () => promptEvent,
-  clear() { promptEvent = null; notify(); },
+  /** True once it is added from this page, so the page stops offering it. */
+  wasInstalled: () => justInstalled,
+  answered(accepted: boolean) { promptEvent = null; justInstalled ||= accepted; notify(); },
 };
 
 /** True when StecStats was opened from the home screen rather than a browser tab. */
@@ -40,16 +44,34 @@ export function isInstalledApp(): boolean {
     || (navigator as Navigator & { standalone?: boolean }).standalone === true;
 }
 
-/** iPhone and iPad install only from Safari's own Share menu. iPadOS says "Macintosh". */
-export function isIosSafari(ua = navigator.userAgent, touchPoints = navigator.maxTouchPoints): boolean {
+export type PhoneInstallWay = "ios" | "ios-chrome" | "ios-menu" | "android-chrome" | "android-menu" | "other-app";
+
+/**
+ * Which browser menu adds StecStats to this phone or tablet's home screen.
+ * "other-app" is a page opened inside an app such as Google, Facebook or
+ * Instagram, which has no such menu. Null on a computer. iPadOS says "Macintosh".
+ */
+export function phoneInstallWay(ua = navigator.userAgent, touchPoints = navigator.maxTouchPoints): PhoneInstallWay | null {
   const ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && touchPoints > 1);
-  return ios && /Safari\//.test(ua) && !/CriOS|FxiOS|EdgiOS|GSA|FBAN|FBAV|Instagram/.test(ua);
+  if (!ios && !/Android/.test(ua)) return null;
+  if (/GSA\/|FBAN|FBAV|FB_IAB|Instagram|Snapchat|musical_ly|BytedanceWebview|; wv\)/.test(ua)) return "other-app";
+  if (ios) {
+    if (/CriOS\//.test(ua)) return "ios-chrome";
+    if (/FxiOS\/|EdgiOS\/|OPT\//.test(ua)) return "ios-menu";
+    return /Safari\//.test(ua) ? "ios" : "other-app";
+  }
+  return /Chrome\//.test(ua) && !/SamsungBrowser|EdgA|OPR\//.test(ua) ? "android-chrome" : "android-menu";
+}
+
+/** Safari 26 moved Share into a menu beside the address, and 27 redrew that menu's button. */
+export function safariVersion(ua = navigator.userAgent): number {
+  return Number(/Version\/(\d+)/.exec(ua)?.[1] ?? 0);
 }
 
 /** Safari 17 and later on a Mac installs from its File menu; it has no button for it. */
 export function isMacSafari(ua = navigator.userAgent, touchPoints = navigator.maxTouchPoints): boolean {
   if (!/Macintosh/.test(ua) || touchPoints > 1 || /Chrome|Chromium|CriOS|Edg|Firefox|OPR/.test(ua)) return false;
-  return Number(/Version\/(\d+).*Safari\//.exec(ua)?.[1] ?? 0) >= 17;
+  return /Safari\//.test(ua) && safariVersion(ua) >= 17;
 }
 
 export function isChromium(ua = navigator.userAgent): boolean {
