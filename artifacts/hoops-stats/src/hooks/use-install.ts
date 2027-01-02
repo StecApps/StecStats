@@ -13,7 +13,7 @@ export function useInstall() {
   const prompt = useSyncExternalStore(installPrompt.subscribe, installPrompt.getSnapshot, () => null);
   const justInstalled = useSyncExternalStore(installPrompt.subscribe, installPrompt.wasInstalled, () => false);
   const [{ installed, phone, macSafari, computer, chromium }] = useState(() => ({
-    installed: isInstalledApp(), phone: phoneInstallWay(), macSafari: isMacSafari(), computer: isComputer(), chromium: isChromium(),
+    installed: isInstalledApp(), phone: phoneInstallWay(), macSafari: isMacSafari(), computer: isComputer() && phoneInstallWay() === null, chromium: isChromium(),
   }));
   const way = installed || justInstalled ? null : prompt ? "button" as const : phone ?? (macSafari ? "mac-safari" as const
     : computer && chromium ? "menu" as const : null);

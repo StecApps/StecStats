@@ -74,6 +74,7 @@ describe("installed app", () => {
     const mac = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15";
     expect(phoneInstallWay(mac, 0)).toBeNull();
     expect(phoneInstallWay(mac, 5)).toBe("ios"); // an iPad
+    expect(phoneInstallWay(mac.replace("Version/18.0", "CriOS/143.0.0.0"), 0)).toBe("ios-chrome"); // asking for the desktop site
     const android = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Mobile Safari/537.36";
     expect(phoneInstallWay(android, 5)).toBe("android-chrome");
     expect(phoneInstallWay(android.replace("Chrome/", "SamsungBrowser/29.0 Chrome/"), 5)).toBe("android-menu");
@@ -155,6 +156,21 @@ describe("home-screen files", () => {
   it("keeps text fields big enough that iOS does not zoom in on them", () => {
     const css = readFileSync(file("src/index.css"), "utf8");
     expect(css).toMatch(/@media \(pointer: coarse\) \{\s*input, textarea, select \{\s*font-size: max\(16px, 1em\);/);
+  });
+
+  it("checks with the server before reusing a saved page, and still opens with no signal", async () => {
+    const listeners: Record<string, (event: unknown) => void> = {};
+    const fetcher = vi.fn().mockResolvedValueOnce({ ok: true, type: "basic", clone: () => "copy" }).mockRejectedValueOnce(new Error("offline"));
+    const caches = { open: async () => ({ put: async () => {} }), match: async () => "saved page" };
+    const self = { location: { origin: "https://stecstats.com" }, addEventListener: (name: string, run: (event: unknown) => void) => { listeners[name] = run; } };
+    new Function("self", "fetch", "caches", worker)(self, fetcher, caches);
+    const open = () => new Promise((resolve) => listeners.fetch({
+      request: { method: "GET", mode: "navigate", url: "https://stecstats.com/dashboard", headers: new Headers() },
+      respondWith: resolve,
+    }));
+    expect(await open()).toMatchObject({ ok: true });
+    expect(fetcher).toHaveBeenCalledWith("https://stecstats.com/dashboard", expect.objectContaining({ cache: "no-cache" }));
+    expect(await open()).toBe("saved page");
   });
 
   it("never saves account data or the version check", () => {

@@ -45,9 +45,11 @@ async function fromAssets(request) {
   return response;
 }
 
+// The host sends no caching rule, so a browser may reuse its own saved page for
+// an hour or more after a publish. "no-cache" makes it check with the server.
 async function fromShell(request) {
   try {
-    const response = await fetch(request);
+    const response = await fetch(request.url, { cache: "no-cache", credentials: "same-origin", redirect: "manual" });
     if (response.ok && response.type === "basic") {
       const copy = response.clone();
       caches.open(SHELL_CACHE).then((cache) => cache.put("/", copy)).catch(() => {});

@@ -49,10 +49,11 @@ export type PhoneInstallWay = "ios" | "ios-chrome" | "ios-menu" | "android-chrom
 /**
  * Which browser menu adds StecStats to this phone or tablet's home screen.
  * "other-app" is a page opened inside an app such as Google, Facebook or
- * Instagram, which has no such menu. Null on a computer. iPadOS says "Macintosh".
+ * Instagram, which has no such menu. Null on a computer. An iPad, or an iPhone
+ * asking for the desktop site, says "Macintosh".
  */
 export function phoneInstallWay(ua = navigator.userAgent, touchPoints = navigator.maxTouchPoints): PhoneInstallWay | null {
-  const ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && touchPoints > 1);
+  const ios = /iPhone|iPad|iPod|CriOS|FxiOS|EdgiOS/.test(ua) || (/Macintosh/.test(ua) && touchPoints > 1);
   if (!ios && !/Android/.test(ua)) return null;
   if (/GSA\/|FBAN|FBAV|FB_IAB|Instagram|Snapchat|musical_ly|BytedanceWebview|; wv\)/.test(ua)) return "other-app";
   if (ios) {

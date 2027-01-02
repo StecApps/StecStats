@@ -6,13 +6,14 @@ import { backgroundUpload } from "@/lib/backgroundUpload";
 import { hasActiveUpload } from "@/lib/lazyPage";
 
 /**
- * The home-screen app can stay open for days. Offer the new version when they
+ * A browser can open its own saved copy of an older page, and the home-screen
+ * app can stay open for days. Offer the new version when the page opens or they
  * come back to it, but never during a game, a film session or a video upload.
  */
 export default function AppUpdateNotice() {
   const [location] = useLocation();
   const [ready, setReady] = useState(false);
-  const lastCheck = useRef(Date.now());
+  const lastCheck = useRef(0);
   useSyncExternalStore(backgroundUpload.subscribe, backgroundUpload.getSnapshot);
 
   useEffect(() => {
@@ -23,6 +24,7 @@ export default function AppUpdateNotice() {
       if (await isUpdateAvailable()) setReady(true);
     };
     const onReturn = () => { void check(); };
+    onReturn();
     document.addEventListener("visibilitychange", onReturn);
     window.addEventListener("focus", onReturn);
     return () => {
