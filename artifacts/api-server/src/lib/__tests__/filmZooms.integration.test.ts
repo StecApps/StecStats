@@ -30,7 +30,7 @@ vi.mock("../../middlewares/requireAuth", () => ({
 vi.mock("../entitlements", () => ({ getEntitlementsForUser: async () => ({}), isPro: () => who.pro }));
 
 import { db, gameFilmZoomsTable, gamesTable, teamsTable, usersTable } from "@workspace/db";
-import { applyFilmZoomSchema, captureFilmZoomForDeletion, claimFilmZoom, parseFilmZoomSettings } from "../filmZooms";
+import { applyFilmZoomSchema, captureFilmZoomForDeletion, claimFilmZoom, parseFilmZoomSettings, wakeFilmZoomQueue } from "../filmZooms";
 import { registerFilmZoomRoutes } from "../../routes/film-zoom";
 
 let ownerId = 0, otherId = 0, teamId = 0, gameId = 0, film = "", server: Server, base = "";
@@ -72,6 +72,7 @@ afterAll(async () => { server?.close(); vi.unstubAllEnvs(); });
 beforeEach(async () => {
   vi.stubEnv("FILM_ZOOM_WORKER_KEY", KEY);
   await db.execute(sql`DELETE FROM game_film_zooms`);
+  wakeFilmZoomQueue(); // as after a restart
   files.clear();
   film = `/objects/uploads/${ownerId}/film-${randomUUID()}`;
   files.set(film, { size: 1000, contentType: "video/webm" });
@@ -142,6 +143,40 @@ describe("zoomed copies", () => {
     expect(await claimFilmZoom()).toBeNull();
     expect((await row()).status).toBe("failed");
     expect((await call(`/games/${gameId}/film-zoom`, stand)).body.status).toBe("queued"); // the parent can try again
+  });
+
+  it("lets the database rest while the worker waits, and still hands out new work at once", async () => {
+    const asked = vi.spyOn(db, "execute");
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const later = (minutes: number) => vi.setSystemTime(Date.now() + minutes * 60_000);
+    try {
+      expect(await claimFilmZoom()).toBeNull();
+      asked.mockClear();
+      for (let i = 0; i < 55; i++) { later(1); expect(await claimFilmZoom()).toBeNull(); }
+      expect(asked).not.toHaveBeenCalled();
+      later(6); // the hourly back-up look
+      expect(await claimFilmZoom()).toBeNull();
+      expect(asked).toHaveBeenCalled();
+
+      await call(`/games/${gameId}/film-zoom`, stand);
+      expect(await claimFilmZoom()).toMatchObject({ gameId });
+      // The worker restarts while its job is still held: it looks again when the hold ends, not an hour later.
+      expect(await claimFilmZoom()).toBeNull();
+      await db.execute(sql`UPDATE game_film_zooms SET lease_expires_at = NOW() - INTERVAL '1 minute'`);
+      asked.mockClear();
+      later(5);
+      expect(await claimFilmZoom()).toBeNull();
+      expect(asked).not.toHaveBeenCalled();
+      later(6);
+      const again = (await claimFilmZoom())!;
+      expect(again).toMatchObject({ gameId });
+      // A passing problem puts the job back, and the next ask gets it.
+      await step("failed", again.runToken, { error: "Connection lost." });
+      expect(await claimFilmZoom()).toMatchObject({ gameId });
+    } finally {
+      vi.useRealTimers();
+      asked.mockRestore();
+    }
   });
 
   it("retries a passing problem and gives the reason for a lasting one", async () => {

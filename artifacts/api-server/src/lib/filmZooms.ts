@@ -1,6 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
 import { db, gameFilmZoomsTable, gamesTable, type FilmZoomSettings } from "@workspace/db";
+import { getBackgroundSweepIntervalMs } from "./backgroundWorkerTiming";
 import { logger } from "./logger";
 import { ObjectStorageService } from "./objectStorage";
 
@@ -118,6 +119,7 @@ export async function queueFilmZoom(gameId: number, ownerId: number, filmPath: s
       OR game_film_zooms.source_object_path <> EXCLUDED.source_object_path
     RETURNING game_id`);
   if (!rows.length) return false;
+  wakeFilmZoomQueue();
   await removeCopies(before?.objectPath, before?.uploadObjectPath);
   return true;
 }
@@ -138,10 +140,21 @@ export async function captureFilmZoomForDeletion(gameId: number, ownerId: number
   return () => removeCopies(row?.objectPath, row?.uploadObjectPath);
 }
 
+// The worker asks for a job every minute. Each look at the database keeps it awake and billed, so after
+// finding nothing we answer from memory until a copy is asked for, a job's lease ends, or the back-up sweep.
+let quietUntil = 0;
+let asks = 0;
+export function wakeFilmZoomQueue(): void {
+  quietUntil = 0;
+  asks += 1;
+}
+
 export type FilmZoomJob = { gameId: number; runToken: string; filmUrl: string; settings: FilmZoomSettings };
 
 /** Gives the oldest waiting job to the worker. A job whose worker went quiet is given out again. */
 export async function claimFilmZoom(): Promise<FilmZoomJob | null> {
+  if (Date.now() < quietUntil) return null;
+  const asksBefore = asks;
   await db.execute(sql`
     UPDATE game_film_zooms SET status = 'failed', run_token = NULL, lease_expires_at = NULL, updated_at = NOW(),
       error = 'The zoomed copy could not be finished. Your recording is safe.'
@@ -157,7 +170,14 @@ export async function claimFilmZoom(): Promise<FilmZoomJob | null> {
       ORDER BY z.updated_at LIMIT 1 FOR UPDATE OF z SKIP LOCKED)
     RETURNING game_id, run_token, source_object_path, settings`);
   const job = rows[0];
-  if (!job) return null;
+  if (!job) {
+    const { rows: [next] } = await db.execute(sql`
+      SELECT EXTRACT(EPOCH FROM MIN(lease_expires_at) - NOW()) * 1000 AS ms FROM game_film_zooms
+      WHERE status = 'processing' AND lease_expires_at > NOW() - INTERVAL '2 minutes'`);
+    const wait = Math.min(getBackgroundSweepIntervalMs(), next?.ms == null ? Infinity : Math.max(0, Number(next.ms)));
+    if (asks === asksBefore) quietUntil = Date.now() + wait;
+    return null;
+  }
   try {
     return {
       gameId: Number(job.game_id), runToken: String(job.run_token), settings: job.settings as FilmZoomSettings,
@@ -219,6 +239,7 @@ export async function failFilmZoom(gameId: number, runToken: string, error: stri
     status: again ? "queued" : "failed", error: again ? null : error, progress: 0, uploadObjectPath: null,
     runToken: null, leaseExpiresAt: null, updatedAt: new Date(),
   }).where(running(gameId, runToken));
+  if (again) wakeFilmZoomQueue();
   await removeCopies(row.uploadObjectPath);
   return true;
 }
